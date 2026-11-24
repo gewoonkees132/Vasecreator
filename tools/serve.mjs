@@ -1,15 +1,15 @@
-// Development server for v2. The app needs http (module workers don't load
-// from file://), but no build step. Serves the repository root, so v2 is at
-// http://localhost:8020/v2/ exactly as it will be on the live site.
+// Development server. The app needs http (module workers don't load from
+// file://), but no build step. Serves the repository root exactly as the live
+// site does: the app at http://localhost:8020/ and the previous app at /v1/.
 //
-//   node v2/tools/serve.mjs [port]
+//   node tools/serve.mjs [port]
 
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
+const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
 const port = Number(process.argv[2]) || 8020;
 
 const types = {
@@ -39,4 +39,4 @@ createServer(async (req, res) => {
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     res.end('Not found');
   }
-}).listen(port, () => console.log(`Serving ${root} at http://localhost:${port}/v2/`));
+}).listen(port, () => console.log(`Serving ${root} at http://localhost:${port}/`));

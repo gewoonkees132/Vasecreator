@@ -1,5 +1,7 @@
 # Vasecreator v2: architecture
 
+> **Swapped (branch `t3/v2-swap`, design §14, phase 1 item 9):** v2 now lives at the repository root and is served at `/`; v1 moved to `/v1/` with `noindex`. Paths below that start with `v2/` now start at the root (`v2/core/` is `core/`).
+
 Read these first: `docs/design/v2-design-brainstorm.md` (the approved design, called "design" below; § numbers without a prefix point there) and `docs/research/toolpath-foundation.md` ("research §…"). This file describes the module boundaries and the contracts between them as they are built. If you change a contract, update this file in the same commit.
 
 ## Status
@@ -245,10 +247,10 @@ body
 
 ## Testing and running
 
-- `cd v2 && npm test` runs `test/*.test.js` with `node:test` (Node 24, no dependencies). The suites cover `core/` and the store: `test/store.test.js` runs the store against the in-memory database, with two stores on one database standing for two tabs. The renderer and the UI are checked by hand in a browser.
+- `npm test` (from the repository root) runs `test/*.test.js` with `node:test` (Node 24, no dependencies). The suites cover `core/` and the store: `test/store.test.js` runs the store against the in-memory database, with two stores on one database standing for two tabs. The renderer and the UI are checked by hand in a browser.
 - **Golden G-code.** `test/golden/*.gcode` holds the output for a plain cylinder and the three presets. Any change to the output fails with the first line that differs. Read the diff, and if the change is intended, rewrite the files with `UPDATE_GOLDEN=1 npm test` (PowerShell: `$env:UPDATE_GOLDEN=1; npm test`). Commit them with the change. A missing golden file is written on the next run.
 - **Determinism.** A test in `test/math.test.js` scans `core/*.js`, with comments stripped, for the banned `Math` functions and `**` (see Rules).
-- **Run the app.** From the repository root, run `node v2/tools/serve.mjs [port]` and open <http://localhost:8020/v2/>. The server serves the repository root without caching, so `/v2/` sits at the same path as on the live site. You need a server because module workers don't load from `file://`. The browser needs WebGL 2, plus network access for three.js and the Inter font.
+- **Run the app.** From the repository root, run `node tools/serve.mjs [port]` and open <http://localhost:8020/>. The server serves the repository root without caching, exactly as the live site lays it out; the previous app is at <http://localhost:8020/v1/>. You need a server because module workers don't load from `file://`. The browser needs WebGL 2, plus network access for three.js and the Inter font.
 
 ## Visual tokens
 
