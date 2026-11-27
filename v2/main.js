@@ -662,7 +662,7 @@ async function boot() {
       unpack: unpackDesign,
       open: (d, name, corrections) => ctx.designs.openDesign(d, name, null, { corrections }),
       say,
-      clear: () => history.replaceState(null, '', location.pathname + location.search),
+      clear: () => window.history.replaceState(null, '', location.pathname + location.search),
     });
   };
   window.addEventListener('hashchange', openLink);

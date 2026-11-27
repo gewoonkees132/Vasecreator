@@ -29,3 +29,11 @@ test('what is not a design, or newer than this app, leaves the last design open'
 test('no link and co-design links do nothing here', async () => {
   for (const hash of ['', '#', '#with=k7m2fq9xd0a1b2c3', '#other']) assert.deepEqual(await run(hash), ['none', []], hash);
 });
+
+test('an address bar that cannot be cleared does not undo an open', async () => {
+  const opened = [];
+  const result = await openFromHash(hashOf({ form: { height: 120 } }), {
+    unpack: unpackDesign, open: (d) => opened.push(d.form.height), say: () => {}, clear: () => { throw new Error('no'); },
+  });
+  assert.deepEqual([result, opened], ['opened', [120]]);
+});

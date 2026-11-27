@@ -14,6 +14,8 @@ export const LINK_FAILED = 'That link could not be read. Your last design is sti
  * @returns {Promise<'opened' | 'failed' | 'none'>}
  */
 export async function openFromHash(hash, { unpack, open, say, clear }) {
+  // A failing hook must not turn an opened design into an unhandled rejection.
+  const wipe = () => { try { clear(); } catch (err) { console.warn('[link] could not clear the address bar', err); } };
   const link = readLinkHash(hash);
   if (link?.kind !== 'design') return 'none';
   try {
@@ -27,10 +29,10 @@ export async function openFromHash(hash, { unpack, open, say, clear }) {
   } catch (err) {
     console.warn('[link] could not be read', err);
     say(LINK_FAILED);
-    clear();
+    wipe();
     return 'failed';
   }
   // Cleared on both outcomes, so a reload never opens the link again over later work.
-  clear();
+  wipe();
   return 'opened';
 }
