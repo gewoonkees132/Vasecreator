@@ -1,0 +1,9 @@
+{
+  "name": "co-design-ground",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "description": "Throwaway spike: can a free Cloudflare Durable Object carry a design room?",
+  "scripts": { "measure": "node measure-local.mjs", "dev": "wrangler dev", "deploy": "wrangler deploy" },
+  "devDependencies": { "wrangler": "^4" }
+}
