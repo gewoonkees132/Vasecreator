@@ -18,6 +18,7 @@ import { mountChips } from './ui/chips.js';
 import { mountHistory } from './ui/history.js';
 import { mountDesigns } from './ui/designs.js';
 import { mountDesignsTip } from './ui/designs-tip.js';
+import { readLinkHash } from './core/link.js';
 import { openFromHash } from './ui/link-open.js';
 import { unpackDesign } from './store/link.js';
 import { labelIcon } from './ui/press-label.js';
@@ -654,12 +655,16 @@ async function boot() {
     note.append(p, labelIcon(close, 'Close the note'));
     linkHost.prepend(note);
   };
-  const openLink = () => openFromHash(location.hash, {
+  // A note from an earlier link would be untrue once a later one opens.
+  const openLink = () => {
+    if (readLinkHash(location.hash)?.kind === 'design') linkHost.querySelector('.link-note')?.remove();
+    return openFromHash(location.hash, {
     unpack: unpackDesign,
     open: (d, name, corrections) => ctx.designs.openDesign(d, name, null, { corrections }),
     say,
     clear: () => history.replaceState(null, '', location.pathname + location.search),
-  });
+    });
+  };
   window.addEventListener('hashchange', openLink);
   await openLink();
 }
