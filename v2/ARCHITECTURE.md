@@ -55,6 +55,7 @@ v2/
     printer.js gcode.js engine.js       the gantry profile; writeGcode, planRefills, GcodeError; the facade
     cad.js                              CAD export: writeDxf, buildSolid, writeStl (issue #7)
     fields.js                           the field catalogue: every field of a design, with name, part and unit (co-design)
+    questions.js schema.js              the questions an AI asks; the JSON Schema built from the catalogue (co-design)
   worker/ render/ store/                engine.worker.js client.js · beads.js handles.js gizmos.js · store.js db.js assets.js
   ui/                   controls.js steps.js swatch.js topbar.js chips.js size-fit.js history.js designs.js designs-tip.js print.js
                         pattern-editor.js (the 2D editor) press-label.js icons.js (icon buttons, D49) image-swatch.js design-file.js pattern-actions.js
@@ -62,9 +63,9 @@ v2/
                         rules.js (the warning rules the warnings card sets, D44)
                         dock.js dock-tools.js dial.js   (the phone dock, mobile stage)
   ui/sections/          shape, curve, points, morph (Shape) · pattern (Pattern) · layers · base
-  library/              layer-patterns.json (the starter Patterns), presets.json
+  library/              layer-patterns.json (the starter Patterns), presets.json, design.schema.json (generated)
   test/                 *.test.js, support/ (fixtures, printability measures), golden/
-  tools/serve.mjs       dev server
+  tools/serve.mjs       dev server; build-schema.mjs writes library/design.schema.json (`npm run schema`)
 ```
 
 ## The design document (JSON)
@@ -430,3 +431,6 @@ Slice 1 (branch `t3/co-design`, nothing pushed or listed until the swap) adds no
 - `core/fields.js` is the one catalogue of a design's fields. `FIELDS` is a frozen list in the journey's order of `{ path, label, about, part, type, unit?, options?, optionLabels?, limit?, nullable?, ask? }`: `label` is the app's own word for the control, `about` one plain sentence, `part` the step it belongs to (`null` for `schema`, `version`, `units`, `meta.*` and `assets`), `type` one of `number`, `integer`, `option`, `boolean`, `text`, `points`, `assets`. `limit` names an entry of `LIMITS`; `options` is the core's own array (`INTERPS`, `FOOTPRINTS`, `SEAM_POSITIONS`, `INNER_WALLS`, `FADE_SHAPES`, `DENSITY_FACES`, `PATTERN_SITS`, `BASE_PATTERNS`, not a copy) and `optionLabels` maps each option to the word the control shows, in the same order. `nullable` names the parent that may be `null` (`form.morph`, `pattern`); `ask` groups fields that one question about the design settles.
 - `PARTS`, `PART_NAMES` (Shape, Pattern, Layers & seam, Base, Print) and `PART_LETTERS` (S, P, L, B, Pr).
 - `fieldAt(path)` is the field at an exact path, else the `points` or `assets` field the path lies in (`form.profile.knots.0.z`, `assets.user:abc`), else `null`. `partOf(path)` gives its part: `assets.user:…` is `pattern`, `assets.img:…` is `shape`, a path the catalogue does not know falls back on its first key (`form` shape, `pattern`, `layers`, `base`, `finish` print, else `null`). `leafPaths(value, prefix)` lists the dotted paths of a design's leaves; it stops at arrays and at each entry of `assets`. `test/fields.test.js` checks that every leaf of a full design is in the catalogue and the other way round.
+- `core/questions.js`: `QUESTIONS`, frozen `{ id, part, text }` entries (size, outline, footprint, twist, pattern, patternRange, seam, base), and `HOW_TO_ASK`, four lines of advice for the AI. The wording is a draft the owner reads before slice 2 is done. Every `ask` of a field names a question and every question is named by a field (tested).
+- `core/schema.js`: `buildDesignSchema()` is a JSON Schema 2020-12 built from `FIELDS`; `schemaText()` is its text (two-space JSON, `\n` line ends, one trailing newline). `$id` is `urn:vasecreator:design:6` and must not move at the swap. Each field is a property at its path with `title` (label), `description` (about), `type`, `enum` and `x-unit`, `x-part`, `x-ask`, `x-option-labels` where set; `form.morph` and `pattern` are `['object', 'null']`; `form.profile.knots` is an array of `{ z, r, corner?, sharp? }`; `assets` and `meta` are open, every other object has `additionalProperties: false`. The top level adds `x-parts`, `x-questions` and `x-how-to-ask`. It names no `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `minItems`, `maxItems` or `multipleOf` (D90): the core corrects a value and says so.
+- `library/design.schema.json` is generated: run `npm run schema` after changing a field, a question or the schema code. `node tools/build-schema.mjs --check` writes nothing and exits 1 when the file is stale; `test/schema.test.js` fails the same way.
