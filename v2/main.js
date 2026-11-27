@@ -659,10 +659,10 @@ async function boot() {
   const openLink = () => {
     if (readLinkHash(location.hash)?.kind === 'design') linkHost.querySelector('.link-note')?.remove();
     return openFromHash(location.hash, {
-    unpack: unpackDesign,
-    open: (d, name, corrections) => ctx.designs.openDesign(d, name, null, { corrections }),
-    say,
-    clear: () => history.replaceState(null, '', location.pathname + location.search),
+      unpack: unpackDesign,
+      open: (d, name, corrections) => ctx.designs.openDesign(d, name, null, { corrections }),
+      say,
+      clear: () => history.replaceState(null, '', location.pathname + location.search),
     });
   };
   window.addEventListener('hashchange', openLink);
