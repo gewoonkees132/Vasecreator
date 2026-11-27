@@ -86,3 +86,38 @@ test('points out of order are compared with the point they became', () => {
   assert.deepEqual(normaliseDesignReport(json).corrections,
     [{ path: 'form.profile.knots.2.r', asked: 12, made: 16, reason: 'too thin for the bead: at least 16 mm (two bead widths)' }]);
 });
+test('hostile shapes never make the report throw where normaliseDesign does not', () => {
+  const nest = (depth) => {
+    let v = 1;
+    for (let i = 0; i < depth; i++) v = { a: v };
+    return v;
+  };
+  const parsed = JSON.parse(`${'{"a":'.repeat(5000)}1${'}'.repeat(5000)}`);
+  const inputs = [
+    { 'form.profile.knots': [1] },
+    { form: { 'profile.knots': [1] } },
+    { 'assets.user:x': { kind: 'recipe' } },
+    { form: { 'height': 2000, 'profile.interp': 'linear' } },
+    parsed,
+    { form: parsed },
+    { form: { morph: nest(100000) } },
+    { pattern: nest(100000) },
+    { assets: { 'user:x': nest(100000) } },
+    { form: { profile: { knots: [nest(100000)] } } },
+    { form: 5 }, { pattern: 5 }, { assets: 'x' }, { assets: [] },
+  ];
+  for (const json of inputs) {
+    const r = normaliseDesignReport(json);
+    assert.deepEqual(r.design, normaliseDesign(json));
+    for (const c of r.corrections) assert.equal(typeof correctionText(c), 'string');
+  }
+  const dotted = (json, path) => assert.equal(one(json, path).reason, 'not part of a design', path);
+  dotted(inputs[0], 'form.profile.knots');
+  dotted(inputs[1], 'form.profile.knots');
+  dotted(inputs[2], 'assets.user:x.kind');
+  dotted(inputs[3], 'form.profile.interp');
+  assert.equal(one(inputs[3], 'form.height').reason, 'at most 1000 mm');
+  assert.equal(one(parsed, 'a.a.a.a.a.a').made, undefined);
+  assert.equal(one({ pattern: 5 }, 'pattern').reason, 'a pattern needs a drawing');
+  assert.equal(one({ form: 5 }, 'form').reason, 'not part of a design');
+});

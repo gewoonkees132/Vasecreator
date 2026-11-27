@@ -4,7 +4,7 @@
 // leaf by leaf, and names the rule in design.js behind each difference.
 
 import { LIMITS, MAX_KNOTS, MIN_KNOTS, normaliseDesign } from './design.js';
-import { fieldAt, leafPaths } from './fields.js';
+import { fieldAt } from './fields.js';
 import { FACETS_MAP, FACETS_MIN_AROUND } from './morph.js';
 
 /** @typedef {{ path: string, asked: unknown, made: unknown, reason: string }} Correction */
@@ -14,35 +14,50 @@ const KNOTS = 'form.profile.knots';
 const NULLABLE = Object.freeze({ pattern: 'a pattern needs a drawing', 'form.morph': 'not a morph Vasecreator knows' });
 const NULLABLE_LABELS = Object.freeze({ pattern: 'Pattern', 'form.morph': 'Morph' });
 // The envelope and the name are the app's own business, not the design's shape.
-const unchecked = (path) => path === 'schema' || path === 'version' || path === 'units' || path === 'meta' || path.startsWith('meta.');
+const UNCHECKED = new Set(['schema', 'version', 'units', 'meta']);
+// No field of a design lies deeper than four keys (form.morph.facets.rows); an
+// object this deep is reported whole, so hostile nesting cannot exhaust the stack.
+const MAX_DEPTH = 6;
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
-const within = (path, parent) => path === parent || path.startsWith(`${parent}.`);
+const startsWith = (keys, parent) => parent.every((k, i) => keys[i] === k);
 
-// Equal, with numbers within 1e-9: the clamps and the rescaling of the points do arithmetic.
+// Equal, with numbers within 1e-9: the clamps and the rescaling of the points do
+// arithmetic. Iterative, because what was asked can nest as deep as it likes.
 function same(a, b) {
-  if (a === b) return true;
-  if (finite(a) && finite(b)) return Math.abs(a - b) <= 1e-9;
-  if (Array.isArray(a) !== Array.isArray(b) || a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
-  const ka = Object.keys(a);
-  if (ka.length !== Object.keys(b).length) return false;
-  return ka.every((k) => Object.hasOwn(b, k) && same(a[k], b[k]));
+  const todo = [[a, b]];
+  while (todo.length) {
+    const [x, y] = todo.pop();
+    if (x === y || (finite(x) && finite(y) && Math.abs(x - y) <= 1e-9)) continue;
+    if (Array.isArray(x) !== Array.isArray(y) || x === null || y === null || typeof x !== 'object' || typeof y !== 'object') return false;
+    const kx = Object.keys(x);
+    if (kx.length !== Object.keys(y).length) return false;
+    for (const k of kx) {
+      if (!Object.hasOwn(y, k)) return false;
+      todo.push([x[k], y[k]]);
+    }
+  }
+  return true;
 }
 
-// A dotted path back to its value. Keys from outside may hold dots themselves,
-// so each step tries the longest-fitting key too.
-function valueAt(v, keys) {
-  if (keys.length === 0) return v;
-  if (!isObject(v)) return undefined;
-  for (let n = 1; n <= keys.length; n++) {
-    const k = keys.slice(0, n).join('.');
-    if (!Object.hasOwn(v, k)) continue;
-    const found = valueAt(v[k], keys.slice(n));
-    if (found !== undefined) return found;
-  }
-  return undefined;
+// The leaves of what was asked, walked the way leafPaths walks a design (it
+// stops at arrays and at each entry of assets), but with the keys kept apart,
+// since a key from outside may hold a dot, and no deeper than MAX_DEPTH.
+function askedLeaves(json) {
+  const out = [];
+  const walk = (v, keys) => {
+    if (keys.length === 1 && keys[0] === 'assets' && v && typeof v === 'object') {
+      for (const k of Object.keys(v)) out.push({ keys: ['assets', k], asked: v[k] });
+    } else if (isObject(v) && keys.length < MAX_DEPTH) {
+      for (const [k, child] of Object.entries(v)) if (keys.length || !UNCHECKED.has(k)) walk(child, [...keys, k]);
+    } else out.push({ keys, asked: v });
+  };
+  walk(json, []);
+  return out;
 }
+
+const valueAt = (v, keys) => keys.reduce((o, k) => (isObject(o) ? o[k] : undefined), v);
 
 // Two decimals, the finest step a control has.
 const fmt = (n) => String(Math.round(n * 100) / 100);
@@ -119,34 +134,31 @@ export function normaliseDesignReport(json) {
   const design = normaliseDesign(json);
   const corrections = [];
   const grouped = new Set();
-  for (const path of leafPaths(json)) {
-    if (unchecked(path)) continue;
-    const parent = Object.keys(NULLABLE).find((p) => within(path, p) && valueAt(design, p.split('.')) === null);
+  for (const { keys, asked } of askedLeaves(json)) {
+    const path = keys.join('.');
+    const parent = Object.keys(NULLABLE).find((p) => startsWith(keys, p.split('.')) && valueAt(design, p.split('.')) === null);
     if (parent) {
       if (grouped.has(parent)) continue;
       grouped.add(parent);
-      const asked = valueAt(json, parent.split('.'));
-      if (asked !== null) corrections.push({ path: parent, asked, made: null, reason: NULLABLE[parent] });
+      const whole = valueAt(json, parent.split('.'));
+      if (whole !== null) corrections.push({ path: parent, asked: whole, made: null, reason: NULLABLE[parent] });
       continue;
     }
-    if (within(path, KNOTS)) {
+    if (startsWith(keys, ['form', 'profile', 'knots'])) {
       if (grouped.has(KNOTS)) continue;
       grouped.add(KNOTS);
       corrections.push(...knotCorrections(json.form.profile.knots, design.form.profile.knots, design));
       continue;
     }
-    const field = fieldAt(path);
-    if (field?.type === 'assets' && path !== 'assets') {
-      const key = path.slice('assets.'.length);
-      const asked = json.assets[key];
-      const made = design.assets[key];
+    if (keys.length === 2 && keys[0] === 'assets') {
+      const made = design.assets[keys[1]];
       if (!same(asked, made)) {
         corrections.push({ path, asked, made, reason: made === undefined ? 'not a drawing or image Vasecreator can read' : 'not allowed here' });
       }
       continue;
     }
-    const keys = path.split('.');
-    const asked = valueAt(json, keys);
+    // A key holding a dot only looks like a field's path: normaliseDesign reads nested keys.
+    const field = keys.some((k) => k.includes('.')) ? null : fieldAt(path);
     const made = field ? valueAt(design, keys) : undefined;
     if (same(asked, made)) continue;
     corrections.push({ path, asked, made, reason: field ? reasonFor(path, field, asked, made, design) : 'not part of a design' });
@@ -159,7 +171,11 @@ function say(value, field) {
   if (value === undefined || value === null) return 'nothing';
   if (typeof value === 'string') return value;
   if (Array.isArray(value) && field?.type === 'points') return `${value.length} points`;
-  return JSON.stringify(value);
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return 'something it cannot write out'; // nested past what JSON.stringify can walk
+  }
 }
 
 /**
