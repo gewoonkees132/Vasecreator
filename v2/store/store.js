@@ -13,10 +13,24 @@
 // another tab this way, so they only ever undo this tab's own changes.
 
 import { mergeHistory, MAX_STEPS } from './db.js';
+import { changedParts, describeChange } from '../core/changes.js';
 
 const PERSIST_DELAY_MS = 500;
 const REFRESH_DELAY_MS = 100;
 const LS_STEP = 'vc2.step';
+
+/** Who made a step when nobody else is named. */
+export const PERSON = Object.freeze({ kind: 'person' });
+const KINDS = ['person', 'ai', 'guest'];
+const NAME_MAX = 40;
+
+// One place that makes `by` well-formed, for steps we make and steps we read:
+// an unknown kind reads as a person, a name is a string of at most 40 characters.
+function cleanBy(by) {
+  if (!by || typeof by !== 'object' || !KINDS.includes(by.kind)) return PERSON;
+  const name = typeof by.name === 'string' ? by.name.trim().slice(0, NAME_MAX).trim() : '';
+  return name ? { kind: by.kind, name } : { kind: by.kind };
+}
 
 /** The five design steps in their fixed order (design D28). */
 export const STEPS = ['shape', 'pattern', 'layers', 'base', 'print'];
@@ -25,7 +39,9 @@ export const STEPS = ['shape', 'pattern', 'layers', 'base', 'print'];
 export const modeOf = (step) => (step === 'print' ? 'print' : 'design');
 
 /**
- * @typedef {{ id: string, label: string, time: number, design: object, savedId: string | null, thumb: Blob | null }} Step
+ * @typedef {{ id: string, label: string, time: number, design: object, savedId: string | null, thumb: Blob | null,
+ *   by: { kind: 'person' | 'ai' | 'guest', name?: string }, parts: string[],
+ *   lines: { part: string, lines: string[] }[], corrections: object[] }} Step
  * @typedef {'design' | 'view' | 'printer' | 'result' | 'history'} What
  */
 
@@ -102,8 +118,9 @@ function defaultView() {
  *   a BroadcastChannel shared by the app's tabs, to hear about their new steps
  * @param {(design: object) => object | null} [options.normalise]
  *   applied to steps that come in from other tabs; null skips the step
+ * @param {(id: string) => string | null} [options.drawingName]  names a library drawing in a step's lines
  */
-export function createStore({ design, history = null, printer = null, label = 'Start', db = null, channel = null, normalise = null }) {
+export function createStore({ design, history = null, printer = null, label = 'Start', db = null, channel = null, normalise = null, drawingName }) {
   // One id per page load, so the stored history knows where each tab's pointer is.
   const tab = `t${newId()}`;
 
@@ -122,6 +139,10 @@ export function createStore({ design, history = null, printer = null, label = 'S
       design: stepDesign,
       savedId: s.savedId ?? null,
       thumb: typeof Blob !== 'undefined' && s.thumb instanceof Blob ? s.thumb : null,
+      by: cleanBy(s.by),
+      parts: Array.isArray(s.parts) ? s.parts : [],
+      lines: Array.isArray(s.lines) ? s.lines : [],
+      corrections: Array.isArray(s.corrections) ? s.corrections : [],
     };
   }
 
@@ -137,7 +158,7 @@ export function createStore({ design, history = null, printer = null, label = 'S
   }
   const restored = steps.length > 0;
   if (!restored) {
-    steps = [{ id: newId(), label, time: Date.now(), design: structuredClone(design), savedId: null, thumb: null }];
+    steps = [{ id: newId(), label, time: Date.now(), design: structuredClone(design), savedId: null, thumb: null, by: PERSON, parts: [], lines: [], corrections: [] }];
     pointer = 0;
   }
   // Steps another tab made while this one was open: on the list, but not on undo's path.
@@ -264,10 +285,18 @@ export function createStore({ design, history = null, printer = null, label = 'S
     state.historyId = steps[pointer].id;
   }
 
-  function pushStep(stepLabel, design, savedId = state.savedId) {
+  function pushStep(stepLabel, design, savedId = state.savedId, { by = PERSON, corrections = [] } = {}) {
     // Never older than the newest step, so a clock that jumps back can't bury it.
     const time = Math.max(Date.now(), steps[steps.length - 1].time);
-    const step = { id: newId(), label: stepLabel, time, design: structuredClone(design), savedId, thumb: null };
+    // Compared with the design the change was made from, before this step is on top.
+    const from = steps[pointer].design;
+    const step = {
+      id: newId(), label: stepLabel, time, design: structuredClone(design), savedId, thumb: null,
+      by: cleanBy(by),
+      parts: changedParts(from, design),
+      lines: describeChange(from, design, { drawingName }),
+      corrections: Array.isArray(corrections) ? structuredClone(corrections) : [],
+    };
     steps.push(step);
     dirty.add(step.id);
     // Memory stays bounded even when saves fail; the next save deletes the records.
@@ -357,9 +386,11 @@ export function createStore({ design, history = null, printer = null, label = 'S
      * the work you left is one click back.
      * @param {object} design  a normalised design
      * @param {string} stepLabel  e.g. 'Opened: Classic vase'
-     * @param {{ savedId?: string | null }} [options]  the saved tile it came from
+     * @param {{ savedId?: string | null, corrections?: object[], by?: object }} [options]
+     *   savedId: the saved tile it came from; corrections: what was changed to fit
+     *   (core/corrections.js); by: who opened it, a person unless said
      */
-    open(design, stepLabel, { savedId = null } = {}) {
+    open(design, stepLabel, { savedId = null, corrections = [], by = PERSON } = {}) {
       // An editor session's edits stay a step of their own; a control's
       // half-done gesture is dropped, as before.
       if (gestureLabel && gestureGroup) store.commit();
@@ -368,7 +399,7 @@ export function createStore({ design, history = null, printer = null, label = 'S
       state.design = structuredClone(design);
       state.savedId = savedId;
       const same = key(design) === key(steps[pointer].design) && savedId === steps[pointer].savedId;
-      if (!same) pushStep(stepLabel, design, savedId);
+      if (!same) pushStep(stepLabel, design, savedId, { by, corrections });
       emit('design', 'history');
     },
 

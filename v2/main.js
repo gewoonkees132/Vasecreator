@@ -184,6 +184,7 @@ async function boot() {
     db,
     channel,
     normalise: safeNormalise,
+    drawingName: (id) => library.layerPatterns.find((p) => p.id === id)?.name ?? null,
   });
 
   // ---------- Engine, renderer, handles ----------

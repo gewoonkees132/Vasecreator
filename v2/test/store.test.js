@@ -332,3 +332,38 @@ test('opening a design keeps an editor session as its own step; a control\'s hal
   store.open({ ...base, form: { height: 70 } }, 'Opened: Third');
   assert.deepEqual(store.history().slice(0, 2).map((s) => s.label), ['Opened: Third', 'Opened: Other']);
 });
+
+test('a step says who made it and which part it changed', async () => {
+  const store = createStore({ design: base, label: 'Start' });
+  assert.deepEqual(store.currentStep().by, { kind: 'person' });
+  assert.deepEqual(store.currentStep().parts, []);
+  setHeight(store, 120);
+  const step = store.currentStep();
+  assert.deepEqual(step.by, { kind: 'person' });
+  assert.deepEqual(step.parts, ['shape']);
+  assert.deepEqual(step.lines, [{ part: 'shape', lines: ['Height 100 → 120 mm'] }]);
+  assert.deepEqual(step.corrections, []);
+});
+test('opening keeps the corrections and who opened', () => {
+  const store = createStore({ design: base, label: 'Start' });
+  const corrections = [{ path: 'form.height', asked: 2000, made: 1000, reason: 'at most 1000 mm' }];
+  store.open({ form: { height: 1000 }, meta: { name: 'Tall' } }, 'Opened: Tall', { corrections, by: { kind: 'ai', name: 'Claude' } });
+  assert.deepEqual(store.currentStep().corrections, corrections);
+  assert.deepEqual(store.currentStep().by, { kind: 'ai', name: 'Claude' });
+  assert.deepEqual(store.currentStep().parts, ['shape']);
+});
+test('the new fields survive storage, and older or odd records read as a person\'s', async () => {
+  const db = await openDb();
+  const a = await openTab(db);
+  await edit(a, 130);
+  await a.flush();
+  const stored = (await db.all('history')).find((r) => r?.design?.form?.height === 130);
+  assert.deepEqual(stored.parts, ['shape']);
+  await db.put('history', 'old', { id: 'old', label: 'Old', time: 1, design: base });
+  await db.put('history', 'odd', { id: 'odd', label: 'Odd', time: 2, design: base, by: { kind: 'robot' }, parts: 'shape', lines: null, corrections: 7 });
+  const b = await openTab(db);
+  for (const id of ['old', 'odd']) {
+    const s = b.history().find((x) => x.id === id);
+    assert.deepEqual([s.by, s.parts, s.lines, s.corrections], [{ kind: 'person' }, [], [], []], id);
+  }
+});

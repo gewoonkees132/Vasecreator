@@ -239,9 +239,10 @@ Handles sit in the vertical plane through the axis that faces the camera, on the
 
 ```js
 // store/store.js
-export function createStore({ design, history?: { steps, pointer }, printer?, label = 'Start', db?, channel?, normalise? }): Store
+export function createStore({ design, history?: { steps, pointer }, printer?, label = 'Start', db?, channel?, normalise?, drawingName? }): Store
   // history: persisted steps, oldest first (db.loadHistory()); without it the store starts with one step `label`
   // channel: BroadcastChannel('vc2-history') shared by the tabs; normalise(design) → design | null for steps from other tabs
+  // drawingName(id) → string | null: names a library drawing in a step's `lines` (main.js: the starter Patterns)
 export function relativeTime(time, now = Date.now()): string   // 'now', '3 min', '2 h', '3 d'
 Store = {
   get state(): { design, view, printer, result, savedId, historyId, historyIndex }   // historyIndex counts from the top: 0 = newest
@@ -251,11 +252,14 @@ Store = {
                                     // another group commits the open gesture first, so the two never share a step
   commit(): boolean                 // ends the gesture: one step if the design differs from the step at the pointer
   apply(label, mutator, { group? }): boolean   // change + commit (clicks, typed values)
-  open(design, label, { savedId? }) // replaces the design and adds a step ("Opened: <name>") unless nothing changed;
+  open(design, label, { savedId?, corrections?, by? }) // corrections: what was changed to fit (core/corrections.js), kept on the step; by: who opened it (default PERSON); replaces the design and adds a step ("Opened: <name>") unless nothing changed;
                                     // an open editor session is committed first, a control's half gesture dropped
   undo(), redo(), canUndo(), canRedo()   // move the pointer, skipping steps another tab made this session; an open gesture is committed first
   restore(stepId)                   // adds "Restored: <relative time>" on top, reusing that step's thumbnail
-  history(): Step[]                 // newest first; Step = { id, label, time, design, savedId, thumb: Blob | null }
+  history(): Step[]                 // newest first; Step = { id, label, time, design, savedId, thumb: Blob | null,
+                                    //   by: { kind: 'person' | 'ai' | 'guest', name?: ≤ 40 chars },   // PERSON = { kind: 'person' }
+                                    //   parts: Part[], lines: { part, lines: string[] }[],           // changedParts / describeChange against the step at the pointer before the push; [] on the first step
+                                    //   corrections: Correction[] }  readStep repairs odd records: unknown by.kind → person, non-array parts / lines / corrections → []
   currentStep(): Step               // the step at the pointer
   setView(patch), setPrinter(printer), setResult(result), setThumb(stepId, blob)
   setSaved(savedId, name?)          // the current design is now a saved tile (optionally renamed); no new step
@@ -268,7 +272,7 @@ view = { step: 'shape' | 'pattern' | 'layers' | 'base' | 'print', parts: { [step
 // step is kept in localStorage (vc2.step), so a reload comes back to it; parts (the part a phone's sheet
 // shows per step) and tools (the dock tool per step, mobile stage) last the session. mode is derived from step inside setView ('print' on Print, else 'design') and
 // can't be set on its own. Switching steps never adds a history step; undo, redo and restore never change it.
-export const STEPS, modeOf(step)   // the step ids in order; the mode a step gives
+export const STEPS, modeOf(step), PERSON   // the step ids in order; the mode a step gives
 ```
 
 History (C3): the history is a list of design snapshots, oldest first, plus a pointer. Undo and redo only move the pointer. A commit, open or restore made below the top is added on top, so no step is ever dropped, except the oldest once there are more than 200 (`MAX_STEPS`). Designs are compared without `meta`, so renaming or saving doesn't count as a step. Camera, view state and printer settings are not in history (§8.4).
