@@ -4,7 +4,7 @@
 // leaf by leaf, and names the rule in design.js behind each difference.
 
 import { LIMITS, MAX_KNOTS, MIN_KNOTS, normaliseDesign } from './design.js';
-import { fieldAt } from './fields.js';
+import { fieldAt, formatNumber, withUnit } from './fields.js';
 import { FACETS_MAP, FACETS_MIN_AROUND } from './morph.js';
 
 /** @typedef {{ path: string, asked: unknown, made: unknown, reason: string }} Correction */
@@ -59,10 +59,6 @@ function askedLeaves(json) {
 
 const valueAt = (v, keys) => keys.reduce((o, k) => (isObject(o) ? o[k] : undefined), v);
 
-// Two decimals, the finest step a control has.
-const fmt = (n) => String(Math.round(n * 100) / 100);
-const withUnit = (n, unit) => (unit === 'mm' ? `${fmt(n)} mm` : `${fmt(n)}${unit ?? ''}`);
-
 // Why a number or option field was changed: the rules of normaliseDesign, most specific first.
 function reasonFor(path, field, asked, made, d) {
   if (path === 'finish.walls') return '1 or 2 walls';
@@ -70,7 +66,7 @@ function reasonFor(path, field, asked, made, d) {
   if (field.type !== 'number' && field.type !== 'integer') return 'not allowed here';
   if (!finite(asked)) return 'not a number';
   if (path === 'layers.seam.angleDeg') return 'angles wrap at 360°';
-  if (path === 'pattern.depthMm' && made < asked) return `at most two thirds of the bead width (${fmt(made)} mm)`;
+  if (path === 'pattern.depthMm' && made < asked) return `at most two thirds of the bead width (${formatNumber(made)} mm)`;
   if (path === 'pattern.density.spacingMm') return 'between a quarter and three bead widths';
   if (path === 'pattern.fromMm' || path === 'pattern.toMm') return 'inside the height, at least a layer apart';
   if (path === 'form.morph.repeats' && d.form.morph?.map === FACETS_MAP && made === FACETS_MIN_AROUND && asked < made) {

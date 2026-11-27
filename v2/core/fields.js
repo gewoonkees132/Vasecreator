@@ -113,6 +113,12 @@ const BY_PATH = new Map(FIELDS.map((x) => [x.path, x]));
 const OPEN = FIELDS.filter((x) => x.type === 'points' || x.type === 'assets');
 const FIRST_KEY = { form: 'shape', pattern: 'pattern', layers: 'layers', base: 'base', finish: 'print' };
 
+// Two decimals, the finest step a control has; String turns a rounded -0 into '0'.
+export const formatNumber = (n) => String(Math.round(n * 100) / 100);
+
+/** A number with its unit: 'mm' after a space, '°' and the like joined, no unit and no trailing space. */
+export const withUnit = (n, unit) => (unit === 'mm' ? `${formatNumber(n)} mm` : `${formatNumber(n)}${unit ?? ''}`);
+
 /** The field at this exact path, else the 'points' or 'assets' field it lies in, else null. */
 export function fieldAt(path) {
   return BY_PATH.get(path) ?? OPEN.find((x) => path.startsWith(`${x.path}.`)) ?? null;
