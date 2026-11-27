@@ -367,3 +367,13 @@ test('the new fields survive storage, and older or odd records read as a person\
     assert.deepEqual([s.by, s.parts, s.lines, s.corrections], [{ kind: 'person' }, [], [], []], id);
   }
 });
+
+test('work in progress is one undo away from a design that was opened over it', () => {
+  const store = createStore({ design: base, label: 'Start' });
+  store.change('Height', (d) => { d.form.height = 140; });
+  store.commit();
+  store.open({ form: { height: 300 }, meta: { name: 'Linked' } }, 'Opened: Linked');
+  assert.equal(store.state.design.form.height, 300);
+  store.undo();
+  assert.equal(store.state.design.form.height, 140);
+});

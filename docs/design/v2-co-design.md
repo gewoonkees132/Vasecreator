@@ -1,7 +1,7 @@
 # Vasecreator v2: co-design with an AI
 
 - **Date:** 2026-11-27
-- **Status:** Written up after the brainstorm of 2026-11-27 and a builder's read. Waiting for the owner's approval. Nothing is built.
+- **Status:** Written up after the brainstorm of 2026-11-27 and a builder's read. Slice 1 (the ground and foundation: schema, corrections, history who/parts, design links, *Copy link*) is built on `t3/co-design`, waiting for the owner's check. The rest is not built.
 - **Builds on:** [`v2-design-brainstorm.md`](v2-design-brainstorm.md) (the "design" below), [`v2-guided-journey.md`](v2-guided-journey.md) (the five steps) and [`../../v2/ARCHITECTURE.md`](../../v2/ARCHITECTURE.md) (the contracts named here). The owner's decisions from this brainstorm are D88–D100, my calls C45–C73.
 - **Code:** everything lives in `v2/`. Paths below are relative to it unless they start with `/`.
 

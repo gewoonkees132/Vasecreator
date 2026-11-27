@@ -18,6 +18,9 @@ import { mountChips } from './ui/chips.js';
 import { mountHistory } from './ui/history.js';
 import { mountDesigns } from './ui/designs.js';
 import { mountDesignsTip } from './ui/designs-tip.js';
+import { openFromHash } from './ui/link-open.js';
+import { unpackDesign } from './store/link.js';
+import { labelIcon } from './ui/press-label.js';
 
 const PHONE = matchMedia('(max-width: 760px)');
 const THUMB_SETTLE_MS = 600;
@@ -631,6 +634,34 @@ async function boot() {
 
   // Handy for debugging in the console; not an API.
   window.vc2 = ctx;
+
+  // A design link in the address bar opens once and is taken out of it, so a
+  // reload keeps the work; the same goes for one pasted in while the app is open.
+  const linkHost = steps?.tipHost ?? panel;
+  const say = (text) => {
+    linkHost.querySelector('.link-note')?.remove();
+    const note = document.createElement('div');
+    note.className = 'designs-tip link-note';
+    note.setAttribute('role', 'note');
+    const p = document.createElement('p');
+    p.className = 'designs-tip-text';
+    p.textContent = text;
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'icon-close designs-tip-close';
+    close.textContent = '×';
+    close.addEventListener('click', () => note.remove());
+    note.append(p, labelIcon(close, 'Close the note'));
+    linkHost.prepend(note);
+  };
+  const openLink = () => openFromHash(location.hash, {
+    unpack: unpackDesign,
+    open: (d, name, corrections) => ctx.designs.openDesign(d, name, null, { corrections }),
+    say,
+    clear: () => history.replaceState(null, '', location.pathname + location.search),
+  });
+  window.addEventListener('hashchange', openLink);
+  await openLink();
 }
 
 boot().catch((err) => {
