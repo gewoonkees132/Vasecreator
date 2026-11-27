@@ -71,6 +71,18 @@ test('a morph arriving and going, and booleans', () => {
   assert.deepEqual(describeChange(b, a), [{ part: 'shape', lines: ['Morph removed'] }]);
   assert.deepEqual(describeChange(...edit((d) => { d.base.outline = !d.base.outline; }))[0].lines, [`Outline ${base().base.outline ? 'off' : 'on'}`]);
 });
+test('a morph is named by the app, else by its drawing, else by its id', () => {
+  const [a, b] = edit((d) => { d.form.morph = { map: 'lib:facets@1' }; });
+  assert.deepEqual(describeChange(a, b), [{ part: 'shape', lines: ['Morph: Facets'] }]);
+  const lobes = structuredClone(a); lobes.form.morph = { map: 'lib:lobes@1' };
+  const swirl = structuredClone(a); swirl.form.morph = { map: 'lib:swirl@1' };
+  assert.deepEqual(describeChange(lobes, swirl), [{ part: 'shape', lines: ['Morph: Swirl'] }]);
+  const image = structuredClone(a); image.form.morph = { map: 'img:x' }; image.assets['img:x'] = { name: 'Photo' };
+  assert.deepEqual(describeChange(a, image), [{ part: 'shape', lines: ['Morph: Photo'] }]);
+  const odd = structuredClone(a); odd.form.morph = { map: 'img:y' };
+  assert.deepEqual(describeChange(a, odd, { drawingName: () => 'Named' }), [{ part: 'shape', lines: ['Morph: Named'] }]);
+  assert.deepEqual(describeChange(a, odd), [{ part: 'shape', lines: ['Morph: img:y'] }]);
+});
 test('one formatter: two decimals, units joined as the field says', () => {
   assert.equal(formatNumber(5.3333), '5.33');
   assert.equal(formatNumber(-0.004), '0');

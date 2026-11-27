@@ -3,6 +3,7 @@
 // history step can say what an AI or a person did. Both compare leaf by leaf, so
 // they also work on a design that was never normalised.
 
+import { MORPH_MAPS } from './morph.js';
 import { FIELDS, PARTS, fieldAt, formatNumber, leafPaths, partOf, withUnit } from './fields.js';
 
 export const MAX_LINES = 3;
@@ -104,6 +105,8 @@ function fieldLine(field, was, now) {
  */
 export function describeChange(before, after, { drawingName } = {}) {
   const nameOf = (id) => (typeof id === 'string' ? valueAt(after, `assets.${id}`)?.name ?? drawingName?.(id) ?? null : null);
+  // A morph map is named by the app's own list first, then as a drawing, and at worst by its id.
+  const morphName = (id) => MORPH_MAPS.find((m) => m.id === id)?.name ?? nameOf(id) ?? id;
   const byPart = new Map(PARTS.map((p) => [p, []]));
   const say = (d, line) => line && byPart.get(d.part).push(line);
 
@@ -117,7 +120,7 @@ export function describeChange(before, after, { drawingName } = {}) {
     if (d.optional) {
       const { prefix, label } = d.optional;
       const now = valueAt(after, prefix);
-      const name = now && nameOf(prefix === 'pattern' ? now.drawing : now.map);
+      const name = now && (prefix === 'pattern' ? nameOf(now.drawing) : morphName(now.map));
       say(d, !now ? `${label} removed` : name ? `${label}: ${name}` : `${label} added`);
     } else if (field.type === 'assets') {
       const id = path.slice(7);
@@ -131,8 +134,7 @@ export function describeChange(before, after, { drawingName } = {}) {
       const name = nameOf(drawingAfter);
       say(d, name ? `Pattern: ${name}` : 'Pattern changed');
     } else if (path === 'form.morph.map') {
-      const name = nameOf(valueAt(after, path));
-      say(d, name ? `Morph: ${name}` : 'Morph changed');
+      say(d, `Morph: ${morphName(valueAt(after, path))}`);
     } else {
       say(d, fieldLine(field, valueAt(before, path), valueAt(after, path)));
     }
