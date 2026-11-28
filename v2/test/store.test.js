@@ -6,6 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createStore } from '../store/store.js';
 import { openDb, mergeHistory, planHistorySave, MAX_STEPS } from '../store/db.js';
+import { normaliseDesign, setHeight as setHeightOf } from '../core/design.js';
+import { presets } from './support/fixtures.js';
 
 // openDb() says once per call that it fell back to memory; not news here.
 console.info = () => {};
@@ -331,4 +333,218 @@ test('opening a design keeps an editor session as its own step; a control\'s hal
   store.change('Height 60', (d) => { d.form.height = 60; });
   store.open({ ...base, form: { height: 70 } }, 'Opened: Third');
   assert.deepEqual(store.history().slice(0, 2).map((s) => s.label), ['Opened: Third', 'Opened: Other']);
+});
+
+test('a step says who made it and which part it changed', async () => {
+  const store = createStore({ design: base, label: 'Start' });
+  assert.deepEqual(store.currentStep().by, { kind: 'person' });
+  assert.deepEqual(store.currentStep().parts, []);
+  setHeight(store, 120);
+  const step = store.currentStep();
+  assert.deepEqual(step.by, { kind: 'person' });
+  assert.deepEqual(step.parts, ['shape']);
+  assert.deepEqual(step.lines, [{ part: 'shape', lines: ['Height 100 → 120 mm'] }]);
+  assert.deepEqual(step.corrections, []);
+});
+test('opening keeps the corrections and who opened', () => {
+  const store = createStore({ design: base, label: 'Start' });
+  const corrections = [{ path: 'form.height', asked: 2000, made: 1000, reason: 'at most 1000 mm' }];
+  store.open({ form: { height: 1000 }, meta: { name: 'Tall' } }, 'Opened: Tall', { corrections, by: { kind: 'ai', name: 'Claude' } });
+  assert.deepEqual(store.currentStep().corrections, corrections);
+  assert.deepEqual(store.currentStep().by, { kind: 'ai', name: 'Claude' });
+  assert.deepEqual(store.currentStep().parts, ['shape']);
+});
+test('the new fields survive storage, and older or odd records read as a person\'s', async () => {
+  const db = await openDb();
+  const a = await openTab(db);
+  await edit(a, 130);
+  await a.flush();
+  const stored = (await db.all('history')).find((r) => r?.design?.form?.height === 130);
+  assert.deepEqual(stored.parts, ['shape']);
+  await db.put('history', 'old', { id: 'old', label: 'Old', time: 1, design: base });
+  await db.put('history', 'odd', { id: 'odd', label: 'Odd', time: 2, design: base, by: { kind: 'robot' }, parts: 'shape', lines: null, corrections: 7 });
+  const b = await openTab(db);
+  for (const id of ['old', 'odd']) {
+    const s = b.history().find((x) => x.id === id);
+    assert.deepEqual([s.by, s.parts, s.lines, s.corrections], [{ kind: 'person' }, [], [], []], id);
+  }
+});
+
+test('work in progress is one undo away from a design that was opened over it', () => {
+  const store = createStore({ design: base, label: 'Start' });
+  store.change('Height', (d) => { d.form.height = 140; });
+  store.commit();
+  store.open({ form: { height: 300 }, meta: { name: 'Linked' } }, 'Opened: Linked');
+  assert.equal(store.state.design.form.height, 300);
+  store.undo();
+  assert.equal(store.state.design.form.height, 140);
+});
+
+test('a step whose words cannot be made still lands, and the state stays whole', () => {
+  const store = createStore({ design: base, label: 'Start' });
+  const before = store.history().length;
+  // Corrections that cannot be copied are kept as none; the design still opens.
+  const next = structuredClone(store.state.design);
+  next.form.height += 10;
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    store.open(next, 'Opened: tall', { corrections: [{ f: () => 1 }] });
+    assert.equal(store.history().length, before + 1);
+    assert.equal(store.state.design.form.height, next.form.height);
+    assert.deepEqual(store.history().at(-1).corrections, []);
+
+    // A meta nested ten thousand levels deep must not cost the step either.
+    const deep = structuredClone(next);
+    deep.form.height += 10;
+    let meta = {};
+    const top = meta;
+    for (let i = 0; i < 10000; i += 1) { meta.a = {}; meta = meta.a; }
+    deep.meta = { ...deep.meta, deep: top };
+    let landed = true;
+    try { store.open(deep, 'Opened: deep'); } catch { landed = false; }
+    // Either it lands whole, or it throws before anything changed.
+    if (landed) assert.equal(store.history().length, before + 2);
+    else assert.equal(store.state.design.form.height, next.form.height);
+    assert.equal(store.state.design.form.height, landed ? deep.form.height : next.form.height);
+  } finally {
+    console.warn = warn;
+  }
+});
+
+// Co-design slice 3: another hand's work comes in as steps of its own.
+const AI = { kind: 'ai', name: 'Claude' };
+const TWIST = 'form.twist.degrees';
+const pot = () => normaliseDesign(presets[0]);
+const liveStore = () => createStore({ design: pot(), label: 'Start' });
+const twist = (store) => store.state.design.form.twist.degrees;
+const labels = (store) => store.history().map((s) => s.label).reverse();   // oldest first
+function heard(store) {
+  const seen = [];
+  store.subscribe((_state, what) => seen.push([...what].sort().join('+')));
+  return seen;
+}
+
+test('another hand\'s change shows at once and becomes a step when it is done', () => {
+  const store = liveStore();
+  const seen = heard(store);
+  store.outside([{ path: TWIST, value: 30 }], { by: AI });
+  assert.equal(twist(store), 30);
+  assert.equal(store.history().length, 1);
+  assert.deepEqual(seen, ['design+outside']);
+  const step = store.outsideStep({ label: 'Twisted', by: AI, room: { step: 4, mine: false } });
+  assert.deepEqual([step.label, step.by, step.parts, step.lines, step.room], ['Twisted', AI, ['shape'], [{ part: 'shape', lines: ['Twist 0 → 30°'] }], { step: 4, mine: false }]);
+  assert.equal(store.currentStep(), step);
+  assert.deepEqual(seen, ['design+outside', 'history+outside']);
+  assert.equal(store.outsideStep({ label: 'Twisted', by: AI }), null);
+  assert.equal(store.history().length, 2);
+});
+test('a change from outside that changes nothing does nothing', () => {
+  const store = liveStore();
+  const seen = heard(store);
+  const design = store.state.design;
+  store.outside([{ path: TWIST, value: 0 }], { by: AI });
+  store.outside([], { by: AI });
+  assert.equal(store.state.design, design);
+  assert.deepEqual(seen, []);
+  assert.equal(store.outsideStep({ label: 'x', by: AI }), null);
+});
+test('a drag goes on while another hand works: each lands in its own step (C70)', () => {
+  const store = liveStore();
+  const H = store.state.design.form.height;
+  store.change('Height', (d) => setHeightOf(d, H + 20));
+  store.outside([{ path: TWIST, value: 30 }], { by: AI });
+  assert.deepEqual([store.state.design.form.height, twist(store)], [H + 20, 30]);
+  store.change('Height', (d) => setHeightOf(d, H + 40));
+  assert.deepEqual([store.state.design.form.height, twist(store)], [H + 40, 30]);
+  const theirs = store.outsideStep({ label: 'Twisted', by: AI });
+  assert.deepEqual([theirs.design.form.twist.degrees, theirs.design.form.height, theirs.by.kind], [30, H, 'ai']);
+  // The drag is still open above it.
+  assert.equal(store.state.design.form.height, H + 40);
+  assert.equal(store.commit(), true);
+  const mine = store.currentStep();
+  assert.deepEqual([mine.by.kind, mine.parts, mine.label], ['person', ['shape'], 'Height']);
+  assert.deepEqual(mine.lines, [{ part: 'shape', lines: [`Height ${H} → ${H + 40} mm`] }]);
+  assert.deepEqual(labels(store), ['Start', 'Twisted', 'Height']);
+});
+test('on the same field the drag stays on top while it is open', () => {
+  const store = liveStore();
+  store.change('Twist', (d) => { d.form.twist.degrees = 10; });
+  store.outside([{ path: TWIST, value: 30 }], { by: AI });
+  assert.equal(twist(store), 10);
+  store.outsideStep({ label: 'Twisted', by: AI });
+  store.commit();
+  assert.deepEqual(store.history().map((s) => s.design.form.twist.degrees).reverse(), [0, 30, 10]);
+});
+test('a step of the person\'s never holds another hand\'s change: waiting work becomes a step first', () => {
+  const store = liveStore();
+  const seen = heard(store);
+  store.outside([{ path: TWIST, value: 30 }], { by: AI });
+  assert.equal(store.apply('Hole', (d) => { d.base.hole.diameter = 20; }), true);
+  assert.deepEqual(labels(store), ['Start', 'Changed', 'Hole']);
+  const [mine, theirs] = store.history();
+  assert.deepEqual([theirs.by, theirs.parts, mine.by.kind, mine.parts], [AI, ['shape'], 'person', ['base']]);
+  assert.deepEqual(seen, ['design+outside', 'design', 'history+outside', 'history']);
+});
+test('waiting work becomes a step before a design is opened, undone, redone or restored over it', () => {
+  for (const act of [
+    (store) => store.open({ ...pot(), meta: { name: 'Another' }, form: { ...pot().form, height: 123 } }, 'Opened: Another'),
+    (store) => store.undo(),
+    (store, first) => store.restore(first),
+  ]) {
+    const store = liveStore();
+    const first = store.currentStep().id;
+    store.apply('Hole', (d) => { d.base.hole.diameter = 20; });
+    store.outside([{ path: TWIST, value: 30 }], { by: AI });
+    act(store, first);
+    const theirs = store.history().find((s) => s.label === 'Changed');
+    assert.deepEqual([theirs?.by, theirs?.design.form.twist.degrees, theirs?.design.base.hole.diameter], [AI, 30, 20]);
+  }
+});
+test('undo stops at the floor', () => {
+  const store = liveStore();
+  store.apply('Hole', (d) => { d.base.hole.diameter = 20; });
+  const floor = store.currentStep().id;
+  store.apply('Twist', (d) => { d.form.twist.degrees = 10; });
+  store.setFloor(floor);
+  assert.equal(store.canUndo(), true);
+  store.undo();
+  assert.equal(store.currentStep().id, floor);
+  assert.equal(store.canUndo(), false);
+  store.undo();
+  assert.equal(store.currentStep().id, floor);
+  assert.equal(store.canRedo(), true);
+  store.setFloor(null);
+  assert.equal(store.canUndo(), true);
+  store.undo();
+  assert.equal(store.currentStep().label, 'Start');
+  // A floor that is no step of this history holds nothing back.
+  store.redo();
+  store.setFloor('gone');
+  assert.equal(store.canUndo(), true);
+});
+test('the room\'s correction of this browser\'s own work is taken in without a step', () => {
+  const store = liveStore();
+  store.apply('Twist', (d) => { d.form.twist.degrees = 10; });
+  const seen = heard(store);
+  assert.equal(store.absorb([{ path: TWIST, value: 12 }]), true);
+  assert.deepEqual([twist(store), store.currentStep().design.form.twist.degrees, store.history().length], [12, 12, 2]);
+  assert.deepEqual(seen, ['design']);
+  assert.equal(store.absorb([{ path: TWIST, value: 12 }]), false);
+  assert.deepEqual(seen, ['design']);
+  // Not while a drag is open: the drag is the person's hand on the pot.
+  store.change('Twist', (d) => { d.form.twist.degrees = 20; });
+  assert.equal(store.absorb([{ path: TWIST, value: 5 }]), false);
+  assert.equal(twist(store), 20);
+});
+test('a step keeps the room\'s own step it came from, through storage too', async () => {
+  const db = await openDb();
+  const store = createStore({ design: pot(), db, label: 'Start' });
+  store.outside([{ path: TWIST, value: 30 }], { by: AI });
+  store.outsideStep({ label: 'Twisted', by: AI, room: { step: 4, mine: false }, corrections: [{ path: 'form.height', text: 'Asked Height 2000 mm, made 1000 mm: at most 1000 mm' }] });
+  await store.flush();
+  const again = createStore({ design: pot(), history: await db.loadHistory(), db });
+  const step = again.currentStep();
+  assert.deepEqual([step.room, step.by, step.corrections], [{ step: 4, mine: false }, AI, [{ path: 'form.height', text: 'Asked Height 2000 mm, made 1000 mm: at most 1000 mm' }]]);
+  assert.equal(again.history().at(-1).room, undefined);
 });

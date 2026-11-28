@@ -12,6 +12,7 @@ import { depthLocked } from './sections/shape.js';
 import { SIZE_AXES, fitOuterSize } from './size-fit.js';
 import { RULES, cardLayout, ruleLimits, setRule, shownRule } from './rules.js';
 import { attachPressLabel, labelIcon } from './press-label.js';
+import { cardClosed, cardOpened, onOtherCard } from './cards.js';
 
 const PHONE = '(max-width: 760px)';
 // A preview that never comes (a broken engine) mustn't keep a size edit open.
@@ -201,6 +202,7 @@ export function mountChips(root, ctx) {
   function openCard() {
     const fromKeyboard = document.activeElement === chip && chip.matches(':focus-visible');
     closeSize();
+    cardOpened('warnings');
     pinned.clear();
     rulesOpen = listed(store.state.result).length === 0 || rulesPreferred;
     renderCard(store.state);
@@ -221,6 +223,7 @@ export function mountChips(root, ctx) {
     // Leaving a rule's field commits what was typed in it (its blur handler).
     if (hadFocus) document.activeElement.blur();
     card.hidden = true;
+    cardClosed('warnings');
     pinned.clear();
     chip.setAttribute('aria-expanded', 'false');
     document.removeEventListener('pointerdown', outside, true);
@@ -244,6 +247,10 @@ export function mountChips(root, ctx) {
     if (e.key === 'Escape') { e.stopPropagation(); closeCard({ focusChip: true }); }
   });
 
+  // One card at a time (ui/cards.js): the Co-design card shares this place.
+  const stopWarnCards = onOtherCard('warnings', () => closeCard());
+  const stopSizeCards = onOtherCard('size', () => closeSize());
+
   // ---------- Size card ----------
 
   // A finger on the chip mustn't pop up the keyboard; a mouse or the keyboard
@@ -254,6 +261,7 @@ export function mountChips(root, ctx) {
   function openSize() {
     if (store.state.view.mode !== 'design') return;
     closeCard();
+    cardOpened('size');
     sizeCard.hidden = false;
     sizeChip.setAttribute('aria-expanded', 'true');
     document.addEventListener('pointerdown', outsideSize, true);
@@ -268,6 +276,7 @@ export function mountChips(root, ctx) {
     // Leaving a field commits what was typed in it (its blur handler).
     if (hadFocus) document.activeElement.blur();
     sizeCard.hidden = true;
+    cardClosed('size');
     sizeChip.setAttribute('aria-expanded', 'false');
     document.removeEventListener('pointerdown', outsideSize, true);
     if (focusChip || hadFocus) sizeChip.focus({ preventScroll: true });
@@ -529,6 +538,8 @@ export function mountChips(root, ctx) {
       fitToken += 1;
       document.removeEventListener('pointerdown', outside, true);
       document.removeEventListener('pointerdown', outsideSize, true);
+      stopWarnCards();
+      stopSizeCards();
       Object.values(fields).forEach((f) => f.destroy());
       for (const { controls } of blocks.values()) controls.forEach((c) => c.destroy());
       root.replaceChildren();

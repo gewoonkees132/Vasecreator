@@ -1,0 +1,159 @@
+// The field catalogue: every field of a design with its name, part and unit.
+// One list that the JSON schema, the correction report and the change
+// descriptions of co-design are built from, so they cannot drift apart.
+// Pure data: it reads the core's own limits and option lists and copies none.
+
+import { FOOTPRINTS, INNER_WALLS, INTERPS, SEAM_POSITIONS } from './design.js';
+import { DENSITY_FACES, FADE_SHAPES, PATTERN_SITS } from './layer-pattern.js';
+import { BASE_PATTERNS } from './base-infill.js';
+
+/** @typedef {'shape' | 'pattern' | 'layers' | 'base' | 'print'} Part */
+/**
+ * @typedef {{ path: string, label: string, about: string, part: Part | null,
+ *   type: 'number' | 'integer' | 'option' | 'boolean' | 'text' | 'points' | 'assets',
+ *   unit?: 'mm' | '°' | '', options?: readonly string[], optionLabels?: Record<string, string>,
+ *   limit?: string, nullable?: string, ask?: string }} Field
+ */
+
+export const PARTS = Object.freeze(['shape', 'pattern', 'layers', 'base', 'print']);
+export const PART_NAMES = Object.freeze({ shape: 'Shape', pattern: 'Pattern', layers: 'Layers & seam', base: 'Base', print: 'Print' });
+export const PART_LETTERS = Object.freeze({ shape: 'S', pattern: 'P', layers: 'L', base: 'B', print: 'Pr' });
+
+// path, label, type, part, about, then what else applies. The order is the journey's.
+const f = (path, label, type, part, about, more = {}) => Object.freeze({ path, label, about, part, type, ...more });
+const MORPH = { nullable: 'form.morph' };
+const PAT = { nullable: 'pattern' };
+
+/** @type {readonly Field[]} */
+export const FIELDS = Object.freeze([
+  f('schema', 'Schema', 'text', null, 'Always "vasecreator/design": it says this is a design.'),
+  f('version', 'Version', 'text', null, 'The design format version, 6 for this app.'),
+  f('units', 'Units', 'text', null, 'Always "mm": every length in a design is in millimetres.'),
+  f('meta.name', 'Name', 'text', null, 'The name of the design.'),
+  f('meta.description', 'Description', 'text', null, 'A short line about the design.'),
+
+  f('form.height', 'Height', 'number', 'shape', 'How tall the pot stands.', { unit: 'mm', limit: 'height', ask: 'size' }),
+  f('form.profile.interp', 'Curve', 'option', 'shape', 'How the outline runs between its points.', {
+    options: INTERPS, ask: 'outline',
+    optionLabels: { catmullRomCentripetal: 'Smooth', monotone: 'Gentle', linear: 'Angular' },
+  }),
+  f('form.profile.tension', 'Tension', 'number', 'shape', 'How round a Smooth outline is.', { limit: 'tension' }),
+  f('form.profile.cornerMm', 'Corner radius', 'number', 'shape', 'How much an Angular outline rounds its corners.', { unit: 'mm', limit: 'cornerMm' }),
+  f('form.profile.knots', 'Points', 'points', 'shape', 'The outline: a list of points, each a height z and a radius r in mm, from the bottom up.', { ask: 'outline' }),
+  f('form.plan.footprint', 'Footprint', 'option', 'shape', 'The shape of the pot seen from above.', {
+    options: FOOTPRINTS, ask: 'footprint', optionLabels: { circle: 'Circle', rectangle: 'Rectangle' },
+  }),
+  f('form.plan.depthRatio', 'Depth', 'number', 'shape', 'How deep the pot is front to back, as a share of its width.', { limit: 'depthRatio', ask: 'size' }),
+  f('form.plan.cornerRounding', 'Corner rounding', 'number', 'shape', 'How round the corners of a rectangle footprint are.', { limit: 'cornerRounding', ask: 'footprint' }),
+  f('form.twist.degrees', 'Twist', 'number', 'shape', 'How far the pot turns from bottom to top.', { unit: '°', limit: 'twist', ask: 'twist' }),
+  f('form.morph.map', 'Morph', 'text', 'shape', 'The map that pushes the wall in and out, by its library id.', MORPH),
+  f('form.morph.softnessMm', 'Softness', 'number', 'shape', 'How soft the morph map is: a blur in mm.', { unit: 'mm', limit: 'morphSoftnessMm', ...MORPH }),
+  f('form.morph.strengthMm', 'Strength', 'number', 'shape', 'The largest push of the morph, in or out.', { unit: 'mm', limit: 'morphStrengthMm', ...MORPH }),
+  f('form.morph.repeats', 'Repeats', 'integer', 'shape', 'How many whole times the morph repeats around the pot.', { limit: 'morphRepeats', ...MORPH }),
+  f('form.morph.blend', 'Blend', 'number', 'shape', 'How much of the morph to use.', { limit: 'morphBlend', ...MORPH }),
+  f('form.morph.facets.rows', 'Rows', 'integer', 'shape', 'Rows of facets, from the bottom to the rim.', { limit: 'facetRows', ...MORPH }),
+  f('form.morph.facets.seed', 'Shuffle', 'integer', 'shape', 'The number that shuffles the layout of irregular facets.', { limit: 'facetSeed', ...MORPH }),
+  f('form.morph.facets.stagger', 'Stagger rows', 'boolean', 'shape', 'Whether every other row of facets is shifted half a facet.', MORPH),
+  f('form.morph.facets.irregularity', 'Irregularity', 'number', 'shape', 'How far each facet moves from a neat grid.', { limit: 'facetIrregularity', ...MORPH }),
+  f('form.morph.facets.rimMm', 'Round rim', 'number', 'shape', 'The band below the rim where the facets fade back to round.', { unit: 'mm', limit: 'facetRimMm', ...MORPH }),
+
+  f('pattern.drawing', 'Pattern', 'text', 'pattern', 'The drawing the Pattern repeats: a library id or one of your own in assets.', { ask: 'pattern', ...PAT }),
+  f('pattern.depthMm', 'Depth', 'number', 'pattern', 'How far the Pattern goes in and out of the wall.', { unit: 'mm', limit: 'patternDepthMm', ask: 'pattern', ...PAT }),
+  f('pattern.density.by', 'Density as', 'option', 'pattern', 'Whether the density is set as a spacing in mm or as points per layer.', {
+    options: DENSITY_FACES, optionLabels: { spacing: 'Spacing', points: 'Points per layer' }, ...PAT,
+  }),
+  f('pattern.density.spacingMm', 'Density', 'number', 'pattern', 'How far apart the Pattern\'s cells are around the pot.', { unit: 'mm', limit: 'spacingMm', ...PAT }),
+  f('pattern.density.points', 'Density', 'integer', 'pattern', 'How many points a layer has in the Pattern\'s range.', { limit: 'points', ...PAT }),
+  f('pattern.fromMm', 'From', 'number', 'pattern', 'The height where the Pattern starts.', { unit: 'mm', limit: 'fromMm', ask: 'patternRange', ...PAT }),
+  f('pattern.toMm', 'To', 'number', 'pattern', 'The height where the Pattern ends.', { unit: 'mm', limit: 'toMm', ask: 'patternRange', ...PAT }),
+  f('pattern.fade.shape', 'Fade', 'option', 'pattern', 'Where along its range the Pattern is at full strength.', {
+    options: FADE_SHAPES, ...PAT,
+    optionLabels: { even: 'Even', fadesUp: 'Fades up', fadesDown: 'Fades down', middle: 'Middle', diagonal: 'Diagonal' },
+  }),
+  f('pattern.fade.amount', 'Fade amount', 'number', 'pattern', 'How much of the Pattern the fade takes away.', { limit: 'amount', ...PAT }),
+  f('pattern.softenCells', 'Soften', 'number', 'pattern', 'How many cells wide the Pattern\'s edges are softened.', { limit: 'softenCells', ...PAT }),
+  f('pattern.slant.cells', 'Slant', 'number', 'pattern', 'How many cells the Pattern leans sideways over its range.', { limit: 'slantCells', ...PAT }),
+  f('pattern.slant.toCells', 'Slant to', 'number', 'pattern', 'How many cells the slant reaches at the end of the range.', { limit: 'slantCells', ...PAT }),
+  f('pattern.slant.perFacet', 'Slant per facet', 'boolean', 'pattern', 'Whether each Facets facet slants the Pattern on its own.', PAT),
+  f('pattern.sits', 'Pattern sits', 'option', 'pattern', 'Whether the Pattern is centred on the plain wall, cut into it or stands out of it.', {
+    options: PATTERN_SITS, optionLabels: { centre: 'Centred', inset: 'Inset', offset: 'Offset' }, ...PAT,
+  }),
+
+  f('layers.beadWidthMm', 'Bead width', 'number', 'layers', 'How wide one bead of clay is.', { unit: 'mm', limit: 'beadWidthMm' }),
+  f('layers.layerHeightMm', 'Layer height', 'number', 'layers', 'How high one layer of beads is.', { unit: 'mm', limit: 'layerHeightMm' }),
+  f('layers.seam.rampPoints', 'Seam ramp', 'integer', 'layers', 'How many points the climb to the next layer takes.', { limit: 'rampPoints' }),
+  f('layers.seam.position', 'Seam position', 'option', 'layers', 'Where the seam, the climb to the next layer, sits on the pot.', {
+    options: SEAM_POSITIONS, ask: 'seam',
+    optionLabels: { fixed: 'Fixed angle', followTwist: 'Follows twist', hidden: 'Hidden' },
+  }),
+  f('layers.seam.angleDeg', 'Seam angle', 'number', 'layers', 'The angle of a fixed seam around the pot.', { unit: '°', limit: 'angleDeg', ask: 'seam' }),
+
+  f('rules.overhangLimitDeg', 'Overhang limit', 'number', 'shape', 'The steepest overhang the print may have before it is warned about.', { unit: '°', limit: 'overhangLimitDeg' }),
+  f('rules.supportRatio', 'Bead support', 'number', 'pattern', 'How much of a bead width the layer below must carry before the Pattern is warned about.', { limit: 'supportRatio' }),
+  f('rules.curveRatio', 'Tightest curve', 'number', 'pattern', 'The tightest curve the Pattern may have, as a share of a bead width.', { limit: 'curveRatio' }),
+
+  f('base.layers', 'Base layers', 'integer', 'base', 'How many layers the floor has, in pairs.', { limit: 'baseLayers', ask: 'base' }),
+  f('base.pattern', 'Infill', 'option', 'base', 'How the floor is filled.', {
+    options: BASE_PATTERNS, optionLabels: { spiral: 'Spiral', lines: 'Lines' },
+  }),
+  f('base.spacingRatio', 'Infill spacing', 'number', 'base', 'How far apart the floor\'s lines run, as a share of the bead width.', { limit: 'spacingRatio' }),
+  f('base.outline', 'Outline', 'boolean', 'base', 'Whether the floor gets rings round its edge.'),
+  f('base.hole.diameter', 'Hole', 'number', 'base', 'The diameter of a hole in the floor, 0 for none.', { unit: 'mm', limit: 'holeDiameter', ask: 'base' }),
+
+  f('finish.walls', 'Walls', 'integer', 'print', 'How many walls the pot is printed with, 1 or 2.'),
+  f('finish.wallSpacingMm', 'Wall spacing', 'number', 'print', 'How far apart the two walls run.', { unit: 'mm', limit: 'wallSpacingMm' }),
+  f('finish.innerWall', 'Inner wall', 'option', 'print', 'Whether the inner wall stays smooth or follows the Pattern.', {
+    options: INNER_WALLS, optionLabels: { smooth: 'Smooth', followPattern: 'Follows pattern' },
+  }),
+
+  f('assets', 'Drawings and images', 'assets', null, 'Your own drawings (user:...) and images (img:...), each under its own id.'),
+]);
+
+const BY_PATH = new Map(FIELDS.map((x) => [x.path, x]));
+const OPEN = FIELDS.filter((x) => x.type === 'points' || x.type === 'assets');
+const FIRST_KEY = { form: 'shape', pattern: 'pattern', layers: 'layers', base: 'base', finish: 'print' };
+
+// Two decimals, the finest step a control has; String turns a rounded -0 into '0'.
+export const formatNumber = (n) => String(Math.round(n * 100) / 100);
+
+/** A number with its unit: 'mm' after a space, '°' and the like joined, no unit and no trailing space. */
+export const withUnit = (n, unit) => (unit === 'mm' ? `${formatNumber(n)} mm` : `${formatNumber(n)}${unit ?? ''}`);
+
+/** The field at this exact path, else the 'points' or 'assets' field it lies in, else null. */
+export function fieldAt(path) {
+  return BY_PATH.get(path) ?? OPEN.find((x) => path.startsWith(`${x.path}.`)) ?? null;
+}
+
+/** The part a path belongs to; null for the design's own envelope and for a path nothing knows. */
+export function partOf(path) {
+  if (path.startsWith('assets.user:')) return 'pattern';
+  if (path.startsWith('assets.img:')) return 'shape';
+  const field = fieldAt(path);
+  if (field) return field.part;
+  return FIRST_KEY[path.split('.')[0]] ?? null;
+}
+
+// The deepest real field path is four keys; deeper is hostile, and one leaf.
+const MAX_DEPTH = 6;
+
+/**
+ * Every leaf of a design as a dotted path. It walks objects by key and stops
+ * at arrays (the points are one leaf), at each entry of assets and at six
+ * keys deep (what lies deeper is one leaf, so hostile nesting is harmless).
+ * @param {unknown} value
+ * @param {string} [prefix]
+ * @returns {string[]}
+ */
+export function leafPaths(value, prefix = '') {
+  const out = [];
+  const walk = (v, path, depth) => {
+    if (depth >= MAX_DEPTH) out.push(path);
+    else if (path === 'assets' && v && typeof v === 'object') {
+      for (const k of Object.keys(v)) out.push(`assets.${k}`);
+    } else if (v && typeof v === 'object' && !Array.isArray(v)) {
+      for (const [k, child] of Object.entries(v)) walk(child, path ? `${path}.${k}` : k, depth + 1);
+    } else out.push(path);
+  };
+  walk(value, prefix, 0);
+  return out;
+}

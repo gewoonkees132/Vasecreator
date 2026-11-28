@@ -18,12 +18,22 @@ import { mountChips } from './ui/chips.js';
 import { mountHistory } from './ui/history.js';
 import { mountDesigns } from './ui/designs.js';
 import { mountDesignsTip } from './ui/designs-tip.js';
+import { readLinkHash } from './core/link.js';
+import { openFromHash } from './ui/link-open.js';
+import { createCodesign } from './ui/codesign-session.js';
+import { mountCodesign } from './ui/codesign.js';
+import { mountCodesignNotice } from './ui/codesign-notice.js';
+import { unpackDesign } from './store/link.js';
+import { labelIcon } from './ui/press-label.js';
 
 const PHONE = matchMedia('(max-width: 760px)');
 const THUMB_SETTLE_MS = 600;
 const BACKFILL_IDLE_MS = 1500;
 const BACKFILL_STEPS = 40;
 const PRINTER_SAVE_MS = 500;
+// The picture an AI gets of the pot (co-design C95): a few hundred px, on a plain grey ground.
+const POT_PICTURE_PX = 384;
+const POT_PICTURE_GROUND = '#7d8590';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -184,6 +194,7 @@ async function boot() {
     db,
     channel,
     normalise: safeNormalise,
+    drawingName: (id) => library.layerPatterns.find((p) => p.id === id)?.name ?? null,
   });
 
   // ---------- Engine, renderer, handles ----------
@@ -268,6 +279,10 @@ async function boot() {
     designs: null,
     /** The open 2D editor's own undo and redo (ui/pattern-editor.js), or null; the top bar uses it. */
     editorHistory: null,
+    /** Co-design with an AI (ui/codesign-session.js), or null when it could not be set up. */
+    codesign: null,
+    /** The Co-design card (ui/codesign.js), or null. */
+    codesignCard: null,
   };
 
   // ---------- Previews ----------
@@ -287,7 +302,9 @@ async function boot() {
   let shownPlain = false;      // that result is of its plain copy
   let requestedPlain = null;   // the newest request is of a plain copy
   let fitPending = true;       // fit the camera when the next result arrives (load, open)
-  const wantsPlain = () => store.state.view.step === 'shape';
+  // While an AI is at work, and from a co-design link until the person's first change, the pot is
+  // drawn whole on every step, so a Pattern the AI adds is seen arriving (co-design C73, C98).
+  const wantsPlain = () => store.state.view.step === 'shape' && !ctx.codesign?.state.whole;
 
   function requestPreview() {
     const seq = ++liveSeq;
@@ -327,14 +344,33 @@ async function boot() {
     return livePending === 0 ? Promise.resolve() : new Promise((resolve) => idleWaiters.push(resolve));
   }
 
-  /** A white bead thumbnail of any design, without disturbing the live view. */
-  async function thumbnailFor(design) {
+  /** A white bead thumbnail of any design, without disturbing the live view. `size` is in px (the renderer's own when left out). */
+  async function thumbnailFor(design, size) {
     for (let attempt = 0; attempt < 6; attempt += 1) {
       await whenLiveIdle();
       const result = await engine.preview(design, store.state.printer);
-      if (result) return renderer.thumbnail(result);
+      if (result) return renderer.thumbnail(result, size);
     }
     return null;
+  }
+
+  // The pot's picture for an AI that asks for it (co-design C95): the renderer's own thumbnail of
+  // the whole pot on a plain grey ground, since white beads need a ground that is not white. As
+  // base64 PNG; null while the tab is hidden, where the renderer may not draw.
+  async function potPicture() {
+    if (document.visibilityState === 'hidden') return null;
+    const blob = await thumbnailFor(store.state.design, POT_PICTURE_PX);
+    if (!blob) return null;
+    const bitmap = await createImageBitmap(blob);
+    const canvas = document.createElement('canvas');
+    canvas.width = POT_PICTURE_PX;
+    canvas.height = POT_PICTURE_PX;
+    const g = canvas.getContext('2d');
+    g.fillStyle = POT_PICTURE_GROUND;
+    g.fillRect(0, 0, POT_PICTURE_PX, POT_PICTURE_PX);
+    g.drawImage(bitmap, 0, 0, POT_PICTURE_PX, POT_PICTURE_PX);
+    bitmap.close?.();
+    return canvas.toDataURL('image/png').split(',')[1] || null;
   }
 
   // ---------- History thumbnails ----------
@@ -437,7 +473,14 @@ async function boot() {
       document.documentElement.style.setProperty('--bottom-chrome', `${Math.round(Math.max(120, innerHeight - chrome().getBoundingClientRect().top))}px`);
     }
     renderer.resize();
-    renderer.setViewport(viewportRect());
+    const stage = viewportRect();
+    renderer.setViewport(stage);
+    // Where the pot's region is on the page, for what sits at the foot of the stage (the co-design note).
+    const v = view.getBoundingClientRect();
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty('--stage-left', `${Math.round(v.left + stage.x)}px`);
+    rootStyle.setProperty('--stage-width', `${Math.round(stage.width)}px`);
+    rootStyle.setProperty('--stage-foot', `${Math.round(Math.max(0, innerHeight - (v.top + stage.y + stage.height)))}px`);
     if (fit) renderer.fitCamera({ keepDirection: fit === 'keep' });
     renderer.requestRender();
   }
@@ -614,6 +657,31 @@ async function boot() {
     : null;
   ctx.designs = mountDesigns($('#designs'), ctx, { lastDesign });
 
+  // Co-design (ui/codesign-session.js). Everything that touches the socket is set up here, in
+  // one block that may fail: the app then works exactly as it does without a server.
+  try {
+    let tabStorage = null;
+    try { tabStorage = window.sessionStorage; } catch { /* storage off: a reload leaves co-design */ }
+    ctx.codesign = createCodesign({
+      store,
+      openDesign: (d, name, { by }) => ctx.designs.openDesign(d, name, null, { by, codesign: true }),
+      // The note's place is made further down, with the step frame; nothing is said before then.
+      say: (text) => say(text),
+      base: location.origin + location.pathname,
+      storage: tabStorage,
+      picture: potPicture,
+    });
+    // The pot turns whole or plain with the working note and the notice: at most one preview each way.
+    ctx.codesign.subscribe((event) => {
+      if (event.t === 'state' && requestedPlain !== null && requestedPlain !== wantsPlain()) requestPreview();
+    });
+    addEventListener('pagehide', () => ctx.codesign?.pageHidden());
+    addEventListener('pageshow', (e) => { if (e.persisted) ctx.codesign?.pageShown(); });
+  } catch (err) {
+    console.warn('[co-design] not available', err);
+    ctx.codesign = null;
+  }
+
   // A section that fails to mount must not take the whole app down.
   const mount = (name, fn) => {
     try { return fn(); } catch (err) { console.error(`[${name}] failed to mount`, err); return null; }
@@ -621,6 +689,10 @@ async function boot() {
   mount('topbar', () => mountTopbar($('header.topbar'), ctx));
   mount('chips', () => mountChips(chips, ctx));
   mount('history', () => mountHistory(rightcol, ctx));
+  if (ctx.codesign) {
+    ctx.codesignCard = mount('codesign', () => mountCodesign($('#codesign'), ctx));
+    mount('codesign-notice', () => mountCodesignNotice({ note: $('#codesign-note'), notice: $('#codesign-notice-host') }, ctx));
+  }
   const steps = mount('steps', () => mountSteps(panel, ctx));
   mount('designs-tip', () => mountDesignsTip(steps?.tipHost ?? panel, ctx));
 
@@ -630,6 +702,41 @@ async function boot() {
 
   // Handy for debugging in the console; not an API.
   window.vc2 = ctx;
+
+  // A design link in the address bar opens once and is taken out of it, so a
+  // reload keeps the work; the same goes for one pasted in while the app is open.
+  const linkHost = steps?.tipHost ?? panel;
+  const say = (text) => {
+    linkHost.querySelector('.link-note')?.remove();
+    const note = document.createElement('div');
+    note.className = 'designs-tip link-note';
+    note.setAttribute('role', 'note');
+    const p = document.createElement('p');
+    p.className = 'designs-tip-text';
+    p.textContent = text;
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'icon-close designs-tip-close';
+    close.textContent = '×';
+    close.addEventListener('click', () => note.remove());
+    note.append(p, labelIcon(close, 'Close the note'));
+    linkHost.prepend(note);
+  };
+  // A note from an earlier link would be untrue once a later one opens.
+  const openLink = () => {
+    if (readLinkHash(location.hash)) linkHost.querySelector('.link-note')?.remove();
+    return openFromHash(location.hash, {
+      unpack: unpackDesign,
+      open: (d, name, corrections) => ctx.designs.openDesign(d, name, null, { corrections }),
+      say,
+      clear: () => window.history.replaceState(null, '', location.pathname + location.search),
+      join: ctx.codesign ? (room) => ctx.codesign.join(room) : undefined,
+    });
+  };
+  window.addEventListener('hashchange', openLink);
+  // A reload comes back to the pot this tab was co-designing (C88), unless the address names another.
+  if (!readLinkHash(location.hash)) ctx.codesign?.resume().catch((err) => console.warn('[co-design] could not come back', err));
+  await openLink();
 }
 
 boot().catch((err) => {

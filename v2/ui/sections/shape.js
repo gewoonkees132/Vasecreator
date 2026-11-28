@@ -4,7 +4,7 @@
 // the other sections share (field limits, footprint size and perimeter).
 
 import { numberField, slider, segmented, h } from '../controls.js';
-import { LIMITS, setHeight, setWidth, setDepth, widestRadius } from '../../core/design.js';
+import { LIMITS, setHeight, setWidth, setDepth, controlSize } from '../../core/design.js';
 import { labelIcon } from '../press-label.js';
 
 /**
@@ -40,8 +40,7 @@ const round1 = (v) => Math.round(v * 10) / 10;
  */
 export function footprintAt(design) {
   const plan = design.form.plan;
-  const widthMm = 2 * widestRadius(design);
-  const depthMm = widthMm * (plan.depthRatio ?? 1);
+  const { widthMm, depthMm } = controlSize(design);
   if (plan.footprint === 'rectangle') {
     const cornerMm = ((plan.cornerRounding ?? 0) * Math.min(widthMm, depthMm)) / 2;
     return { widthMm, depthMm, cornerMm, perimeterMm: 2 * (widthMm + depthMm) - 8 * cornerMm + 2 * Math.PI * cornerMm };

@@ -11,6 +11,7 @@
 
 import { looksLikeDesign, normaliseDesign } from '../core/design.js';
 import { designFileBlob, takeFileImages, FILE_MAX_BYTES } from './design-file.js';
+import { designLink } from '../store/link.js';
 import { shapeOnly } from './steps.js';
 import { labelIcon } from './press-label.js';
 
@@ -72,14 +73,14 @@ function createAsker() {
    * @param {{ title: string, text?: string, name?: string, buttons: { value: string, label: string, primary?: boolean, danger?: boolean }[] }} o
    * @returns {Promise<{ action: string, name: string } | null>}
    */
-  function ask({ title, text, name, buttons }) {
+  function ask({ title, text, name, buttons, readonly = false }) {
     const input = name != null
-      ? el('input', { type: 'text', name: 'name', value: name, maxlength: '80', autocomplete: 'off', required: true, spellcheck: 'false' })
+      ? el('input', { type: 'text', name: 'name', value: name, maxlength: readonly ? false : '80', readonly, autocomplete: 'off', required: true, spellcheck: 'false' })
       : null;
     const form = el('form', { method: 'dialog' }, [
       el('h2', { id: 'ask-title', text: title }),
       text ? el('p', { text }) : '',
-      input ? el('label', {}, ['Name', input]) : '',
+      input ? el('label', {}, [readonly ? 'Link' : 'Name', input]) : '',
       el('div', { class: 'dialog-actions' }, [
         el('button', { type: 'submit', value: 'cancel', class: 'btn', formnovalidate: true, text: 'Cancel' }),
         ...buttons.map((b) => el('button', {
@@ -114,7 +115,7 @@ function createAsker() {
  * @param {{ store, presets: object[], db, renderer, thumbnailFor(design): Promise<Blob | null>, requestFit(): void }} ctx
  * @param {{ lastDesign?: { design: object, savedId: string | null, thumb: Blob | null } | null }} [options]
  *   the design the visitor left off with (newest step at load), or null on a first visit
- * @returns {{ open(): void, close(): void, promptSave(): Promise<void>, get isOpen(): boolean }}
+ * @returns {{ open(): void, close(): void, promptSave(): Promise<void>, openDesign(design, name, savedId, options?): void, get isOpen(): boolean }}
  */
 export function mountDesigns(dialog, ctx, { lastDesign = null } = {}) {
   const { store, db } = ctx;
@@ -285,6 +286,7 @@ export function mountDesigns(dialog, ctx, { lastDesign = null } = {}) {
       const menu = el('div', { class: 'menu', role: 'menu', hidden: true }, [
         item('Rename', () => renameSaved(rec)),
         item('Duplicate', () => duplicateSaved(rec)),
+        item('Copy link', () => copyLink(rec)),
         item('Download design file', () => downloadSaved(rec)),
         item('Delete', () => deleteSaved(rec), 'btn-danger'),
       ]);
@@ -312,10 +314,13 @@ export function mountDesigns(dialog, ctx, { lastDesign = null } = {}) {
 
   // ---------- Actions ----------
 
-  function openDesign(design, name, savedId, { keepStep = false } = {}) {
+  function openDesign(design, name, savedId, { keepStep = false, corrections = [], by, codesign = false } = {}) {
+    // Opening another design leaves co-design, and says so (co-design §7.9). The pot of a
+    // co-design link is opened by co-design itself (`codesign`), as a step by whoever made it (`by`).
+    if (!codesign) ctx.codesign?.stop('left');
     // A design you open starts on Shape (§7.1); Last design carries on where you are.
     if (!keepStep && store.state.view.step !== 'shape') store.setView({ step: 'shape', highlight: null });
-    store.open(design, `Opened: ${name}`, { savedId });
+    store.open(design, `Opened: ${name}`, { savedId, corrections, ...(by ? { by } : {}) });
     ctx.requestFit();
     close();
   }
@@ -426,6 +431,22 @@ export function mountDesigns(dialog, ctx, { lastDesign = null } = {}) {
     status.textContent = `Deleted "${rec.name}".`;
   }
 
+  async function copyLink(rec) {
+    const link = await designLink(rec.design, location.origin + location.pathname);
+    if (link == null) { status.textContent = 'This design is too big for a link. Download the design file instead.'; return; }
+    try {
+      await navigator.clipboard.writeText(link);
+    } catch {
+      // The clipboard said no (no permission, or not a secure page): show the link to copy by hand.
+      await asker.ask({ title: 'Copy this link', name: link, buttons: [{ value: 'ok', label: 'Done', primary: true }], readonly: true });
+      return;
+    }
+    const morphImage = String(rec.design?.form?.morph?.map ?? '').startsWith('img:');
+    status.textContent = morphImage
+      ? 'Link copied. The image in its Morph does not travel in a link; the design file carries it.'
+      : 'Link copied.';
+  }
+
   async function downloadSaved(rec) {
     // The file carries the pixels of the images the design uses.
     const url = URL.createObjectURL(await designFileBlob(rec.design));
@@ -496,5 +517,5 @@ export function mountDesigns(dialog, ctx, { lastDesign = null } = {}) {
     if (e.target === dialog) close();
   });
 
-  return { open, close, promptSave, get isOpen() { return isOpen(); } };
+  return { open, close, promptSave, openDesign, get isOpen() { return isOpen(); } };
 }

@@ -1,0 +1,14 @@
+{
+  "name": "vasecreator-ai-preview",
+  "private": true,
+  "type": "module",
+  "description": "The AI's address for Vasecreator v2 co-design: an MCP server on a Cloudflare Worker. See README.md.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "check": "node check.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}

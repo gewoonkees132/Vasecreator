@@ -532,6 +532,17 @@ export function widestRadius(d) {
 }
 
 /**
+ * The numbers the Height, Width and Depth controls show and setHeight, setWidth
+ * and setDepth set: the height, and the wall's centre line at its widest across
+ * and deep. The pot's outer size is a bead width (and any Pattern or Morph) more.
+ * @param {object} d @returns {{ heightMm: number, widthMm: number, depthMm: number }}
+ */
+export function controlSize(d) {
+  const widthMm = 2 * widestRadius(d);
+  return { heightMm: d.form.height, widthMm, depthMm: widthMm * (d.form.plan.depthRatio ?? 1) };
+}
+
+/**
  * Sets the widest diameter, scaling every point radius in proportion so the
  * curve keeps its character (C6).
  * @param {object} d @param {number} mm

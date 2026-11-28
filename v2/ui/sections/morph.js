@@ -7,19 +7,17 @@
 
 import { h, slider, numberField, toggle } from '../controls.js';
 import { limit } from './shape.js';
-import { MORPH_MAPS, MORPH_DEFAULTS as CORE_DEFAULTS, evaluateMorphMap, FACETS_MAP, FACETS_DEFAULTS, FACETS_START, FACETS_MIN_AROUND } from '../../core/morph.js';
+import { MORPH_MAPS, MORPH_DEFAULTS as CORE_DEFAULTS, MORPH_START_STRENGTH_MM, evaluateMorphMap, newMorph, FACETS_MAP, FACETS_DEFAULTS, FACETS_MIN_AROUND } from '../../core/morph.js';
 import * as imageSwatch from '../image-swatch.js';
 import { rasterFromRGBA } from '../../core/raster.js';
 import { saveImage, loadImage, cachedImage } from '../../store/assets.js';
 import { labelIcon } from '../press-label.js';
 import { ICONS } from '../icons.js';
 
-// Picking a map from None starts from the core's defaults (design §13), but
-// with a 6 mm push instead of 16: at 16 mm most maps tip the presets past 45°
-// or into the fine-pattern warning; at 6 mm only the steep-necked Classic vase
-// (Lean, Swirl, Blobs) and the Square planter (Blobs) still lean past 45°.
+// The numbers a morph starts with (newMorph in core/morph.js): the core's
+// defaults at the start strength.
 const { map: _defaultMap, ...CORE_REST } = CORE_DEFAULTS;
-const MORPH_DEFAULTS = { ...CORE_REST, strengthMm: 6 };
+const MORPH_DEFAULTS = { ...CORE_REST, strengthMm: MORPH_START_STRENGTH_MM };
 
 const SWATCH_PX = 52;
 
@@ -150,13 +148,8 @@ const section = {
       store.apply(`Morph: ${id ? name : 'none'}`, (d) => {
         if (!id) { d.form.morph = null; return; }
         const was = morphOf(d);
-        if (id === FACETS_MAP) {
-          // Facets start from their own layout (D69), not the last map's numbers.
-          if (was?.map !== FACETS_MAP) d.form.morph = { ...MORPH_DEFAULTS, ...FACETS_START, map: id, facets: { ...FACETS_DEFAULTS } };
-          return;
-        }
-        const { facets: _f, ...rest } = was || {};
-        d.form.morph = { ...MORPH_DEFAULTS, ...(was?.map === FACETS_MAP ? {} : rest), map: id };
+        if (id === FACETS_MAP && was?.map === FACETS_MAP) return;   // picking Facets again changes nothing
+        d.form.morph = newMorph(id, was);
       });
     };
 

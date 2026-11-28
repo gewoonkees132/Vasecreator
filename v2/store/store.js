@@ -11,12 +11,32 @@
 // it up: it shows in their history column, while their pointer and their
 // design stay where they are. Undo and redo skip steps that came in from
 // another tab this way, so they only ever undo this tab's own changes.
+//
+// Co-design (slice 3): another hand on the same pot (an AI, a guest) is not
+// another tab. Its changes come in through outside() and show at once; they
+// become a step of their own through outsideStep(), on top, with the pointer
+// on it. A step of the person's never holds another hand's change (C70).
 
 import { mergeHistory, MAX_STEPS } from './db.js';
+import { changedParts, describeChange } from '../core/changes.js';
+import { applyFields, fieldsBetween } from '../core/wire.js';
 
 const PERSIST_DELAY_MS = 500;
 const REFRESH_DELAY_MS = 100;
 const LS_STEP = 'vc2.step';
+
+/** Who made a step when nobody else is named. */
+export const PERSON = Object.freeze({ kind: 'person' });
+const KINDS = ['person', 'ai', 'guest'];
+const NAME_MAX = 40;
+
+// One place that makes `by` well-formed, for steps we make and steps we read:
+// an unknown kind reads as a person, a name is a string of at most 40 characters.
+function cleanBy(by) {
+  if (!by || typeof by !== 'object' || !KINDS.includes(by.kind)) return PERSON;
+  const name = typeof by.name === 'string' ? by.name.trim().slice(0, NAME_MAX).trim() : '';
+  return name ? { kind: by.kind, name } : { kind: by.kind };
+}
 
 /** The five design steps in their fixed order (design D28). */
 export const STEPS = ['shape', 'pattern', 'layers', 'base', 'print'];
@@ -25,8 +45,14 @@ export const STEPS = ['shape', 'pattern', 'layers', 'base', 'print'];
 export const modeOf = (step) => (step === 'print' ? 'print' : 'design');
 
 /**
- * @typedef {{ id: string, label: string, time: number, design: object, savedId: string | null, thumb: Blob | null }} Step
- * @typedef {'design' | 'view' | 'printer' | 'result' | 'history'} What
+ * @typedef {{ id: string, label: string, time: number, design: object, savedId: string | null, thumb: Blob | null,
+ *   by: { kind: 'person' | 'ai' | 'guest', name?: string }, parts: string[],
+ *   lines: { part: string, lines: string[] }[], corrections: object[],
+ *   room?: { step: number, mine: boolean } }} Step
+ *   `room` is the room's own step this one came from (co-design), for the undo notice.
+ * @typedef {'design' | 'view' | 'printer' | 'result' | 'history' | 'outside'} What
+ *   'outside' marks a notification as another hand's work: whoever sends this browser's
+ *   changes to a room ignores it.
  */
 
 /**
@@ -50,6 +76,11 @@ function key(design) {
   if (!design) return '';
   const { meta, ...rest } = design;
   return JSON.stringify(rest);
+}
+
+// The room's step a step came from, as given; null for anything else.
+function roomOf(room) {
+  return room && typeof room === 'object' && Number.isFinite(room.step) ? { step: room.step, mine: room.mine === true } : null;
 }
 
 let idCounter = 0;
@@ -102,8 +133,9 @@ function defaultView() {
  *   a BroadcastChannel shared by the app's tabs, to hear about their new steps
  * @param {(design: object) => object | null} [options.normalise]
  *   applied to steps that come in from other tabs; null skips the step
+ * @param {(id: string) => string | null} [options.drawingName]  names a library drawing in a step's lines
  */
-export function createStore({ design, history = null, printer = null, label = 'Start', db = null, channel = null, normalise = null }) {
+export function createStore({ design, history = null, printer = null, label = 'Start', db = null, channel = null, normalise = null, drawingName }) {
   // One id per page load, so the stored history knows where each tab's pointer is.
   const tab = `t${newId()}`;
 
@@ -122,6 +154,11 @@ export function createStore({ design, history = null, printer = null, label = 'S
       design: stepDesign,
       savedId: s.savedId ?? null,
       thumb: typeof Blob !== 'undefined' && s.thumb instanceof Blob ? s.thumb : null,
+      by: cleanBy(s.by),
+      parts: Array.isArray(s.parts) ? s.parts : [],
+      lines: Array.isArray(s.lines) ? s.lines : [],
+      corrections: Array.isArray(s.corrections) ? s.corrections : [],
+      ...(roomOf(s.room) ? { room: roomOf(s.room) } : {}),
     };
   }
 
@@ -137,7 +174,7 @@ export function createStore({ design, history = null, printer = null, label = 'S
   }
   const restored = steps.length > 0;
   if (!restored) {
-    steps = [{ id: newId(), label, time: Date.now(), design: structuredClone(design), savedId: null, thumb: null }];
+    steps = [{ id: newId(), label, time: Date.now(), design: structuredClone(design), savedId: null, thumb: null, by: PERSON, parts: [], lines: [], corrections: [] }];
     pointer = 0;
   }
   // Steps another tab made while this one was open: on the list, but not on undo's path.
@@ -159,6 +196,17 @@ export function createStore({ design, history = null, printer = null, label = 'S
   // editor session (D46). A change of another kind ends the open gesture
   // first, so each lands as its own step.
   let gestureGroup = null;
+  // The design the open gesture started from, plus what other hands did since:
+  // the settled design. Without a gesture the settled design is state.design.
+  let gestureBase = null;
+  // Another hand's work is in the design and not yet in a step, and whose it is.
+  let outsideWaiting = false;
+  let outsideBy = null;
+  // The words and the room's step for it, when whoever brought it knew them.
+  let outsideLabel = null;
+  let outsideRoom = null;
+  // Undo never goes below this step (co-design: the step that joined the room).
+  let floorId = null;
 
   // Persistence bookkeeping: steps changed since the last save.
   const dirty = new Set();
@@ -264,10 +312,28 @@ export function createStore({ design, history = null, printer = null, label = 'S
     state.historyId = steps[pointer].id;
   }
 
-  function pushStep(stepLabel, design, savedId = state.savedId) {
+  // The words of a step are a courtesy: when they cannot be made, the step still lands without them.
+  function describe(from, design, corrections) {
+    let parts = [];
+    let lines = [];
+    let kept = [];
+    try { parts = changedParts(from, design); } catch (err) { console.warn('[store] could not tell the parts', err); }
+    try { lines = describeChange(from, design, { drawingName }); } catch (err) { console.warn('[store] could not describe the change', err); }
+    try { kept = Array.isArray(corrections) ? structuredClone(corrections) : []; } catch (err) { console.warn('[store] could not keep the corrections', err); }
+    return { parts, lines, corrections: kept };
+  }
+
+  function pushStep(stepLabel, design, savedId = state.savedId, { by = PERSON, corrections = [], room = null } = {}) {
     // Never older than the newest step, so a clock that jumps back can't bury it.
     const time = Math.max(Date.now(), steps[steps.length - 1].time);
-    const step = { id: newId(), label: stepLabel, time, design: structuredClone(design), savedId, thumb: null };
+    // Compared with the design the change was made from, before this step is on top.
+    const from = steps[pointer].design;
+    const step = {
+      id: newId(), label: stepLabel, time, design: structuredClone(design), savedId, thumb: null,
+      by: cleanBy(by),
+      ...describe(from, design, corrections),
+      ...(roomOf(room) ? { room: roomOf(room) } : {}),
+    };
     steps.push(step);
     dirty.add(step.id);
     // Memory stays bounded even when saves fail; the next save deletes the records.
@@ -282,12 +348,26 @@ export function createStore({ design, history = null, printer = null, label = 'S
     return step;
   }
 
-  // The next step in this direction that isn't another tab's, or -1.
+  // The next step in this direction that isn't another tab's, or -1. Going back stops at the floor.
   function ownStep(from, direction) {
-    for (let i = from + direction; i >= 0 && i < steps.length; i += direction) {
+    const floor = floorId === null ? -1 : steps.findIndex((s) => s.id === floorId);
+    for (let i = from + direction; i >= Math.max(0, floor) && i < steps.length; i += direction) {
       if (!foreign.has(steps[i].id)) return i;
     }
     return -1;
+  }
+
+  const settledDesign = () => (gestureLabel ? gestureBase : state.design);
+
+  // Another hand's waiting work becomes a step before anything of the person's lands on top of it.
+  function settle() {
+    if (outsideWaiting) store.outsideStep({ label: outsideLabel || 'Changed', by: outsideBy, room: outsideRoom });
+  }
+
+  function endGesture() {
+    gestureLabel = null;
+    gestureGroup = null;
+    gestureBase = null;
   }
 
   function loadStep(index) {
@@ -325,6 +405,7 @@ export function createStore({ design, history = null, printer = null, label = 'S
       if (gestureLabel && gestureGroup !== group) store.commit();
       const draft = structuredClone(state.design);
       mutator(draft);
+      if (!gestureLabel) gestureBase = state.design;
       gestureLabel = stepLabel;
       gestureGroup = group;
       state.design = draft;
@@ -334,8 +415,8 @@ export function createStore({ design, history = null, printer = null, label = 'S
     /** Ends a gesture: adds one step when the design differs from the step at the pointer. */
     commit() {
       const stepLabel = gestureLabel || 'Change';
-      gestureLabel = null;
-      gestureGroup = null;
+      settle();
+      endGesture();
       if (key(state.design) === key(steps[pointer].design)) return false;
       pushStep(stepLabel, state.design);
       emit('history');
@@ -357,31 +438,112 @@ export function createStore({ design, history = null, printer = null, label = 'S
      * the work you left is one click back.
      * @param {object} design  a normalised design
      * @param {string} stepLabel  e.g. 'Opened: Classic vase'
-     * @param {{ savedId?: string | null }} [options]  the saved tile it came from
+     * @param {{ savedId?: string | null, corrections?: object[], by?: object }} [options]
+     *   savedId: the saved tile it came from; corrections: what was changed to fit
+     *   (core/corrections.js); by: who opened it, a person unless said
      */
-    open(design, stepLabel, { savedId = null } = {}) {
+    open(design, stepLabel, { savedId = null, corrections = [], by = PERSON } = {}) {
       // An editor session's edits stay a step of their own; a control's
       // half-done gesture is dropped, as before.
       if (gestureLabel && gestureGroup) store.commit();
-      gestureLabel = null;
-      gestureGroup = null;
-      state.design = structuredClone(design);
-      state.savedId = savedId;
+      settle();
+      endGesture();
+      // Step first, state after: a throw leaves the state as it was.
+      const copy = structuredClone(design);
       const same = key(design) === key(steps[pointer].design) && savedId === steps[pointer].savedId;
-      if (!same) pushStep(stepLabel, design, savedId);
+      if (!same) pushStep(stepLabel, design, savedId, { by, corrections });
+      state.design = copy;
+      state.savedId = savedId;
       emit('design', 'history');
     },
 
     undo() {
       if (gestureLabel) store.commit();
+      settle();
       const i = ownStep(pointer, -1);
       if (i >= 0) loadStep(i);
     },
 
     redo() {
       if (gestureLabel) store.commit();
+      settle();
       const i = ownStep(pointer, 1);
       if (i >= 0) loadStep(i);
+    },
+
+    /**
+     * Another hand's change (co-design): the fields are laid over the design
+     * and show at once. No step yet; outsideStep() makes one. Fields that
+     * change nothing do nothing. A gesture that is open stays open, and what
+     * it changed stays on top.
+     * @param {import('../core/wire.js').Field[]} fields
+     * @param {{ by?: object, label?: string, room?: { step: number, mine: boolean } }} [options]
+     *   whose work it is; `label` and `room` are for the step, when one has to be made of it
+     *   before outsideStep() is called (the person's own step landing on top)
+     * @returns {boolean} whether the design changed
+     */
+    outside(fields, { by, label: stepLabel = null, room = null } = {}) {
+      const settled = settledDesign();
+      const next = applyFields(settled, fields);
+      if (fieldsBetween(settled, next).length === 0) return false;
+      if (gestureLabel) {
+        const mine = fieldsBetween(settled, state.design);
+        gestureBase = next;
+        state.design = applyFields(next, mine);
+      } else {
+        state.design = next;
+      }
+      outsideWaiting = true;
+      outsideBy = cleanBy(by);
+      outsideLabel = stepLabel;
+      outsideRoom = room;
+      emit('design', 'outside');
+      return true;
+    },
+
+    /**
+     * Another hand's work so far becomes one step on top, and the pointer
+     * moves to it. A gesture that is open goes on above it.
+     * @param {{ label: string, by?: object, corrections?: object[], room?: { step: number, mine: boolean } }} options
+     * @returns {Step | null} null when there is nothing of another hand's to make a step of
+     */
+    outsideStep({ label: stepLabel, by, corrections = [], room = null }) {
+      outsideWaiting = false;
+      const settled = settledDesign();
+      if (key(settled) === key(steps[pointer].design)) return null;
+      const step = pushStep(stepLabel, settled, state.savedId, { by: by ?? outsideBy ?? PERSON, corrections, room });
+      emit('history', 'outside');
+      return step;
+    },
+
+    /**
+     * The room's correction of this browser's own work (co-design): taken into
+     * the design and into the step at the pointer, without a step. Not while a
+     * gesture is open: the drag is the person's hand on the pot.
+     * @param {import('../core/wire.js').Field[]} fields
+     * @returns {boolean} whether the design changed
+     */
+    absorb(fields) {
+      if (gestureLabel) return false;
+      const next = applyFields(state.design, fields);
+      if (fieldsBetween(state.design, next).length === 0) return false;
+      const step = steps[pointer];
+      step.design = applyFields(step.design, fields);
+      state.design = next;
+      dirty.add(step.id);
+      schedulePersist();
+      emit('design');
+      return true;
+    },
+
+    /**
+     * Undo and canUndo never go below this step (co-design: the step that
+     * joined the room, spec §7.7). null clears it.
+     * @param {string | null} stepId
+     */
+    setFloor(stepId) {
+      floorId = typeof stepId === 'string' ? stepId : null;
+      emit('history');
     },
 
     canUndo() { return ownStep(pointer, -1) >= 0; },
@@ -395,6 +557,7 @@ export function createStore({ design, history = null, printer = null, label = 'S
       const step = steps.find((s) => s.id === stepId);
       if (!step) return;
       if (gestureLabel) store.commit();
+      settle();
       if (key(step.design) === key(state.design) && step.savedId === state.savedId) return;
       state.design = structuredClone(step.design);
       state.savedId = step.savedId;

@@ -1,0 +1,649 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:vasecreator:design:6",
+  "title": "Vasecreator design",
+  "description": "A pot for clay printing. Every length is in millimetres. Leave out what you do not know: the app fills in the standards.",
+  "type": "object",
+  "required": [
+    "schema"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "title": "Schema",
+      "description": "Always \"vasecreator/design\": it says this is a design.",
+      "type": "string"
+    },
+    "version": {
+      "title": "Version",
+      "description": "The design format version, 6 for this app.",
+      "type": "number"
+    },
+    "units": {
+      "title": "Units",
+      "description": "Always \"mm\": every length in a design is in millimetres.",
+      "type": "string"
+    },
+    "meta": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "description": "The name of the design.",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "description": "A short line about the design.",
+          "type": "string"
+        }
+      }
+    },
+    "form": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "height": {
+          "title": "Height",
+          "description": "How tall the pot stands.",
+          "type": "number",
+          "x-unit": "mm",
+          "x-part": "shape",
+          "x-ask": "size"
+        },
+        "profile": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "interp": {
+              "title": "Curve",
+              "description": "How the outline runs between its points.",
+              "type": "string",
+              "enum": [
+                "catmullRomCentripetal",
+                "monotone",
+                "linear"
+              ],
+              "x-part": "shape",
+              "x-ask": "outline",
+              "x-option-labels": {
+                "catmullRomCentripetal": "Smooth",
+                "monotone": "Gentle",
+                "linear": "Angular"
+              }
+            },
+            "tension": {
+              "title": "Tension",
+              "description": "How round a Smooth outline is.",
+              "type": "number",
+              "x-part": "shape"
+            },
+            "cornerMm": {
+              "title": "Corner radius",
+              "description": "How much an Angular outline rounds its corners.",
+              "type": "number",
+              "x-unit": "mm",
+              "x-part": "shape"
+            },
+            "knots": {
+              "title": "Points",
+              "description": "The outline: a list of points, each a height z and a radius r in mm, from the bottom up.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "z",
+                  "r"
+                ],
+                "properties": {
+                  "z": {
+                    "type": "number",
+                    "x-unit": "mm"
+                  },
+                  "r": {
+                    "type": "number",
+                    "x-unit": "mm"
+                  },
+                  "corner": {
+                    "type": "number",
+                    "x-unit": "mm",
+                    "description": "The corner radius in mm at this point; it overrides the general corner radius of an Angular outline."
+                  },
+                  "sharp": {
+                    "type": "boolean",
+                    "description": "True makes this point a sharp corner instead of a smooth bend."
+                  }
+                }
+              },
+              "x-part": "shape",
+              "x-ask": "outline"
+            }
+          }
+        },
+        "plan": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "footprint": {
+              "title": "Footprint",
+              "description": "The shape of the pot seen from above.",
+              "type": "string",
+              "enum": [
+                "circle",
+                "rectangle"
+              ],
+              "x-part": "shape",
+              "x-ask": "footprint",
+              "x-option-labels": {
+                "circle": "Circle",
+                "rectangle": "Rectangle"
+              }
+            },
+            "depthRatio": {
+              "title": "Depth",
+              "description": "How deep the pot is front to back, as a share of its width.",
+              "type": "number",
+              "x-part": "shape",
+              "x-ask": "size"
+            },
+            "cornerRounding": {
+              "title": "Corner rounding",
+              "description": "How round the corners of a rectangle footprint are.",
+              "type": "number",
+              "x-part": "shape",
+              "x-ask": "footprint"
+            }
+          }
+        },
+        "twist": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "degrees": {
+              "title": "Twist",
+              "description": "How far the pot turns from bottom to top.",
+              "type": "number",
+              "x-unit": "°",
+              "x-part": "shape",
+              "x-ask": "twist"
+            }
+          }
+        },
+        "morph": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "map": {
+              "title": "Morph",
+              "description": "The map that pushes the wall in and out, by its library id.",
+              "type": "string",
+              "x-part": "shape"
+            },
+            "softnessMm": {
+              "title": "Softness",
+              "description": "How soft the morph map is: a blur in mm.",
+              "type": "number",
+              "x-unit": "mm",
+              "x-part": "shape"
+            },
+            "strengthMm": {
+              "title": "Strength",
+              "description": "The largest push of the morph, in or out.",
+              "type": "number",
+              "x-unit": "mm",
+              "x-part": "shape"
+            },
+            "repeats": {
+              "title": "Repeats",
+              "description": "How many whole times the morph repeats around the pot.",
+              "type": "integer",
+              "x-part": "shape"
+            },
+            "blend": {
+              "title": "Blend",
+              "description": "How much of the morph to use.",
+              "type": "number",
+              "x-part": "shape"
+            },
+            "facets": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "rows": {
+                  "title": "Rows",
+                  "description": "Rows of facets, from the bottom to the rim.",
+                  "type": "integer",
+                  "x-part": "shape"
+                },
+                "seed": {
+                  "title": "Shuffle",
+                  "description": "The number that shuffles the layout of irregular facets.",
+                  "type": "integer",
+                  "x-part": "shape"
+                },
+                "stagger": {
+                  "title": "Stagger rows",
+                  "description": "Whether every other row of facets is shifted half a facet.",
+                  "type": "boolean",
+                  "x-part": "shape"
+                },
+                "irregularity": {
+                  "title": "Irregularity",
+                  "description": "How far each facet moves from a neat grid.",
+                  "type": "number",
+                  "x-part": "shape"
+                },
+                "rimMm": {
+                  "title": "Round rim",
+                  "description": "The band below the rim where the facets fade back to round.",
+                  "type": "number",
+                  "x-unit": "mm",
+                  "x-part": "shape"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "pattern": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "drawing": {
+          "title": "Pattern",
+          "description": "The drawing the Pattern repeats: a library id or one of your own in assets.",
+          "type": "string",
+          "x-part": "pattern",
+          "x-ask": "pattern"
+        },
+        "depthMm": {
+          "title": "Depth",
+          "description": "How far the Pattern goes in and out of the wall.",
+          "type": "number",
+          "x-unit": "mm",
+          "x-part": "pattern",
+          "x-ask": "pattern"
+        },
+        "density": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "by": {
+              "title": "Density as",
+              "description": "Whether the density is set as a spacing in mm or as points per layer.",
+              "type": "string",
+              "enum": [
+                "spacing",
+                "points"
+              ],
+              "x-part": "pattern",
+              "x-option-labels": {
+                "spacing": "Spacing",
+                "points": "Points per layer"
+              }
+            },
+            "spacingMm": {
+              "title": "Density",
+              "description": "How far apart the Pattern's cells are around the pot.",
+              "type": "number",
+              "x-unit": "mm",
+              "x-part": "pattern"
+            },
+            "points": {
+              "title": "Density",
+              "description": "How many points a layer has in the Pattern's range.",
+              "type": "integer",
+              "x-part": "pattern"
+            }
+          }
+        },
+        "fromMm": {
+          "title": "From",
+          "description": "The height where the Pattern starts.",
+          "type": "number",
+          "x-unit": "mm",
+          "x-part": "pattern",
+          "x-ask": "patternRange"
+        },
+        "toMm": {
+          "title": "To",
+          "description": "The height where the Pattern ends.",
+          "type": "number",
+          "x-unit": "mm",
+          "x-part": "pattern",
+          "x-ask": "patternRange"
+        },
+        "fade": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "shape": {
+              "title": "Fade",
+              "description": "Where along its range the Pattern is at full strength.",
+              "type": "string",
+              "enum": [
+                "even",
+                "fadesUp",
+                "fadesDown",
+                "middle",
+                "diagonal"
+              ],
+              "x-part": "pattern",
+              "x-option-labels": {
+                "even": "Even",
+                "fadesUp": "Fades up",
+                "fadesDown": "Fades down",
+                "middle": "Middle",
+                "diagonal": "Diagonal"
+              }
+            },
+            "amount": {
+              "title": "Fade amount",
+              "description": "How much of the Pattern the fade takes away.",
+              "type": "number",
+              "x-part": "pattern"
+            }
+          }
+        },
+        "softenCells": {
+          "title": "Soften",
+          "description": "How many cells wide the Pattern's edges are softened.",
+          "type": "number",
+          "x-part": "pattern"
+        },
+        "slant": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "cells": {
+              "title": "Slant",
+              "description": "How many cells the Pattern leans sideways over its range.",
+              "type": "number",
+              "x-part": "pattern"
+            },
+            "toCells": {
+              "title": "Slant to",
+              "description": "How many cells the slant reaches at the end of the range.",
+              "type": "number",
+              "x-part": "pattern"
+            },
+            "perFacet": {
+              "title": "Slant per facet",
+              "description": "Whether each Facets facet slants the Pattern on its own.",
+              "type": "boolean",
+              "x-part": "pattern"
+            }
+          }
+        },
+        "sits": {
+          "title": "Pattern sits",
+          "description": "Whether the Pattern is centred on the plain wall, cut into it or stands out of it.",
+          "type": "string",
+          "enum": [
+            "centre",
+            "inset",
+            "offset"
+          ],
+          "x-part": "pattern",
+          "x-option-labels": {
+            "centre": "Centred",
+            "inset": "Inset",
+            "offset": "Offset"
+          }
+        }
+      }
+    },
+    "layers": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "beadWidthMm": {
+          "title": "Bead width",
+          "description": "How wide one bead of clay is.",
+          "type": "number",
+          "x-unit": "mm",
+          "x-part": "layers"
+        },
+        "layerHeightMm": {
+          "title": "Layer height",
+          "description": "How high one layer of beads is.",
+          "type": "number",
+          "x-unit": "mm",
+          "x-part": "layers"
+        },
+        "seam": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "rampPoints": {
+              "title": "Seam ramp",
+              "description": "How many points the climb to the next layer takes.",
+              "type": "integer",
+              "x-part": "layers"
+            },
+            "position": {
+              "title": "Seam position",
+              "description": "Where the seam, the climb to the next layer, sits on the pot.",
+              "type": "string",
+              "enum": [
+                "fixed",
+                "followTwist",
+                "hidden"
+              ],
+              "x-part": "layers",
+              "x-ask": "seam",
+              "x-option-labels": {
+                "fixed": "Fixed angle",
+                "followTwist": "Follows twist",
+                "hidden": "Hidden"
+              }
+            },
+            "angleDeg": {
+              "title": "Seam angle",
+              "description": "The angle of a fixed seam around the pot.",
+              "type": "number",
+              "x-unit": "°",
+              "x-part": "layers",
+              "x-ask": "seam"
+            }
+          }
+        }
+      }
+    },
+    "rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "overhangLimitDeg": {
+          "title": "Overhang limit",
+          "description": "The steepest overhang the print may have before it is warned about.",
+          "type": "number",
+          "x-unit": "°",
+          "x-part": "shape"
+        },
+        "supportRatio": {
+          "title": "Bead support",
+          "description": "How much of a bead width the layer below must carry before the Pattern is warned about.",
+          "type": "number",
+          "x-part": "pattern"
+        },
+        "curveRatio": {
+          "title": "Tightest curve",
+          "description": "The tightest curve the Pattern may have, as a share of a bead width.",
+          "type": "number",
+          "x-part": "pattern"
+        }
+      }
+    },
+    "base": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "layers": {
+          "title": "Base layers",
+          "description": "How many layers the floor has, in pairs.",
+          "type": "integer",
+          "x-part": "base",
+          "x-ask": "base"
+        },
+        "pattern": {
+          "title": "Infill",
+          "description": "How the floor is filled.",
+          "type": "string",
+          "enum": [
+            "spiral",
+            "lines"
+          ],
+          "x-part": "base",
+          "x-option-labels": {
+            "spiral": "Spiral",
+            "lines": "Lines"
+          }
+        },
+        "spacingRatio": {
+          "title": "Infill spacing",
+          "description": "How far apart the floor's lines run, as a share of the bead width.",
+          "type": "number",
+          "x-part": "base"
+        },
+        "outline": {
+          "title": "Outline",
+          "description": "Whether the floor gets rings round its edge.",
+          "type": "boolean",
+          "x-part": "base"
+        },
+        "hole": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "diameter": {
+              "title": "Hole",
+              "description": "The diameter of a hole in the floor, 0 for none.",
+              "type": "number",
+              "x-unit": "mm",
+              "x-part": "base",
+              "x-ask": "base"
+            }
+          }
+        }
+      }
+    },
+    "finish": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "walls": {
+          "title": "Walls",
+          "description": "How many walls the pot is printed with, 1 or 2.",
+          "type": "integer",
+          "x-part": "print"
+        },
+        "wallSpacingMm": {
+          "title": "Wall spacing",
+          "description": "How far apart the two walls run.",
+          "type": "number",
+          "x-unit": "mm",
+          "x-part": "print"
+        },
+        "innerWall": {
+          "title": "Inner wall",
+          "description": "Whether the inner wall stays smooth or follows the Pattern.",
+          "type": "string",
+          "enum": [
+            "smooth",
+            "followPattern"
+          ],
+          "x-part": "print",
+          "x-option-labels": {
+            "smooth": "Smooth",
+            "followPattern": "Follows pattern"
+          }
+        }
+      }
+    },
+    "assets": {
+      "title": "Drawings and images",
+      "description": "Your own drawings (user:...) and images (img:...), each under its own id.",
+      "type": "object"
+    }
+  },
+  "x-parts": [
+    {
+      "id": "shape",
+      "name": "Shape"
+    },
+    {
+      "id": "pattern",
+      "name": "Pattern"
+    },
+    {
+      "id": "layers",
+      "name": "Layers & seam"
+    },
+    {
+      "id": "base",
+      "name": "Base"
+    },
+    {
+      "id": "print",
+      "name": "Print"
+    }
+  ],
+  "x-questions": [
+    {
+      "id": "size",
+      "part": "shape",
+      "text": "How tall and how wide should it be?"
+    },
+    {
+      "id": "outline",
+      "part": "shape",
+      "text": "What outline: straight, a belly, a neck, a bowl? A picture works too."
+    },
+    {
+      "id": "footprint",
+      "part": "shape",
+      "text": "Round or square from above?"
+    },
+    {
+      "id": "twist",
+      "part": "shape",
+      "text": "Straight up, or twisted?"
+    },
+    {
+      "id": "pattern",
+      "part": "pattern",
+      "text": "A smooth wall, or a pattern? Which one, and how strong?"
+    },
+    {
+      "id": "patternRange",
+      "part": "pattern",
+      "text": "The pattern all the way up, or only on part of the height?"
+    },
+    {
+      "id": "seam",
+      "part": "layers",
+      "text": "Where may the seam show: hidden as well as it goes, or at one side?"
+    },
+    {
+      "id": "base",
+      "part": "base",
+      "text": "A closed base, or a hole in it?"
+    }
+  ],
+  "x-how-to-ask": [
+    "Ask in the order of the parts: Shape, Pattern, Layers & seam, Base.",
+    "Ask two or three questions at a time.",
+    "Skip what the person or their picture already answered.",
+    "Fill everything else with the standards (the Classic vase preset) and say that you did."
+  ]
+}

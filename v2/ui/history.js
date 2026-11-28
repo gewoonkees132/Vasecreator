@@ -2,9 +2,17 @@
 // step, newest on top. On a phone it is a narrow column with the three newest
 // steps; tapping it opens the full list over the controls area. (The Advanced
 // button that sat below it went with issue #1, D33.)
+//
+// Co-design (spec §6.4, D97): once an AI has made a step, every step gets small
+// marks on its picture: AI for who made it, an amber dot when the app corrected
+// something, and the letters of the parts it changed. The column keeps its
+// width; the words are in the tooltip and the label. A history without an AI's
+// step has exactly the markup it always had (C46).
 
 import { relativeTime } from '../store/store.js';
-import { labelIcon } from './press-label.js';
+import { attachPressLabel, labelIcon } from './press-label.js';
+import { hasAi, partLetters, stepWords, whoOf } from './codesign-words.js';
+import { cardClosed, cardOpened, onOtherCard } from './cards.js';
 
 const PHONE = '(max-width: 760px)';
 
@@ -69,7 +77,9 @@ export function mountHistory(root, ctx) {
 
   root.replaceChildren(card, overlay);
 
+  // The phone's full list opens over the controls, where the cards open too: one of them at a time (ui/cards.js).
   function openOverlay() {
+    cardOpened('history');
     overlay.hidden = false;
     renderInto(overlayList, false);
     overlayClose.focus();
@@ -77,6 +87,7 @@ export function mountHistory(root, ctx) {
   function closeOverlay() {
     if (overlay.hidden) return;
     overlay.hidden = true;
+    cardClosed('history');
     card.focus?.();
   }
 
@@ -104,6 +115,7 @@ export function mountHistory(root, ctx) {
     renderInto(list, phone.matches);
   }
   phone.addEventListener('change', syncPhone);
+  const stopCards = onOtherCard('history', () => closeOverlay());
 
   function renderInto(target, compact) {
     const steps = store.history();
@@ -114,6 +126,8 @@ export function mountHistory(root, ctx) {
     const printing = store.state.view.mode === 'print';
     // Thumbnails and the clock re-render the list; keyboard focus stays put.
     const focusedId = target.contains(document.activeElement) ? document.activeElement.dataset.step : null;
+    // The marks show only in a history that holds an AI's step (C46), over all of it, not only what is listed.
+    const marked = hasAi(steps);
     target.replaceChildren(...shown.map((step) => {
       const url = thumbUrl(step);
       const time = relativeTime(step.time, now);
@@ -121,12 +135,15 @@ export function mountHistory(root, ctx) {
         ? el('img', { class: 'history-thumb', src: url, alt: '', draggable: 'false' })
         : el('span', { class: 'history-thumb is-empty', 'aria-hidden': 'true' });
       const current = step.id === currentId;
+      const words = marked ? stepWords(step, now) : '';
       const item = el('button', {
         type: 'button',
         class: `history-item${current ? ' is-current' : ''}`,
         'data-step': step.id,
-        title: `${step.label} · ${time}`,
-        'aria-label': `${step.label}, ${time === 'now' ? 'just now' : `${time} ago`}${current ? ', current' : ''}`,
+        title: marked ? words : `${step.label} · ${time}`,
+        'aria-label': marked
+          ? `${words.replaceAll('\n', '. ')}${current ? ', current' : ''}`
+          : `${step.label}, ${time === 'now' ? 'just now' : `${time} ago`}${current ? ', current' : ''}`,
         'aria-current': current ? 'step' : false,
         tabindex: compact ? '-1' : false,
         disabled: printing,
@@ -134,7 +151,9 @@ export function mountHistory(root, ctx) {
           store.restore(step.id);
           if (target === overlayList) closeOverlay();
         },
-      }, [img, el('span', { class: 'history-time', text: time })]);
+      }, [marked ? pictureWithMarks(img, step) : img, el('span', { class: 'history-time', text: time })]);
+      // On a phone a long press shows the words the tooltip holds on desktop.
+      if (marked && !compact) attachPressLabel(item, () => words.replaceAll('\n', '. '));
       return el('li', {}, [item]);
     }));
     if (focusedId) {
@@ -142,6 +161,17 @@ export function mountHistory(root, ctx) {
       const next = target.querySelector(`[data-step="${CSS.escape(focusedId)}"]`) || target.querySelector('.history-item.is-current');
       next?.focus({ preventScroll: true });
     }
+  }
+
+  // The step's picture with its marks on the corners: who (top left), a correction (top right),
+  // the parts (bottom right). They are for the eye; the button's label says the same in words.
+  function pictureWithMarks(img, step) {
+    const marks = [];
+    if (whoOf(step.by) === 'AI') marks.push(el('span', { class: 'history-by', text: 'AI' }));
+    if (Array.isArray(step.corrections) && step.corrections.length > 0) marks.push(el('span', { class: 'history-dot' }));
+    const letters = partLetters(step);
+    if (letters) marks.push(el('span', { class: 'history-parts', text: letters }));
+    return el('span', { class: 'history-pic' }, [img, el('span', { class: 'history-marks', 'aria-hidden': 'true' }, marks)]);
   }
 
   function render() {
@@ -170,6 +200,7 @@ export function mountHistory(root, ctx) {
       unsubscribe();
       clearInterval(timer);
       phone.removeEventListener('change', syncPhone);
+      stopCards();
       for (const { url } of urls.values()) URL.revokeObjectURL(url);
       urls.clear();
       root.replaceChildren();

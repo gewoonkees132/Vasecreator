@@ -1,0 +1,401 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { TOOLS, TOOL_NAMES, callTool, newRoomId } from '../server/tools.js';
+import { EXAMPLES, SERVER_INSTRUCTIONS } from '../core/guide.js';
+import { normaliseDesign } from '../core/design.js';
+import { readLinkHash } from '../core/link.js';
+import { designLink, unpackDesign } from '../store/link.js';
+import { memoryRooms } from './support/memory-rooms.js';
+import { library, presets } from './support/fixtures.js';
+
+const ctx = (over = {}) => ({ client: { name: 'claude-ai' }, rooms: memoryRooms({ library }), appUrl: 'https://preview.example/', presets, library, ...over });
+const call = async (c, name, args) => { const r = await callTool(name, args, c); return { ...r, s: r.structuredContent }; };
+
+test('the tools are the seven of spec §7.3, each with an object schema', () => {
+  assert.deepEqual(TOOLS.map((t) => t.name), TOOL_NAMES);
+  for (const t of TOOLS) assert.equal(t.inputSchema.type, 'object', t.name);
+  assert.match(newRoomId(), /^[A-Za-z0-9_-]{22}$/);
+});
+test('from words to a link that opens the pot', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', { from: 'bud vase', your_name: 'Claude' });
+  assert.equal(a.isError, undefined);
+  const b = await call(c, 'change_design', { room: a.s.room, changes: { form: { twist: { degrees: 45 } } }, summary: 'A gentle twist', done: true });
+  assert.deepEqual(b.s.applied, [{ part: 'shape', lines: ['Twist 0 → 45°'] }]);
+  assert.equal(b.s.link, `https://preview.example/#with=${a.s.room}`);
+  assert.deepEqual(readLinkHash(new URL(b.s.link).hash), { kind: 'with', room: a.s.room });
+  assert.equal(JSON.parse(b.content[0].text).link, b.s.link);
+});
+test('corrections come back as words', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  const b = await call(c, 'change_design', { room: a.s.room, changes: { form: { height: 2000 } }, summary: 'Taller' });
+  assert.deepEqual(b.s.corrections, ['Asked Height 2000 mm, made 1000 mm: at most 1000 mm']);
+});
+test('a picture is a PNG', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  const p = await call(c, 'get_picture', { room: a.s.room, kind: 'pot' });
+  const img = p.content.find((x) => x.type === 'image');
+  assert.equal(img.mimeType, 'image/png');
+  assert.ok(img.data.startsWith('iVBORw0KGgo'));
+  assert.equal(p.s.kind, 'side');
+});
+test('links pasted the way chat apps paste them', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  for (const link of [`https://x/#with=${a.s.room}.`, `#with=${a.s.room})`, a.s.room]) {
+    assert.equal((await call(c, 'get_design', { room: link })).s.room, a.s.room, link);
+  }
+  const made = await designLink(normaliseDesign(a.s.design), 'https://preview.example/');
+  const fromDesign = await call(c, 'join_design', { link: `${made}.` });
+  assert.notEqual(fromDesign.s.room, a.s.room);
+  assert.equal(normaliseDesign(await unpackDesign(readLinkHash(new URL(made).hash).value)).form.height, a.s.design.form.height);
+  const ghost = await call(c, 'join_design', { link: '#with=AAAAAAAAAAAAAAAAAAAAAA' });
+  assert.equal(ghost.isError, true);
+  assert.match(ghost.s.error, /no pot behind that link/);
+  assert.equal(c.rooms.states.has('AAAAAAAAAAAAAAAAAAAAAA'), false);
+  assert.equal((await call(c, 'get_design', { room: 'not a room' })).isError, true);
+});
+test('bad changes and a resting server', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  assert.equal((await call(c, 'change_design', { room: a.s.room, changes: 'taller', summary: 'x' })).isError, true);
+  assert.equal((await call(c, 'start_design', { design: { hello: 1 } })).isError, true);
+  const down = ctx({ rooms: { run: async () => { throw new Error('Exceeded allowed'); } } });
+  const r = await call(down, 'get_design', { room: a.s.room });
+  assert.equal(r.isError, true);
+  assert.match(r.s.error, /resting until 00:00 UTC/);
+});
+test('the AI is one hand across calls, and undo is its own', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  await call(c, 'change_design', { room: a.s.room, changes: { form: { twist: { degrees: 30 } } }, summary: 'Twist', done: true });
+  const u = await call(c, 'undo_my_work', { room: a.s.room });
+  assert.deepEqual(u.s.undone, [{ part: 'shape', lines: ['Twist 30 → 0°'] }]);
+  const g = await call(c, 'get_guide', {});
+  assert.equal(g.s.schema.$id, 'urn:vasecreator:design:6');
+  const named = `${SERVER_INSTRUCTIONS} ${g.s.howToWork.join(' ')}`.match(/\b[a-z]+_[a-z_]+\b/g);
+  for (const n of named) assert.ok(TOOL_NAMES.includes(n), n);   // the guide names no tool that does not exist
+});
+
+// Beyond the brief's own cases: the edges a chat will hit.
+
+test('who is calling: the hand comes from the client, the name from your_name', async () => {
+  const c = ctx({ client: { name: 'claude-ai', title: 'Claude' } });
+  const a = await call(c, 'start_design', { name: '  My\nvase  ' });
+  const state = c.rooms.states.get(a.s.room);
+  assert.deepEqual(Object.keys(state.hands), ['ai:claude-ai']);
+  assert.deepEqual(state.hands['ai:claude-ai'].by, { kind: 'ai', name: 'Claude' });
+  assert.equal(a.s.design.meta.name, 'My vase');
+  await call(c, 'get_design', { room: a.s.room, your_name: 'Claude Opus' });
+  assert.equal(c.rooms.states.get(a.s.room).hands['ai:claude-ai'].by.name, 'Claude Opus');
+  // No your_name on a later call: the name it gave stays.
+  await call(c, 'get_design', { room: a.s.room });
+  assert.equal(c.rooms.states.get(a.s.room).hands['ai:claude-ai'].by.name, 'Claude Opus');
+});
+test('an answer with a pot: design only where the brief puts it, and the link note', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', { from: 'Twisted column' });
+  for (const key of ['room', 'link', 'linkNote', 'design', 'size', 'warnings', 'corrections']) assert.ok(key in a.s, key);
+  assert.equal(a.s.linkNote, 'This link opens the pot live: the person sees every change you make from now on. It works until 30 days after the last change.');
+  assert.match(a.s.room, /^[A-Za-z0-9_-]{22}$/);
+  assert.equal(a.content.length, 1);
+  assert.deepEqual(JSON.parse(a.content[0].text), a.s);
+  const b = await call(c, 'change_design', { room: a.s.room, changes: {}, size: { height_mm: 250 }, summary: 'Taller' });
+  assert.equal('design' in b.s, false);
+  assert.ok(Math.abs(b.s.size.heightMm - 250) < 1, String(b.s.size.heightMm));
+  const u = await call(c, 'undo_my_work', { room: a.s.room });
+  assert.equal('design' in u.s, false);
+  assert.equal(u.s.link, a.s.link);
+  const g = await call(c, 'get_design', { room: a.s.room });
+  assert.ok('design' in g.s);
+  assert.deepEqual(g.s.since, []);
+});
+test('start_design: presets by name, a whole design, or a plain sentence', async () => {
+  const c = ctx();
+  const unknown = await call(c, 'start_design', { from: 'Teapot' });
+  assert.equal(unknown.isError, true);
+  for (const p of presets) assert.ok(unknown.s.error.includes(p.meta.name), p.meta.name);
+  const whole = await call(c, 'start_design', { design: { form: { height: 2000 } } });
+  assert.equal(whole.s.design.form.height, 1000);
+  assert.deepEqual(whole.s.corrections, ['Asked Height 2000 mm, made 1000 mm: at most 1000 mm']);
+  const newer = await call(c, 'start_design', { design: { form: {}, version: 99 } });
+  assert.equal(newer.isError, true);
+  assert.equal(typeof newer.s.error, 'string');
+  assert.equal(c.rooms.states.size, 1);
+});
+test('a resting server still hands over the link it already has', async () => {
+  const down = ctx({ rooms: { run: async () => { throw new Error('Exceeded allowed: secret detail'); } } });
+  const r = await call(down, 'start_design', { from: 'Bud vase' });
+  assert.equal(r.isError, true);
+  assert.match(r.s.error, /resting until 00:00 UTC/);
+  assert.ok(r.s.link.startsWith('https://preview.example/#design=z.'));
+  assert.equal(r.s.linkNote, 'This link opens a copy of the pot as it is now. After more changes, hand over the newer link.');
+  assert.doesNotMatch(r.content[0].text, /secret detail|Exceeded/);
+});
+test('bad arguments are plain sentences, never the resting one', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  const bad = [
+    ['change_design', { room: a.s.room, changes: [1, 2], summary: 'x' }],
+    ['change_design', { room: a.s.room, changes: null, summary: 'x' }],
+    ['change_design', { room: a.s.room, changes: { version: 99 }, summary: 'x' }],
+    ['change_design', { room: a.s.room, changes: { schema: 'other' }, summary: 'x' }],
+    ['change_design', { room: a.s.room, changes: {}, size: 'tall', summary: 'x' }],
+    ['get_picture', { room: a.s.room, kind: 'photo' }],
+    ['get_picture', { room: a.s.room, kind: 'pattern' }],
+    ['join_design', { link: 'https://example.com/' }],
+    ['join_design', { link: '#design=z.!!!' }],
+    ['join_design', {}],
+    ['get_design', { room: `#design=${'x'.repeat(30)}` }],
+    ['get_design', {}],
+  ];
+  for (const [name, args] of bad) {
+    const r = await call(c, name, args);
+    assert.equal(r.isError, true, `${name} ${JSON.stringify(args)}`);
+    assert.equal(typeof r.s.error, 'string');
+    assert.doesNotMatch(r.s.error, /resting/, `${name} ${JSON.stringify(args)}`);
+  }
+  assert.equal((await call(c, 'get_picture', { room: a.s.room, kind: 'pattern' })).s.error, 'This pot has no Pattern yet.');
+  assert.equal((await call(c, 'join_design', { link: 'https://example.com/' })).s.error, 'That link is not a Vasecreator link.');
+  assert.equal((await call(c, 'get_design', { room: 'nope' })).s.error, 'That is not a room. Use the room from start_design or join_design.');
+  // The room is as it was.
+  assert.equal(c.rooms.states.get(a.s.room).seq, 1);
+});
+test('too fast, and a room that is gone', async () => {
+  let t = 1_000_000;
+  const c = ctx({ rooms: memoryRooms({ library, now: () => t }) });
+  const a = await call(c, 'start_design', {});
+  let last;
+  for (let i = 1; i <= 31; i++) last = await call(c, 'change_design', { room: a.s.room, changes: { form: { twist: { degrees: i } } }, summary: 'x', done: true });
+  assert.equal(last.s.error, 'Too many changes at once. Wait a minute, then go on.');
+  t += 31 * 24 * 60 * 60 * 1000;
+  const gone = await call(c, 'get_design', { room: a.s.room });
+  assert.equal(gone.s.error, 'There is no pot behind that link. Rooms are deleted 30 days after their last change; start_design makes a new one.');
+});
+test('a pot too big to keep says so, and never asks to try again', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  const full = ctx({ rooms: { run: async () => ({ error: 'too-big' }) } });
+  const r = await call(full, 'change_design', { room: a.s.room, changes: { form: { twist: { degrees: 5 } } }, summary: 'x' });
+  assert.equal(r.isError, true);
+  assert.equal(r.s.error, 'This pot has grown too big for Vasecreator to keep, so the last change was not kept.');
+  assert.doesNotMatch(r.s.error, /resting|Try again/);
+});
+test('join_design with a room link joins that room, and the AI sees what others changed', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  const other = { ...c, client: { name: 'other-app', title: 'Other' } };
+  const j = await call(other, 'join_design', { link: `Pot #1 is here: https://x/v2/#with=${a.s.room}".` });
+  assert.equal(j.s.room, a.s.room);
+  assert.ok('design' in j.s);
+  await call(other, 'change_design', { room: a.s.room, changes: { form: { twist: { degrees: 20 } } }, summary: 'A twist', done: true });
+  const g = await call(c, 'get_design', { room: a.s.room });
+  assert.deepEqual(g.s.since.map((x) => [x.by.name, x.summary]), [['Other', 'A twist']]);
+});
+test('a room id is random and a collision tries again', async () => {
+  assert.notEqual(newRoomId(), newRoomId());
+  const ids = ['BBBBBBBBBBBBBBBBBBBBBB', 'BBBBBBBBBBBBBBBBBBBBBB', 'CCCCCCCCCCCCCCCCCCCCCC'];
+  const c = ctx({ roomId: () => ids.shift() });
+  assert.equal((await call(c, 'start_design', {})).s.room, 'BBBBBBBBBBBBBBBBBBBBBB');
+  assert.equal((await call(c, 'start_design', {})).s.room, 'CCCCCCCCCCCCCCCCCCCCCC');
+});
+test('memory rooms keep the old state when an op throws, and never make a room for no-room', async () => {
+  const rooms = memoryRooms({ library });
+  const id = 'DDDDDDDDDDDDDDDDDDDDDD';
+  await assert.rejects(rooms.run(id, 'start', { hand: 'ai:x', json: 'not a design' }), TypeError);
+  assert.equal(rooms.states.has(id), false);
+  assert.equal((await rooms.run(id, 'get', { hand: 'ai:x' })).error, 'no-room');
+  assert.equal(rooms.states.has(id), false);
+  await rooms.run(id, 'start', { hand: 'ai:x', json: presets[0] });
+  const before = rooms.states.get(id);
+  await assert.rejects(rooms.run(id, 'change', { hand: 'ai:x', partial: 'taller' }), TypeError);
+  assert.equal(rooms.states.get(id), before);
+});
+
+// The final review's cases.
+
+test('every worked example in the guide works through change_design as written', async () => {
+  const c = ctx();
+  for (const ex of EXAMPLES) {
+    const a = await call(c, 'start_design', { from: ex.from });
+    const b = await call(c, 'change_design', { room: a.s.room, changes: ex.changes, size: ex.size, summary: ex.ask.slice(0, 40) });
+    assert.equal(b.isError, undefined, ex.ask);
+    assert.deepEqual(b.s.corrections, [], ex.ask);
+    assert.deepEqual(b.s.warnings, [], ex.ask);
+    assert.ok(b.s.applied.length > 0, ex.ask);
+  }
+});
+test('size takes only its three keys, and its corrections name them as sent', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  for (const size of [{ heightMm: 220 }, { height_mm: 220, widthMm: 110 }, { height: 220 }]) {
+    const r = await call(c, 'change_design', { room: a.s.room, changes: {}, size, summary: 'x' });
+    assert.equal(r.s.error, 'size takes height_mm, width_mm and depth_mm, each a number in mm.', JSON.stringify(size));
+  }
+  const tall = await call(c, 'change_design', { room: a.s.room, changes: {}, size: { height_mm: 2000 }, summary: 'x' });
+  assert.deepEqual(tall.s.corrections, ['Asked size.height_mm 2000, made 1000: at most 1000 mm']);
+});
+test('every pot answer carries the controls\' numbers beside the outer size', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  const b = await call(c, 'change_design', { room: a.s.room, changes: {}, size: { height_mm: 220, width_mm: 110, depth_mm: 90 }, summary: 'x', done: true });
+  assert.ok(Math.abs(b.s.controls.heightMm - 220) < 1e-6, String(b.s.controls.heightMm));
+  assert.ok(Math.abs(b.s.controls.widthMm - 110) < 1e-6, String(b.s.controls.widthMm));
+  assert.ok(Math.abs(b.s.controls.depthMm - 90) < 1e-6, String(b.s.controls.depthMm));
+  assert.ok(b.s.size.widthMm > b.s.controls.widthMm);
+  const answers = [
+    a, b,
+    await call(c, 'get_design', { room: a.s.room }),
+    await call(c, 'join_design', { link: a.s.room }),
+    await call(c, 'undo_my_work', { room: a.s.room }),
+  ];
+  for (const r of answers) assert.deepEqual(Object.keys(r.s.controls), ['heightMm', 'widthMm', 'depthMm']);
+  const description = TOOLS.find((t) => t.name === 'change_design').description;
+  assert.match(description, /centre line/);
+  assert.doesNotMatch(description, /outer height/);
+});
+test('changes or a design nested past reason are a plain sentence, never the resting one', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  let deep = {};
+  const top = deep;
+  for (let i = 0; i < 10_000; i++) deep = deep.a = {};
+  const changed = await call(c, 'change_design', { room: a.s.room, changes: { form: top }, summary: 'x' });
+  assert.equal(changed.s.error, 'changes must be an object in the shape of the design schema (send {} to change only the size). get_guide has the schema.');
+  const started = await call(c, 'start_design', { design: { form: top } });
+  assert.equal(started.s.error, 'That is not a Vasecreator design. get_guide has the schema.');
+  assert.equal(c.rooms.states.get(a.s.room).seq, 1);
+});
+test('an AI that never joined is an AI in the room, not a guest', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  const other = { ...c, client: { name: 'other-app', title: 'Other' } };
+  await call(other, 'change_design', { room: a.s.room, changes: { form: { twist: { degrees: 20 } } }, summary: 'A twist', done: true });
+  assert.equal(c.rooms.states.get(a.s.room).hands['ai:other-app'].by.kind, 'ai');
+  const g = await call(c, 'get_design', { room: a.s.room });
+  assert.equal(g.s.since[0].by.kind, 'ai');
+});
+test('a design link given as the room says to open it with join_design', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  a.s.link = await designLink(normaliseDesign(a.s.design), 'https://preview.example/');
+  for (const name of ['get_design', 'get_picture', 'undo_my_work']) {
+    const r = await call(c, name, { room: a.s.link });
+    assert.equal(r.s.error, 'That is a design link, not a room. join_design opens it and gives you a room.', name);
+  }
+  const r = await call(c, 'change_design', { room: `Here: ${a.s.link}.`, changes: {}, summary: 'x' });
+  assert.equal(r.s.error, 'That is a design link, not a room. join_design opens it and gives you a room.');
+});
+test('size and controls carry at most two decimals', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  const b = await call(c, 'change_design', { room: a.s.room, changes: {}, size: { width_mm: 100.123456 }, summary: 'Wider' });
+  const numbers = [...Object.values(b.s.size), ...Object.values(b.s.controls)];
+  assert.ok(numbers.length >= 6);
+  for (const n of numbers) assert.equal(n, Math.round(n * 100) / 100);
+});
+test('an undo that cannot be done says why in a note', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  assert.equal((await call(c, 'undo_my_work', { room: a.s.room })).s.note, 'There is nothing of yours to undo.');
+  for (let i = 0; i < 21; i++) await call(c, 'change_design', { room: a.s.room, changes: { form: { twist: { degrees: i + 1 } } }, summary: 'Twist', done: true });
+  for (let i = 0; i < 20; i++) assert.equal((await call(c, 'undo_my_work', { room: a.s.room })).s.note, undefined);
+  assert.equal((await call(c, 'undo_my_work', { room: a.s.room })).s.note, 'That work is too far back to undo. Change it back with change_design instead.');
+});
+
+// Slice 3: the link is live, a browser can draw the picture, and the limits are per pot.
+const PNG_BASE64 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]).toString('base64');
+
+test('every answer with a pot hands over the co-design link, and that link joins the same room (C90)', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  const answers = [
+    a,
+    await call(c, 'change_design', { room: a.s.room, changes: { form: { twist: { degrees: 20 } } }, summary: 'Twist', done: true }),
+    await call(c, 'get_design', { room: a.s.room }),
+    await call(c, 'undo_my_work', { room: a.s.room }),
+    await call(c, 'join_design', { link: a.s.link }),
+  ];
+  for (const r of answers) {
+    assert.ok(r.s.link.endsWith(`#with=${r.s.room}`), r.s.link);
+    assert.equal(r.s.room, a.s.room);
+    assert.match(r.s.linkNote, /opens the pot live/);
+  }
+  assert.equal(c.rooms.states.size, 1);
+});
+test('get_picture pot is the browser\'s own picture when one has the pot open', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  const asked = [];
+  c.rooms.pot = async (room) => { asked.push(room); return { png: PNG_BASE64 }; };
+  const p = await call(c, 'get_picture', { room: `https://x/#with=${a.s.room}`, kind: 'pot' });
+  assert.deepEqual(p.s, { room: a.s.room, kind: 'pot' });
+  assert.deepEqual(p.content.find((x) => x.type === 'image'), { type: 'image', data: PNG_BASE64, mimeType: 'image/png' });
+  assert.deepEqual(asked, [a.s.room]);
+  // The side view and the drawing never ask a browser.
+  await call(c, 'get_picture', { room: a.s.room, kind: 'side' });
+  assert.equal(asked.length, 1);
+});
+test('get_picture pot falls back to the side view and says which and why', async () => {
+  let open = 0;
+  const rooms = memoryRooms({ library, browsers: () => open });
+  const c = ctx({ rooms });
+  const a = await call(c, 'start_design', {});
+  const none = await call(c, 'get_picture', { room: a.s.room, kind: 'pot' });
+  assert.deepEqual(none.s, { room: a.s.room, kind: 'side', note: 'No browser has this pot open, so this is the side view.' });
+  assert.ok(none.content.find((x) => x.type === 'image').data.startsWith('iVBORw0KGgo'));
+  open = 1;
+  const slow = await call(c, 'get_picture', { room: a.s.room, kind: 'pot' });
+  assert.deepEqual(slow.s, { room: a.s.room, kind: 'side', note: 'The 3D picture could not be made just now, so this is the side view.' });
+  // What a browser sent that is no picture is not passed on.
+  c.rooms.pot = async () => ({ png: 7 });
+  assert.equal((await call(c, 'get_picture', { room: a.s.room, kind: 'pot' })).s.kind, 'side');
+  // A room that is not there is still a plain sentence.
+  assert.match((await call(c, 'get_picture', { room: 'AAAAAAAAAAAAAAAAAAAAAA', kind: 'pot' })).s.error, /no pot behind that link/);
+});
+test('a pot over its limit is told to wait, and the room is not reached (C94)', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  const before = c.rooms.states.get(a.s.room);
+  const asked = [];
+  const limited = { ...c, limits: { room: async (room) => { asked.push(room); return false; }, start: async () => true } };
+  const calls = [
+    ['change_design', { room: a.s.room, changes: { form: { twist: { degrees: 20 } } }, summary: 'Twist' }],
+    ['get_design', { room: a.s.room }],
+    ['get_picture', { room: a.s.room }],
+    ['undo_my_work', { room: a.s.room }],
+    ['join_design', { link: a.s.link }],
+  ];
+  for (const [name, args] of calls) {
+    const r = await call(limited, name, args);
+    assert.equal(r.isError, true, name);
+    assert.equal(r.s.error, 'Too many requests for this pot. Wait a minute, then go on.', name);
+  }
+  assert.deepEqual(asked, calls.map(() => a.s.room));
+  assert.equal(c.rooms.states.get(a.s.room), before);
+  // A bad argument is still its own sentence, and never counts against the pot.
+  assert.equal((await call(limited, 'change_design', { room: a.s.room, changes: 'x', summary: 'x' })).s.error.startsWith('changes must be'), true);
+  assert.equal(asked.length, calls.length);
+  // New pots are another limit: this one lets them through.
+  assert.equal((await call(limited, 'start_design', {})).isError, undefined);
+});
+test('too many new pots at once are told to wait, and no room is made (C94)', async () => {
+  const c = ctx({ limits: { room: async () => true, start: async () => false } });
+  const made = await designLink(normaliseDesign(presets[0]), 'https://preview.example/');
+  for (const [name, args] of [['start_design', {}], ['join_design', { link: made }]]) {
+    const r = await call(c, name, args);
+    assert.equal(r.isError, true, name);
+    assert.equal(r.s.error, 'Too many new pots at once. Wait a minute.', name);
+  }
+  assert.equal(c.rooms.states.size, 0);
+  // A preset that does not exist is still its own sentence.
+  assert.match((await call(c, 'start_design', { from: 'Teapot' })).s.error, /no preset called/);
+});
+test('a limit that cannot be asked does not stop a pot', async () => {
+  const c = ctx({ limits: { room: async () => { throw new Error('binding gone'); }, start: async () => { throw new Error('binding gone'); } } });
+  const a = await call(c, 'start_design', {});
+  assert.equal(a.isError, undefined);
+  assert.equal((await call(c, 'get_design', { room: a.s.room })).isError, undefined);
+});

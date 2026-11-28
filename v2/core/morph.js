@@ -44,6 +44,30 @@ export const FACETS_DEFAULTS = Object.freeze({ rows: 4, stagger: true, irregular
 export const FACETS_START = Object.freeze({ repeats: 6, softnessMm: 2, blend: 1 });
 export const FACETS_MIN_AROUND = 3;
 
+/**
+ * Picking a map from None starts from the defaults (design §13), but with a
+ * 6 mm push instead of 16: at 16 mm most maps tip the presets past 45° or into
+ * the fine-pattern warning; at 6 mm only the steep-necked Classic vase (Lean,
+ * Swirl, Blobs) and the Square planter (Blobs) still lean past 45°.
+ */
+export const MORPH_START_STRENGTH_MM = 6;
+
+/**
+ * The morph the app starts when a map is picked. Facets start from their own
+ * layout (D69), not the last map's numbers; another map keeps the numbers of
+ * `was` (without its facets), unless `was` was Facets.
+ * @param {string} map
+ * @param {object | null} was the morph being replaced
+ * @returns {object}
+ */
+export function newMorph(map, was) {
+  const { map: _map, ...defaults } = MORPH_DEFAULTS;
+  const start = { ...defaults, strengthMm: MORPH_START_STRENGTH_MM };
+  if (map === FACETS_MAP) return { ...start, ...FACETS_START, map, facets: { ...FACETS_DEFAULTS } };
+  const { facets: _facets, ...rest } = was || {};
+  return { ...start, ...(was?.map === FACETS_MAP ? {} : rest), map };
+}
+
 // Integer hash to [0, 1): a fixed pseudo-random layout, never Math.random.
 function hash01(n) {
   let h = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);

@@ -1,0 +1,82 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { applyPatch, leafDiff } from '../core/patch.js';
+import { LIMITS, defaultDesign, designsEqual, normaliseDesign, setHeight, setWidth } from '../core/design.js';
+import { newPattern } from '../core/layer-pattern.js';
+import { FACETS_DEFAULTS, FACETS_MAP, MORPH_START_STRENGTH_MM, newMorph } from '../core/morph.js';
+
+const knit = () => { const d = defaultDesign(); d.pattern = newPattern(normaliseDesign(d), 'lib:knit@1'); return normaliseDesign(d); };
+
+test('only what is named changes, and the input is left alone', () => {
+  const d = normaliseDesign(defaultDesign());
+  const out = applyPatch(d, { form: { twist: { degrees: 90 } } });
+  assert.equal(out.design.form.twist.degrees, 90);
+  assert.equal(d.form.twist.degrees, 0);
+  assert.deepEqual(leafDiff(d, out.design).map((x) => x.path), ['form.twist.degrees']);
+  assert.deepEqual(out.corrections, []);
+});
+test('a height alone behaves like the Height control', () => {
+  const d = knit();
+  const e = structuredClone(d); setHeight(e, 200);
+  const out = applyPatch(d, { form: { height: 200 } });
+  assert.ok(designsEqual(out.design, normaliseDesign(e)));
+  assert.deepEqual(out.corrections, []);
+  assert.deepEqual(applyPatch(d, { form: { height: 2000 } }).corrections.map((c) => [c.path, c.made, c.reason]), [['form.height', 1000, 'at most 1000 mm']]);
+});
+test('a size uses the Width and Depth controls', () => {
+  const d = normaliseDesign(defaultDesign());
+  const e = structuredClone(d); setWidth(e, 150);
+  assert.ok(designsEqual(applyPatch(d, {}, { size: { widthMm: 150 } }).design, normaliseDesign(e)));
+  assert.deepEqual(applyPatch(d, {}, { size: { widthMm: 5000 } }).corrections.map((c) => [c.path, c.asked, c.reason]),
+    [['size.width_mm', 5000, `at most ${LIMITS.width.max} mm`]]);
+});
+test('a new Pattern and a new Morph start as the app starts them', () => {
+  const d = normaliseDesign(defaultDesign());
+  const p = applyPatch(d, { pattern: { drawing: 'lib:knit@1', depthMm: 4 } }).design.pattern;
+  assert.deepEqual(p, normaliseDesign({ ...d, pattern: { ...newPattern(d, 'lib:knit@1'), depthMm: 4 } }).pattern);
+  const m = applyPatch(d, { form: { morph: { map: 'lib:lobes@1' } } }).design.form.morph;
+  assert.deepEqual(m, normaliseDesign({ ...d, form: { ...d.form, morph: newMorph('lib:lobes@1', null) } }).form.morph);
+  assert.equal(newMorph('lib:lobes@1', null).strengthMm, MORPH_START_STRENGTH_MM);
+  assert.equal(newMorph(FACETS_MAP, null).facets.rows, FACETS_DEFAULTS.rows);
+});
+test('null removes, points replace whole', () => {
+  assert.equal(applyPatch(knit(), { pattern: null }).design.pattern, null);
+  const knots = [{ z: 0, r: 40 }, { z: 170, r: 40 }];
+  assert.deepEqual(applyPatch(knit(), { form: { profile: { knots } } }).design.form.profile.knots.map((k) => [k.z, k.r]), [[0, 40], [170, 40]]);
+});
+test('corrections only for what was asked', () => {
+  const d = normaliseDesign(defaultDesign());
+  const neck = { form: { profile: { knots: [{ z: 0, r: 42 }, { z: 128, r: 12 }, { z: 170, r: 39 }] } } };
+  assert.deepEqual(applyPatch(d, neck).corrections.map((c) => [c.path, c.asked, c.made]), [['form.profile.knots.1.r', 12, 16]]);
+  assert.deepEqual(applyPatch(d, { form: { colour: 'red' } }).corrections.map((c) => c.reason), ['not part of a design']);
+});
+test('hostile changes', () => {
+  const d = normaliseDesign(defaultDesign());
+  for (const bad of [null, [], 'tall', 7]) assert.throws(() => applyPatch(d, bad), TypeError);
+  applyPatch(d, JSON.parse('{"__proto__": {"polluted": 1}, "form": {"constructor": {"x": 1}}}'));
+  assert.equal({}.polluted, undefined);
+  let deep = {}; const top = deep; for (let i = 0; i < 10_000; i++) deep = deep.a = {};
+  const t = performance.now();
+  applyPatch(d, { form: top });
+  assert.ok(performance.now() - t < 200);
+});
+test('leafDiff groups a Pattern that came or went', () => {
+  const a = normaliseDesign(defaultDesign()); const b = knit();
+  assert.deepEqual(leafDiff(a, b).map((x) => x.path), ['pattern']);
+  assert.equal(leafDiff(a, b)[0].was, null);
+});
+test('null removes only a Pattern or a Morph; anything else stays as it was and says so', () => {
+  const d = applyPatch(knit(), { form: { morph: { map: FACETS_MAP } } }).design;
+  const cases = [
+    [{ form: null }, 'form'], [{ layers: null }, 'layers'], [{ base: null }, 'base'], [{ finish: null }, 'finish'],
+    [{ form: { height: null } }, 'form.height'], [{ form: { profile: null } }, 'form.profile'], [{ pattern: { drawing: null } }, 'pattern.drawing'],
+  ];
+  for (const [partial, path] of cases) {
+    const out = applyPatch(d, partial);
+    assert.ok(designsEqual(out.design, d), path);
+    assert.deepEqual(out.corrections.map((c) => [c.path, c.asked, c.reason]), [[path, null, 'cannot be removed (only pattern and form.morph can be null)']], path);
+  }
+  assert.equal(applyPatch(d, { form: { height: null } }).corrections[0].made, d.form.height);
+  assert.equal(applyPatch(d, { form: { morph: null } }).design.form.morph, null);
+  assert.equal(applyPatch(d, { pattern: null }).design.pattern, null);
+});

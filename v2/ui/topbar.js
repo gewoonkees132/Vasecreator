@@ -1,4 +1,4 @@
-// Top bar actions (design §8.1): undo, redo, Designs and Save design. Print is
+// Top bar actions (design §8.1): undo, redo, Designs, Co-design and Save design. Print is
 // step 5 of the step frame (issue #1), so the bar has no print button. On a
 // phone (C11) Designs and Save design move into the menu behind the logo, and
 // the bar keeps undo and redo. While the 2D editor is open, undo and redo
@@ -9,6 +9,7 @@
 
 import { labelIcon } from './press-label.js';
 import { ICONS } from './icons.js';
+import { WORDS } from './codesign-words.js';
 
 const UNDO_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
 const REDO_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>';
@@ -32,7 +33,8 @@ function el(tag, props = {}, children = []) {
 /**
  * Mounts the top bar actions and the logo menu.
  * @param {HTMLElement} header  header.topbar (holds #logo-button, #logo-menu, .topbar-actions)
- * @param {{ store, designs: { open(): void, promptSave(): void } }} ctx
+ * @param {{ store, designs: { open(): void, promptSave(): void }, codesign?: object, codesignCard?: { open(opener?: HTMLElement): void } }} ctx
+ *   with `ctx.codesign`, a Co-design button right of Designs and an entry in the logo's menu (co-design D99, C65)
  * @returns {{ destroy(): void }}
  */
 export function mountTopbar(header, ctx) {
@@ -57,7 +59,13 @@ export function mountTopbar(header, ctx) {
     type: 'button', class: 'btn btn-icon', html: ICONS.save, 'data-desk-only': true,
     onclick: () => ctx.designs.promptSave(),
   }), 'Save design');
-  actions.replaceChildren(undo, redo, el('span', { class: 'sep', 'aria-hidden': 'true' }), designsBtn, saveBtn);
+  // Co-design opens a card and keeps its word, like Designs. Its dot says the pot is in co-design.
+  const liveDot = () => el('span', { class: 'codesign-dot', 'aria-hidden': 'true' });
+  const codesignBtn = ctx.codesign ? el('button', {
+    type: 'button', class: 'btn codesign-btn', 'data-desk-only': true,
+    onclick: () => ctx.codesignCard?.open(codesignBtn),
+  }, [el('span', { text: WORDS.button }), liveDot()]) : null;
+  actions.replaceChildren(...[undo, redo, el('span', { class: 'sep', 'aria-hidden': 'true' }), designsBtn, codesignBtn, saveBtn].filter(Boolean));
 
   // Logo menu: Designs and Save design (the only way to them on a phone), and
   // the credit, which has no room in the phone bar.
@@ -67,7 +75,10 @@ export function mountTopbar(header, ctx) {
     class: 'menu-note',
     html: 'Vase Creator · Created with ♥ by <a href="https://gewoonkees132.github.io/gewoonkees132/" target="_blank" rel="noopener noreferrer">Kees Leemeijer</a>',
   });
-  menu.replaceChildren(menuDesigns, menuSave, credit);
+  const menuCodesign = ctx.codesign
+    ? el('button', { type: 'button', class: 'menu-item menu-codesign', role: 'menuitem' }, [el('span', { text: WORDS.button }), liveDot()])
+    : null;
+  menu.replaceChildren(...[menuDesigns, menuSave, menuCodesign, credit].filter(Boolean));
   labelIcon(logo, logo.getAttribute('aria-label') || 'Menu');
 
   function openMenu() {
@@ -100,6 +111,18 @@ export function mountTopbar(header, ctx) {
   });
   menuDesigns.addEventListener('click', () => { closeMenu(); ctx.designs.open(); });
   menuSave.addEventListener('click', () => { closeMenu(); ctx.designs.promptSave(); });
+  // The card gives the focus back to the logo when it closes: the menu entry is gone by then.
+  menuCodesign?.addEventListener('click', () => { closeMenu(); ctx.codesignCard?.open(logo); });
+
+  function updateCodesign() {
+    const on = Boolean(ctx.codesign.state.room);
+    for (const node of [codesignBtn, menuCodesign]) {
+      node.classList.toggle('is-live', on);
+      node.setAttribute('aria-label', on ? WORDS.buttonOn : WORDS.button);
+    }
+  }
+  const stopCodesign = ctx.codesign ? ctx.codesign.subscribe((event) => { if (event.t === 'state') updateCodesign(); }) : () => {};
+  if (ctx.codesign) updateCodesign();
 
   function update() {
     const printing = store.state.view.mode === 'print';
@@ -122,6 +145,7 @@ export function mountTopbar(header, ctx) {
   return {
     destroy() {
       unsubscribe();
+      stopCodesign();
       closeMenu();
       actions.replaceChildren();
       menu.replaceChildren();
