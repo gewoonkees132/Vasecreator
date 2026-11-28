@@ -55,7 +55,7 @@ The AI's address is then `https://vasecreator-ai-preview.<subdomain>.workers.dev
 
 There are three limits (`ratelimits` in `wrangler.jsonc`): `PER_SENDER`, 600 requests a minute from one sender, a net against a flood; `PER_ROOM`, 60 tool calls a minute on one pot; `PER_START`, 20 new pots a minute from one sender. The free plan accepted a rate limit on the first deploy. The room's own limit of 30 AI changes a minute holds beside them, and a browser may send 240 messages a minute over its socket.
 
-## The release configuration (not deployed yet)
+## The release configuration (live since 2026-11-28)
 
 `wrangler.production.jsonc` is the Worker for vasecreator.com, called `vasecreator-ai`. It serves no files: the site stays on Cloudflare Pages exactly as it is, and the Worker gets two routes, `vasecreator.com/v2/mcp` and `vasecreator.com/v2/room/*`, and the same two on `www.vasecreator.com`, which serves the same site. Every other path never reaches it. Taking the routes away (`npx wrangler delete -c wrangler.production.jsonc`) puts everything back as it was.
 
@@ -67,7 +67,7 @@ node check.mjs http://localhost:8788/v2 --address-only    # thirteen checks: the
 npx wrangler deploy -c wrangler.production.jsonc --dry-run --outdir dist
 ```
 
-Deploying it is part of the release and happens only with the owner's yes.
+Deploying it happens only with the owner's yes. After a deploy, `node check.mjs https://vasecreator.com/v2 --address-only` must pass, and `https://vasecreator.com/` and `/v2/` must answer as before.
 
 ## The free plan's daily allowance
 
