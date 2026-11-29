@@ -11,6 +11,7 @@ import { DESIGN_VERSION, normaliseDesign } from '../core/design.js';
 import { PROTOCOL_VERSION, fieldsBetween } from '../core/wire.js';
 import { HAND_RE } from '../server/sockets.js';
 import { presets } from './support/fixtures.js';
+import { hashText } from '../core/raster.js';
 
 const pot = () => normaliseDesign(presets[0]);
 const AI = { kind: 'ai', name: 'Claude' };
@@ -353,4 +354,22 @@ test('a second join settles the first one, which was overtaken', async () => {
   t.socket().open();
   t.socket().say(t.welcome({ design: pot() }));
   assert.equal(await joined, 'joined');
+});
+
+// Two tabs of one profile in one room (slice 4): the steps a tab makes in a room carry the
+// room, as a hash, and the tab's hand, so another tab of this browser can tell them apart.
+test('steps made in a room carry its mark; steps after leaving do not', async () => {
+  const s = session();
+  const done = s.codesign.start();
+  const room = /#with=(.+)$/.exec(s.codesign.state.link)[1];
+  s.socket().open();
+  s.socket().say(s.welcome());
+  await done;
+  s.store.apply('Twist', (d) => { d.form.twist.degrees = 20; });
+  const mark = s.store.currentStep().mark;
+  assert.deepEqual(mark, { room: hashText(room), hand: s.storage.getItem(HAND_KEY) });
+  assert.ok(!JSON.stringify(mark).includes(room), 'the room\'s id is not kept in the history');
+  s.codesign.stop();
+  s.store.apply('Twist', (d) => { d.form.twist.degrees = 30; });
+  assert.equal(s.store.currentStep().mark, undefined);
 });

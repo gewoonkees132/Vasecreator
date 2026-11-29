@@ -78,6 +78,13 @@ function key(design) {
   return JSON.stringify(rest);
 }
 
+// Which room a step was made in, and by which tab's hand (slice 4): the room as a hash of its id,
+// which is the pot's key and is not kept in the history. Null for anything else.
+function markOf(mark) {
+  const ok = (v) => typeof v === 'string' && v.length > 0 && v.length <= 64;
+  return mark && typeof mark === 'object' && ok(mark.room) && ok(mark.hand) ? { room: mark.room, hand: mark.hand } : null;
+}
+
 // The room's step a step came from, as given; null for anything else.
 function roomOf(room) {
   return room && typeof room === 'object' && Number.isFinite(room.step) ? { step: room.step, mine: room.mine === true } : null;
@@ -159,6 +166,7 @@ export function createStore({ design, history = null, printer = null, label = 'S
       lines: Array.isArray(s.lines) ? s.lines : [],
       corrections: Array.isArray(s.corrections) ? s.corrections : [],
       ...(roomOf(s.room) ? { room: roomOf(s.room) } : {}),
+      ...(markOf(s.mark) ? { mark: markOf(s.mark) } : {}),
     };
   }
 
@@ -207,6 +215,18 @@ export function createStore({ design, history = null, printer = null, label = 'S
   let outsideRoom = null;
   // Undo never goes below this step (co-design: the step that joined the room).
   let floorId = null;
+  // The room this tab is in and its hand, stamped on every step it makes there; the hand stays
+  // known after the room is left.
+  let roomMark = null;
+  let myHand = null;
+
+  // A step another tab of this browser made in a room this tab was in too. The room brought it
+  // here already, as that hand's step, so the shared history's copy would list it twice.
+  function echoed(step) {
+    if (!myHand || !step.mark || step.mark.hand === myHand) return false;
+    if (roomMark?.room === step.mark.room) return true;
+    return steps.some((s) => s.mark?.hand === myHand && s.mark.room === step.mark.room);
+  }
 
   // Persistence bookkeeping: steps changed since the last save.
   const dirty = new Set();
@@ -254,7 +274,7 @@ export function createStore({ design, history = null, printer = null, label = 'S
     for (const record of saved.added) {
       if (byId.has(record.id)) continue;
       const step = readStep(record, true);
-      if (!step) continue;
+      if (!step || echoed(step)) continue;
       byId.set(step.id, step);
       foreign.add(step.id);
     }
@@ -333,6 +353,7 @@ export function createStore({ design, history = null, printer = null, label = 'S
       by: cleanBy(by),
       ...describe(from, design, corrections),
       ...(roomOf(room) ? { room: roomOf(room) } : {}),
+      ...(roomMark ? { mark: { ...roomMark } } : {}),
     };
     steps.push(step);
     dirty.add(step.id);
@@ -543,6 +564,27 @@ export function createStore({ design, history = null, printer = null, label = 'S
      */
     setFloor(stepId) {
       floorId = typeof stepId === 'string' ? stepId : null;
+      emit('history');
+    },
+
+    /**
+     * The room this tab is in and its hand (co-design), or null once it leaves.
+     * Every step made meanwhile carries it, and the copies other tabs of this
+     * browser made of the same room's steps are left out of this tab's list:
+     * the room brings each of them here itself.
+     * @param {{ room: string, hand: string } | null} mark  room: a hash of the room's id
+     */
+    setRoomMark(mark) {
+      roomMark = markOf(mark);
+      if (roomMark) myHand = roomMark.hand;
+      const current = steps[pointer];
+      const kept = steps.filter((s) => s === current || !echoed(s));
+      if (kept.length === steps.length) return;
+      steps = kept;
+      pointer = steps.indexOf(current);
+      const live = new Set(steps.map((s) => s.id));
+      for (const id of foreign) if (!live.has(id)) foreign.delete(id);
+      syncPointer();
       emit('history');
     },
 

@@ -548,3 +548,42 @@ test('a step keeps the room\'s own step it came from, through storage too', asyn
   assert.deepEqual([step.room, step.by, step.corrections], [{ step: 4, mine: false }, AI, [{ path: 'form.height', text: 'Asked Height 2000 mm, made 1000 mm: at most 1000 mm' }]]);
   assert.equal(again.history().at(-1).room, undefined);
 });
+
+// Two tabs of one profile in one room (slice 3's open check, tried in slice 4): every step
+// reaches the other tab twice, through the room and through the shared history. A tab keeps
+// the room's copy and skips the other's, so each step is listed once in each tab.
+test('two tabs in one room list each step once', async () => {
+  const db = await openDb();
+  const [ca, cb] = channelPair();
+  const a = await openTab(db, { channel: ca });
+  await a.flush();
+  const b = await openTab(db, { channel: cb });
+  a.setRoomMark({ room: 'R1', hand: 'hA' });
+  b.setRoomMark({ room: 'R1', hand: 'hB' });
+  const guest = { kind: 'guest' };
+
+  await edit(a, 140);
+  b.outside([{ path: 'form.height', value: 140 }], { by: guest, label: 'Height 140' });
+  b.outsideStep({ label: 'Height 140', by: guest, room: { step: 2, mine: false } });
+  await tick();
+  await edit(b, 150);
+  a.outside([{ path: 'form.height', value: 150 }], { by: guest, label: 'Height 150' });
+  a.outsideStep({ label: 'Height 150', by: guest, room: { step: 3, mine: false } });
+  await a.flush();
+  await b.flush();
+  await tick(250);
+  await a.flush();
+  await b.flush();
+
+  const labels = (store) => store.history().map((s) => `${s.by.kind}:${s.label}`).reverse();
+  assert.deepEqual(labels(a), ['person:Start', 'person:Height 140', 'guest:Height 150']);
+  assert.deepEqual(labels(b), ['person:Start', 'guest:Height 140', 'person:Height 150']);
+
+  // A reload of A, back in the room with its own hand, lists them once as well.
+  const again = await openTab(db);
+  again.setRoomMark({ room: 'R1', hand: 'hA' });
+  assert.deepEqual(labels(again), ['person:Start', 'person:Height 140', 'guest:Height 150']);
+  // A tab that was never in the room sees every tab's steps, as before.
+  const other = await openTab(db);
+  assert.equal(other.history().length, 5);
+});

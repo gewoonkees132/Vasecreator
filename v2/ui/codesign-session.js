@@ -12,6 +12,7 @@
 import { readLinkHash } from '../core/link.js';
 import { fieldsBetween } from '../core/wire.js';
 import { connectRoom, roomUrl } from '../store/room-client.js';
+import { hashText } from '../core/raster.js';
 import { createRoomSync } from '../store/room-sync.js';
 import { WORDS, usesImage } from './codesign-words.js';
 
@@ -154,6 +155,7 @@ export function createCodesign({
     cameBack = false;
     ended = say;
     forget(ROOM_KEY);
+    store.setRoomMark?.(null);
     wasClient?.close();
     wasSync?.stop();
   }
@@ -193,6 +195,9 @@ export function createCodesign({
 
   function dial() {
     const hand = handOf();
+    // Every step made in the room carries it, as a hash, and this tab's hand: another tab of this
+    // browser in the same room then lists each step once (store.setRoomMark).
+    store.setRoomMark?.({ room: hashText(room), hand });
     const starts = kind === 'start';
     client = connectRoom({
       url: ({ start }) => roomUrl(base, room, { start }), sync, WebSocketImpl, setTimer,
