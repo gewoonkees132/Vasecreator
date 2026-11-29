@@ -138,7 +138,9 @@ export function createCodesign({
   }
 
   // Out of the room: the socket closed, undo's floor cleared, the link forgotten. The pot and its history stay.
+  // A start or a join still waiting for its room is overtaken, and says so (final review M7).
   function leave(say = null) {
+    if (waiting) settle({ superseded: true });
     const wasSync = sync;
     const wasClient = client;
     room = null;
@@ -157,8 +159,9 @@ export function createCodesign({
   }
 
   function fail(outcome) {
-    leave(outcome);
+    // Settled first, so leave() finds nothing waiting to call overtaken.
     settle(outcome);
+    leave(outcome);
     changed();
   }
 
@@ -249,7 +252,7 @@ export function createCodesign({
 
     /**
      * The pot that is open goes to the server and gets a link (C89).
-     * @returns {Promise<'started' | 'unavailable'>}
+     * @returns {Promise<'started' | 'unavailable' | { superseded: true }>} superseded when a join or a stop came first
      */
     start() {
       if (room) return waiting?.promise ?? Promise.resolve('started');
@@ -261,7 +264,7 @@ export function createCodesign({
     /**
      * Opens a co-design link's pot, live.
      * @param {string} roomId
-     * @returns {Promise<'joined' | 'gone' | 'unavailable'>}
+     * @returns {Promise<'joined' | 'gone' | 'unavailable' | { superseded: true }>} superseded when another join or a stop came first
      */
     join(roomId) {
       if (!isRoom(roomId)) return Promise.resolve('gone');

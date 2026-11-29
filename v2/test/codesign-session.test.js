@@ -336,3 +336,21 @@ test('a lost line takes the working note down; a welcome with the burst still op
   s.socket().say(s.welcome({ seq: 2, ai: true, working: { by: AI, summary: 'A twist' }, design: s.store.state.design }));
   assert.deepEqual([s.codesign.state.status, s.codesign.state.working], ['joined', true]);
 });
+
+// Final review M7: a join over a pending start or join settles the earlier promise.
+test('a second join settles the first one, which was overtaken', async () => {
+  const s = session();
+  const first = s.codesign.join('k7m2fq9xd0a1b2c3d4e5f6');
+  const second = s.codesign.join('z9y8x7w6v5u4t3s2r1q0p9');
+  assert.deepEqual(await first, { superseded: true });
+  s.socket().open();
+  s.socket().say(s.welcome({ design: pot() }));
+  assert.equal(await second, 'joined');
+  const t = session();
+  const started = t.codesign.start();
+  const joined = t.codesign.join('k7m2fq9xd0a1b2c3d4e5f6');
+  assert.deepEqual(await started, { superseded: true });
+  t.socket().open();
+  t.socket().say(t.welcome({ design: pot() }));
+  assert.equal(await joined, 'joined');
+});

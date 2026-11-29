@@ -11,9 +11,9 @@ export const LINK_FAILED = 'That link could not be read. Your last design is sti
 /**
  * @param {string} hash  location.hash
  * @param {{ unpack(value: string): Promise<object>, open(design: object, name: string, corrections: object[]): void,
- *   say(text: string): void, clear(): void, join?(room: string): Promise<'joined' | 'gone' | 'unavailable'> }} hooks
+ *   say(text: string): void, clear(): void, join?(room: string): Promise<'joined' | 'gone' | 'unavailable' | { superseded: true }> }} hooks
  *   `join` opens a co-design link's pot live; without it such a link does nothing
- * @returns {Promise<'opened' | 'joined' | 'failed' | 'none'>} 'failed' also when `open` threw, then with no note
+ * @returns {Promise<'opened' | 'joined' | 'failed' | 'superseded' | 'none'>} 'failed' also when `open` threw, then with no note; 'superseded' when a later link took its place
  */
 export async function openFromHash(hash, { unpack, open, say, clear, join }) {
   // A failing hook must not turn an opened design into an unhandled rejection.
@@ -28,6 +28,8 @@ export async function openFromHash(hash, { unpack, open, say, clear, join }) {
       console.warn('[link] could not join', err);
       outcome = 'unavailable';
     }
+    // A later link took its place (final review M7): that one speaks, and clears the bar.
+    if (outcome?.superseded) return 'superseded';
     if (outcome !== 'joined') say(outcome === 'gone' ? WORDS.gone : WORDS.unavailable);
     wipe();
     return outcome === 'joined' ? 'joined' : 'failed';

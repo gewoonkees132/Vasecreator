@@ -85,3 +85,8 @@ test('a co-design link that has ended, or cannot be reached, says so and leaves 
 test('without the app\'s co-design a co-design link does nothing, as before', async () => {
   assert.deepEqual(await runWith(`#with=${ROOM}`, null), ['none', []]);
 });
+
+// Final review M7: a link overtaken by a later one says nothing; the later one does the rest.
+test('a co-design link overtaken by another says nothing and leaves the address bar to it', async () => {
+  assert.deepEqual(await runWith(`#with=${ROOM}`, () => ({ superseded: true })), ['superseded', [['join', ROOM]]]);
+});
