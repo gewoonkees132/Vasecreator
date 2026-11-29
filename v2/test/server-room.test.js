@@ -438,3 +438,18 @@ test('a drag\'s name comes with its end, also when the end changes nothing', () 
   const ended = runOp(open.state, 'set', { ...ME, fields: [], label: 'Twist', done: true }, env(1_001_300));
   assert.deepEqual([ended.state.steps.at(-1).summary, ended.events[0].step.summary], ['Twist', 'Twist']);
 });
+
+// Final review M1: the person's own steps must not push the AI's work out of reach.
+test('a burst stays undoable through twenty steps by another hand', () => {
+  let s = runOp(null, 'start', { ...ME, json: presets[0], label: 'Started in the app' }, env()).state;
+  const hole = s.design.base.hole.diameter;
+  s = change(s, AI, { base: { hole: { diameter: 24 } } }, 1_001_000, { summary: 'A hole', done: true }).state;
+  for (let i = 0; i < KEEP_DESIGNS + 5; i++) s = set(s, ME, [{ path: TWIST, value: i + 1 }], 1_002_000 + i).state;
+  const u = runOp(s, 'undo', AI, env(1_003_000));
+  assert.equal(u.answer.nothing, undefined, u.answer.why);
+  assert.equal(u.answer.design.base.hole.diameter, hole);
+  assert.equal(u.answer.design.form.twist.degrees, KEEP_DESIGNS + 5);
+  // Still within the budget, and the person's own steps keep no more than before.
+  assert.ok(JSON.stringify(s).length <= STATE_BUDGET_CHARS);
+  assert.equal(s.steps.filter((x) => x.by.kind === 'person' && x.after).length, KEEP_DESIGNS);
+});

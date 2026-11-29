@@ -225,18 +225,25 @@ const forget = (step) => {
 // steps beside them, counted apart so an undo never pushes out the burst the
 // next undo wants. Fewer when the designs are large: the oldest let theirs go
 // until the room fits STATE_BUDGET_CHARS. The newest burst keeps its own, so
-// the change just made can be undone.
+// the change just made can be undone. Each hand's newest burst that can still
+// be undone keeps its designs even when it is older than the newest
+// KEEP_DESIGNS (final review M1), so twenty steps by the person do not put the
+// AI's last work out of undo_my_work's reach; over the budget it goes oldest
+// first, as every other step does.
 function trim(s) {
   if (s.steps.length > MAX_STEPS) s.steps.splice(1, s.steps.length - MAX_STEPS);
+  const lastOfHand = new Map();
+  for (const step of s.steps) if (step.kind === 'burst' && step.before && step.after && !step.undone) lastOfHand.set(step.hand, step);
+  const undoable = new Set(lastOfHand.values());
   const holding = s.steps.filter((step) => step.before || step.after);
   const bursts = holding.filter((step) => step.kind === 'burst');
   const others = holding.filter((step) => step.kind !== 'burst');
   for (const list of [bursts, others]) {
-    for (const step of list.splice(0, Math.max(0, list.length - KEEP_DESIGNS))) forget(step);
+    for (const step of list.slice(0, Math.max(0, list.length - KEEP_DESIGNS))) if (!undoable.has(step)) forget(step);
   }
   let chars = JSON.stringify(s).length;
   const newest = bursts.at(-1);
-  for (const step of [...bursts, ...others].sort((a, b) => a.id - b.id)) {
+  for (const step of holding.filter((x) => x.before || x.after)) {
     if (chars <= STATE_BUDGET_CHARS) break;
     if (step === newest) continue;
     chars -= JSON.stringify({ before: step.before, after: step.after }).length - 1;   // less the braces, plus a comma
