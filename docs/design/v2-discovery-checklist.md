@@ -20,7 +20,7 @@ Section 2 is built on branch `t3/swap`, from `t3/discovery`. Nothing is merged o
 | 2.2 | Built. `/v2/?x=1#design=…` lands on `/?x=1` with the hash handed to the app. |
 | 2.3 | Decided otherwise: the design documents stay out of search, so the `/docs/*` block stays. The `/v2/*` block stays too, because the forwarding page should not be found. Added: `/v1/*` (so v1 does not compete with the root), `/server/*`, `/test/*`, `/tools/*`, `/README.md`, `/ARCHITECTURE.md` and `/404.html`. |
 | 2.4 | Built: no `noindex` on the app's page. |
-| 2.5 | Built in the file. **Not yet tried** with `wrangler dev` and `check.mjs`: do that before the push. |
+| 2.5 | Built, and tried on 2026-11-29: `wrangler dev` with `BASE_PATH=",/v2"` and `check.mjs --address-only --bases ,/v2` passed all sixteen checks. |
 
 What the swap also carries, from the two search audits of 2026-11-29:
 
