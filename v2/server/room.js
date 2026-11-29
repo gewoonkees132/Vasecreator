@@ -58,11 +58,17 @@ export const MAX_CHANGES_PER_MINUTE = 30;
 export const MAX_STEP_CORRECTIONS = 20;
 /** A room remembers this many hands. */
 export const MAX_HANDS = 64;
-// A SQLite-backed object stores at most 8 MB per key and value together. The
-// value is stored in V8's serialisation, not as JSON: a string with one
-// character above U+00FF takes two bytes a character, and a short number like
-// 0.5 takes nine bytes where JSON takes three characters. So the JSON may be at
-// most 3 MiB characters, which leaves room for both.
+// A SQLite-backed object stores at most 8 MB per key and value together
+// (Cloudflare's Durable Objects limits page, changed 2026-11-13, read
+// 2026-11-29: "Key and value combined cannot exceed 8 MB"; the page does not
+// say how the value is measured). Taken as 8,000,000 bytes of V8's
+// serialisation, not of JSON: a string with one character above U+00FF takes
+// two bytes a character, and a short number like 0.5 takes nine bytes where
+// JSON takes four with its comma, 2.25 bytes a character, the worst shape
+// measured (test/server-room.test.js). So the JSON may be at most 3 MiB
+// characters: at most 7.1 MB serialised.
+/** Cloudflare's limit on one stored key and value, in bytes. */
+export const STORED_VALUE_BYTES = 8_000_000;
 /** The room object does not store a state whose JSON is longer than this: the last net. */
 export const MAX_STATE_CHARS = 3 * 1024 * 1024;
 /** trim keeps a room's JSON at most this long, well inside MAX_STATE_CHARS. */

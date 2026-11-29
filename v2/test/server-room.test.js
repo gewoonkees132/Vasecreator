@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   KEEP_DESIGNS, MAX_CHANGES_PER_MINUTE, MAX_HANDS, MAX_STATE_CHARS, MAX_STEPS, MAX_STEP_CORRECTIONS, PROTOCOL_VERSION, QUIET_MS, ROOM_LIFETIME_MS,
-  STATE_BUDGET_CHARS,
+  STATE_BUDGET_CHARS, STORED_VALUE_BYTES,
   cleanText, expired, nextAlarm, runOp, tick,
 } from '../server/room.js';
 import { normaliseDesign } from '../core/design.js';
@@ -452,4 +452,21 @@ test('a burst stays undoable through twenty steps by another hand', () => {
   // Still within the budget, and the person's own steps keep no more than before.
   assert.ok(JSON.stringify(s).length <= STATE_BUDGET_CHARS);
   assert.equal(s.steps.filter((x) => x.by.kind === 'person' && x.after).length, KEEP_DESIGNS);
+});
+
+// Cloudflare's limit on one stored value (slice 4): the net must hold even in the shape whose
+// V8 serialisation is largest for its JSON, an array of short floats (2.25 bytes a character).
+test('the last net fits the stored value limit, in V8\'s serialisation', async () => {
+  const { serialize } = await import('node:v8');
+  const shapes = [
+    Array.from({ length: 50_000 }, () => 0.5),
+    Array.from({ length: 50_000 }, () => -0.5),
+    { s: '中'.repeat(50_000) },
+    Array.from({ length: 20_000 }, () => ({ a: 0.5 })),
+    Array.from({ length: 50_000 }, () => []),
+  ];
+  const worst = Math.max(...shapes.map((x) => serialize(x).length / JSON.stringify(x).length));
+  assert.ok(worst <= 2.3, String(worst));
+  assert.ok(MAX_STATE_CHARS * worst + 'room'.length < STORED_VALUE_BYTES, `${MAX_STATE_CHARS * worst}`);
+  assert.equal(STORED_VALUE_BYTES, 8_000_000);
 });
