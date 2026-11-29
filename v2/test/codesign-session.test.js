@@ -74,7 +74,7 @@ test('start: a new pot on the server, its link, and the wait for an AI', async (
   const done = s.codesign.start();
   const { room, link, status } = s.codesign.state;
   assert.match(room, /^[A-Za-z0-9_-]{22}$/);
-  assert.deepEqual([link, status, s.socket().url], [`https://vasecreator.com/v2/#with=${room}`, 'connecting', `wss://vasecreator.com/v2/room/${room}`]);
+  assert.deepEqual([link, status, s.socket().url], [`https://vasecreator.com/v2/#with=${room}`, 'connecting', `wss://vasecreator.com/v2/room/${room}?start=1`]);
   s.socket().open();
   const hello = s.socket().sent[0];
   assert.deepEqual([hello.t, hello.protocol, hello.version, fieldsBetween(hello.design, s.store.state.design)], ['hello', PROTOCOL_VERSION, DESIGN_VERSION, []]);
@@ -119,6 +119,8 @@ test('a second start while one is on is the same one', async () => {
 test('join: the room\'s pot opens with who made its last step, drawn whole until the person\'s first change (C98)', async () => {
   const s = session({ design: normaliseDesign(presets[1]) });
   const done = s.codesign.join('k7m2fq9xd0a1b2c3d4e5f6');
+  // A link joins a room that is there: it never asks to start one (C107).
+  assert.equal(s.socket().url, 'wss://vasecreator.com/v2/room/k7m2fq9xd0a1b2c3d4e5f6');
   s.socket().open();
   assert.equal(s.socket().sent[0].design, undefined);
   s.socket().say(s.welcome({ design: pot(), ai: true, last: AI }));

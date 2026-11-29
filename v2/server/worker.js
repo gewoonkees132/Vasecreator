@@ -12,6 +12,7 @@ import { handleMcp, LEGACY, MAX_BODY_BYTES, MODERN } from './mcp.js';
 import { cardResponse, firstBase, pathBelow } from './paths.js';
 import { library, Room } from './room-object.js';
 import { PROTOCOL_VERSION } from './room.js';
+import { START_HEADER } from './sockets.js';
 import { callTool, newRoomId, TOOLS } from './tools.js';
 
 export { Room };
@@ -92,7 +93,13 @@ async function socket(request, env, url, id) {
     const allowed = [url.origin, ...(env.APP_ORIGINS ?? '').split(',').map((o) => o.trim()).filter(Boolean)];
     if (origin !== null && !allowed.includes(origin)) return plain(403);
     if (!(await withinLimit(request, env))) return plain(429, { 'Retry-After': '60' });
-    return env.ROOM.get(env.ROOM.idFromName(id)).fetch(request);
+    // A page that will send its pot asks with ?start=1 (C107): that counts as a new pot, under
+    // PER_START's 20 a minute. Only then does the room get the mark that lets it start; over the
+    // limit the socket still opens, and can join a room that is there. A sender's own mark is dropped.
+    const headers = new Headers(request.headers);
+    headers.delete(START_HEADER);
+    if (url.searchParams.get('start') === '1' && (await within(env.PER_START, senderOf(request)))) headers.set(START_HEADER, '1');
+    return env.ROOM.get(env.ROOM.idFromName(id)).fetch(new Request(request, { headers }));
   };
   const response = await answer();
   // The room's id is the pot's key, so the line names only the status. A socket's messages are never logged.

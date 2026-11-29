@@ -18,20 +18,24 @@ const ENDED = ['reload', 'gone', 'full'];
 
 /**
  * The room's address beside the app's own: `room/<room id>` as a socket.
+ * With `start`, it asks to start the room: the Worker counts that against the
+ * limit on new pots, and the room starts only for a socket it marked (C107).
  * @param {string} base  the page's address @param {string} room
+ * @param {{ start?: boolean }} [options]
  * @returns {string} ws:// or wss://
  */
-export function roomUrl(base, room) {
+export function roomUrl(base, room, { start = false } = {}) {
   const url = new URL(`room/${room}`, base);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-  url.search = '';
+  url.search = start ? '?start=1' : '';
   url.hash = '';
   return url.href;
 }
 
 /**
  * @param {object} options
- * @param {string} options.url  from roomUrl
+ * @param {string | ((options: { start: boolean }) => string)} options.url  from roomUrl; as a function,
+ *   it is asked for each try whether that try starts the room: while the hello carries the pot
  * @param {ReturnType<import('./room-sync.js').createRoomSync>} options.sync
  * @param {() => { hand: string, design?: object }} options.hello
  *   who this page is, and the pot when it starts the room; the pot is sent until the room has welcomed the page once
@@ -86,7 +90,7 @@ export function connectRoom({ url, sync, hello, WebSocketImpl = WebSocket, setTi
     setState('connecting');
     let ws;
     try {
-      ws = new WebSocketImpl(url);
+      ws = new WebSocketImpl(typeof url === 'function' ? url({ start: !sync.joined && Boolean(hello().design) }) : url);
     } catch {
       return dropped(null);
     }

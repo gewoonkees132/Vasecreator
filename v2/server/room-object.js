@@ -20,7 +20,7 @@ import { DurableObject } from 'cloudflare:workers';
 import layerPatterns from '../library/layer-patterns.json';
 import { expired, MAX_STATE_CHARS, nextAlarm, runOp, tick } from './room.js';
 import {
-  createBucket, forSocket, MAX_SOCKETS, PICTURE_WAIT_MS, readMessage, SOCKET_MESSAGES_PER_MINUTE, undone, versionsMatch, welcome,
+  createBucket, forSocket, MAX_SOCKETS, mayStart, PICTURE_WAIT_MS, readMessage, SOCKET_MESSAGES_PER_MINUTE, undone, versionsMatch, welcome,
 } from './sockets.js';
 
 /** The engine's library, built as main.js and the tests build it. */
@@ -46,6 +46,15 @@ function send(ws, message) {
     ws.send(JSON.stringify(message));
   } catch {
     // A socket that is closing takes no more; its close handler tidies up.
+  }
+}
+
+// Whether the Worker let this socket start a room (C107): its mark, kept from the accept until the hello.
+function mayStartOf(ws) {
+  try {
+    return ws.deserializeAttachment()?.mayStart === true;
+  } catch {
+    return false;
   }
 }
 
@@ -169,6 +178,8 @@ export class Room extends DurableObject {
     const full = this.ctx.getWebSockets().length >= MAX_SOCKETS;
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
+    // The mark outlives a sleep between the accept and the hello; the hello replaces it with the hand.
+    server.serializeAttachment({ mayStart: mayStart(request.headers) });
     if (full) {
       send(server, { t: 'full' });
       server.close(TRY_LATER, 'full');
@@ -225,6 +236,8 @@ export class Room extends DurableObject {
     const state = await this.#load();
     if (!state || expired(state, Date.now())) {
       if (!message.design) return this.#gone(ws);
+      // Only a socket the Worker counted as a new pot starts one (C107).
+      if (!mayStartOf(ws)) return send(ws, { t: 'resting' });
       const started = await this.#apply('start', { ...who, json: message.design, label: 'Started in the app' });
       if (started.error && started.error !== 'exists') return send(ws, { t: 'resting' });
     }

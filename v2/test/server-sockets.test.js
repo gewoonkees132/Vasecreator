@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   HAND_RE, MAX_MESSAGE_CHARS, MAX_PICTURE_CHARS, MAX_SOCKETS, PICTURE_WAIT_MS, SOCKET_MESSAGES_PER_MINUTE,
-  createBucket, forSocket, readMessage, undone, versionsMatch, welcome,
+  START_HEADER, createBucket, forSocket, mayStart, readMessage, undone, versionsMatch, welcome,
 } from '../server/sockets.js';
 import { PROTOCOL_VERSION, runOp } from '../server/room.js';
 import { DESIGN_VERSION } from '../core/design.js';
@@ -103,4 +103,14 @@ test('a bucket lets a limit through and fills again in time', () => {
   // It never holds more than the limit, however long it was left alone.
   const idle = createBucket(2, 1000);
   assert.deepEqual([idle.take(60_000), idle.take(60_000), idle.take(60_000)], [true, true, false]);
+});
+
+// C107, final review M4: only the Worker's mark lets a socket start a room.
+test('a socket may start a room only with the Worker\'s mark', () => {
+  const headers = (v) => ({ get: (name) => (name.toLowerCase() === START_HEADER.toLowerCase() ? v : null) });
+  assert.equal(START_HEADER, 'X-Vasecreator-Start');
+  assert.equal(mayStart(headers('1')), true);
+  assert.equal(mayStart(headers('0')), false);
+  assert.equal(mayStart(headers(null)), false);
+  assert.equal(mayStart(headers(' 1')), false);
 });

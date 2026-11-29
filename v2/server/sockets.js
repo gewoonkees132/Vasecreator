@@ -32,6 +32,20 @@ export const PICTURE_WAIT_MS = 3000;
 export const MAX_PICTURE_CHARS = 400 * 1024;
 /** A browser's hand (C87): never one an AI could have, which starts with `ai:`. */
 export const HAND_RE = /^b:[A-Za-z0-9_-]{22}$/;
+/**
+ * The Worker's mark on a socket that may start a room (C107): set only when
+ * the browser asked with ?start=1 and the limit on new pots let it through.
+ * The Worker deletes whatever a sender put in it.
+ */
+export const START_HEADER = 'X-Vasecreator-Start';
+
+/**
+ * @param {{ get(name: string): string | null }} headers  the request the Worker passed to the room
+ * @returns {boolean} whether the Worker marked this socket to start a room
+ */
+export function mayStart(headers) {
+  return headers.get(START_HEADER) === '1';
+}
 
 const LABEL_MAX = 200;
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;

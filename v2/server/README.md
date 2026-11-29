@@ -12,14 +12,15 @@ npm install            # Wrangler, the only dependency
 npx wrangler dev       # http://localhost:8787, no Cloudflare account needed
 ```
 
-In a second terminal: `node v2/server/check.mjs http://localhost:8787`. It runs nineteen checks, each on its own line, and exits 1 on the first failure (it needs Node 22 or newer, for its WebSocket):
+In a second terminal: `node v2/server/check.mjs http://localhost:8787`. It runs twenty checks, each on its own line, and exits 1 on the first failure (it needs Node 22 or newer, for its WebSocket):
 
 1. a 2025 `initialize` and `tools/list`;
 2. a 2026 `server/discover`;
 3. `start_design`, `change_design`, `get_picture`, `undo_my_work` and `join_design`;
 4. `GET /mcp` (405);
-5. five checks over a socket:
-   - a socket says `hello` with a pot and gets a `welcome` with `seq: 1`: the browser started a room;
+5. six checks over a socket:
+   - a socket that asked to start (`?start=1`) says `hello` with a pot and gets a `welcome` with `seq: 1`: the browser started a room;
+   - a socket that did not ask says `hello` with a pot for a room that is not there, and gets no `welcome`: only a socket the Worker counted under the limit on new pots starts one (C107);
    - a second socket joins the same room, the first sends a change, and both hear it, the sender as `mine: true` and the other as `mine: false`;
    - `change_design` over `/mcp` on that room reaches both sockets as a `change`, and about ten seconds later as a `closed`: the room's alarm ended the AI's quiet burst;
    - the bare text `ping` is answered `pong`: how a browser tells a dead line from a quiet one;
@@ -55,7 +56,7 @@ npx wrangler deploy    # prints https://vasecreator-ai-preview.<subdomain>.worke
 
 The AI's address is then `https://vasecreator-ai-preview.<subdomain>.workers.dev/mcp`. Run `node check.mjs https://vasecreator-ai-preview.<subdomain>.workers.dev` against it. `npx wrangler tail` shows the log lines live. Set `APP_URL` (a Worker variable) only if links should open the app somewhere else. Without it, links open the app on the Worker's own address.
 
-There are three limits (`ratelimits` in `wrangler.jsonc`): `PER_SENDER`, 600 requests a minute from one sender, a net against a flood; `PER_ROOM`, 60 tool calls a minute on one pot; `PER_START`, 20 new pots a minute from one sender. The free plan accepted a rate limit on the first deploy. The room's own limit of 30 AI changes a minute holds beside them, and a browser may send 240 messages a minute over its socket.
+There are three limits (`ratelimits` in `wrangler.jsonc`): `PER_SENDER`, 600 requests a minute from one sender, a net against a flood; `PER_ROOM`, 60 tool calls a minute on one pot; `PER_START`, 20 new pots a minute from one sender, whether the AI starts the pot or a page does: a page that will send its pot opens its socket with `?start=1`, the Worker counts it, and only then marks the request it passes to the room (`X-Vasecreator-Start: 1`, which it deletes from whatever a sender sent). The room starts a pot only for a marked socket; over the limit the socket still opens and can join a pot that is there. The free plan accepted a rate limit on the first deploy. The room's own limit of 30 AI changes a minute holds beside them, and a browser may send 240 messages a minute over its socket.
 
 ## The release configuration (live since 2026-11-28)
 
@@ -65,7 +66,7 @@ To try it on this machine:
 
 ```
 npx wrangler dev -c wrangler.production.jsonc --port 8788 --var APP_URL:http://localhost:8788/v2/
-node check.mjs http://localhost:8788/v2 --address-only    # fifteen checks: the address, the sockets, the card and the base
+node check.mjs http://localhost:8788/v2 --address-only    # sixteen checks: the address, the sockets, the card and the base
 npx wrangler deploy -c wrangler.production.jsonc --dry-run --outdir dist
 ```
 

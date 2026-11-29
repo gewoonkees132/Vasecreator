@@ -192,7 +192,7 @@ export function createCodesign({
     const hand = handOf();
     const starts = kind === 'start';
     client = connectRoom({
-      url: roomUrl(base, room), sync, WebSocketImpl, setTimer,
+      url: ({ start }) => roomUrl(base, room, { start }), sync, WebSocketImpl, setTimer,
       hello: () => ({ hand, design: starts ? store.state.design : undefined }),
     });
     client.on(onLine);

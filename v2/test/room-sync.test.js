@@ -544,3 +544,43 @@ test('a line that stays open but carries nothing is found by a ping, and dialled
   first.drop();
   assert.equal(c.room.state, 'open');
 });
+
+// A pot started from the app comes under the limit on new pots (C107, final review M4).
+test('the room\'s address asks to start a room only when told to', () => {
+  assert.equal(roomUrl('https://vasecreator.com/v2/', 'k7m2', { start: true }), 'wss://vasecreator.com/v2/room/k7m2?start=1');
+  assert.equal(roomUrl('https://vasecreator.com/v2/?x=1#with=k7m2', 'k7m2', { start: true }), 'wss://vasecreator.com/v2/room/k7m2?start=1');
+  assert.equal(roomUrl('https://vasecreator.com/v2/', 'k7m2', { start: false }), 'wss://vasecreator.com/v2/room/k7m2');
+  assert.equal(roomUrl('https://vasecreator.com/v2/', 'k7m2', {}), 'wss://vasecreator.com/v2/room/k7m2');
+});
+test('the socket asks to start exactly while its hello carries the pot', () => {
+  FakeSocket.made = [];
+  const store = createStore({ design: pot(), label: 'Start' });
+  const timers = [];
+  const socket = () => FakeSocket.made.at(-1);
+  const sync = createRoomSync({ store, send: (m) => socket().send(JSON.stringify(m)), now: () => 0, setTimer: () => 0 });
+  let design = store.state.design;
+  connectRoom({
+    url: ({ start }) => roomUrl('https://example.test/v2/', 'abc', { start }), sync,
+    hello: () => ({ hand: 'b:AAAAAAAAAAAAAAAAAAAAAA', design }),
+    WebSocketImpl: FakeSocket, setTimer: (fn, ms) => { if (ms !== PING_MS) timers.push(fn); return timers.length; },
+  });
+  assert.equal(socket().url, 'wss://example.test/v2/room/abc?start=1');
+  socket().drop();
+  timers.shift()();
+  assert.equal(socket().url, 'wss://example.test/v2/room/abc?start=1', 'a try before the welcome still starts');
+  socket().open();
+  assert.ok(socket().sent[0].design);
+  const welcome = { t: 'welcome', protocol: PROTOCOL_VERSION, version: DESIGN_VERSION, seq: 1, design: store.state.design, ai: false, working: null, last: { kind: 'person' }, missed: [] };
+  socket().emit('message', { data: JSON.stringify(welcome) });
+  socket().drop();
+  timers.shift()();
+  assert.equal(socket().url, 'wss://example.test/v2/room/abc', 'after the welcome it only joins');
+  socket().open();
+  assert.equal('design' in socket().sent[0], false);
+  // A page that joins a link sends no pot, so it never asks to start.
+  FakeSocket.made = [];
+  design = undefined;
+  const sync2 = createRoomSync({ store, send: () => {}, now: () => 0, setTimer: () => 0 });
+  connectRoom({ url: ({ start }) => roomUrl('https://example.test/v2/', 'abc', { start }), sync: sync2, hello: () => ({ hand: 'b:AAAAAAAAAAAAAAAAAAAAAA', design }), WebSocketImpl: FakeSocket, setTimer: () => 0 });
+  assert.equal(socket().url, 'wss://example.test/v2/room/abc');
+});

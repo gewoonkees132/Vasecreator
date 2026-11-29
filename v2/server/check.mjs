@@ -87,8 +87,9 @@ let room;
 let link;
 
 // A browser's side of a room: one socket, its messages kept until a check asks for one.
-function openSocket(roomId) {
-  const ws = new WebSocket(`${base.replace(/^http/, 'ws')}/room/${roomId}`);
+// With start, it asks to start the room, as a page with a pot to send does (C107).
+function openSocket(roomId, { start = false } = {}) {
+  const ws = new WebSocket(`${base.replace(/^http/, 'ws')}/room/${roomId}${start ? '?start=1' : ''}`);
   const got = [];
   const waiting = [];
   ws.addEventListener('message', (event) => {
@@ -189,7 +190,7 @@ await check('GET /mcp: 405', async () => {
 });
 
 const liveRoom = randomId();
-const first = openSocket(liveRoom);
+const first = openSocket(liveRoom, { start: true });
 const second = openSocket(liveRoom);
 
 await check('a socket starts a room with its pot: welcome, seq 1', async () => {
@@ -199,6 +200,15 @@ await check('a socket starts a room with its pot: welcome, seq 1', async () => {
   expect(welcome.design?.meta?.name === preset.meta.name, `name ${welcome.design?.meta?.name}`);
   expect(welcome.ai === false, 'an AI is known before one came');
   return welcome.design.meta.name;
+});
+
+await check('a socket that did not ask to start cannot start a room: no welcome', async () => {
+  const stranger = openSocket(randomId());
+  await stranger.send(hello(`b:${randomId()}`, { design: preset }));
+  const answer = await stranger.next((m) => ['welcome', 'gone', 'resting'].includes(m.t), 'an answer');
+  stranger.close();
+  expect(answer.t !== 'welcome', 'a room was started without the mark');
+  return answer.t;
 });
 
 await check('a second socket hears the first one\'s change, and the first hears its own', async () => {
