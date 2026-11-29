@@ -5,6 +5,7 @@
 // is a draft for the owner.
 
 import { correctionText } from '../core/corrections.js';
+import { SETUP_APPS, SETUP_PAID } from '../core/discovery-words.js';
 import { PARTS, PART_LETTERS, PART_NAMES, partOf } from '../core/fields.js';
 import { relativeTime } from '../store/store.js';
 
@@ -41,12 +42,8 @@ export const WORDS = Object.freeze({
   setupAddress: 'Add this address to your AI chat app as a connector. You do this once.',
   addressLabel: 'Address for your AI chat app',
   addressCopied: 'Address copied.',
-  // Where a connector is added, as each app's help said it on 2026-11-28. The apps move these.
-  setupApps: Object.freeze([
-    'Claude: Customize, then Connectors, then Add custom connector. Paste the address.',
-    'ChatGPT: Plugins, then + to add one of your own. Paste the address.',
-  ]),
-  setupPaid: 'Your chat app may ask for a paid plan for this. That is the app\'s rule. Vasecreator is free.',
+  setupApps: SETUP_APPS,
+  setupPaid: SETUP_PAID,
   setupNoConnector: 'No connector? Copy this pot as a link and paste that instead.',
   copyPot: 'Copy pot link',
   potCopied: 'Pot link copied.',
