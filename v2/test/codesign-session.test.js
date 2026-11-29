@@ -373,3 +373,16 @@ test('steps made in a room carry its mark; steps after leaving do not', async ()
   s.store.apply('Twist', (d) => { d.form.twist.degrees = 30; });
   assert.equal(s.store.currentStep().mark, undefined);
 });
+
+// Found by the final review of slice 4: Stop while a join waits is no later join. It settles the
+// join as before ('unavailable'), so the link opener still clears the address bar.
+test('Stop while a join or a start waits settles it as not available, not as overtaken', async () => {
+  const s = session();
+  const joining = s.codesign.join('k7m2fq9xd0a1b2c3d4e5f6');
+  s.codesign.stop();
+  assert.equal(await joining, 'unavailable');
+  const t = session();
+  const starting = t.codesign.start();
+  t.codesign.stop('left');
+  assert.equal(await starting, 'unavailable');
+});

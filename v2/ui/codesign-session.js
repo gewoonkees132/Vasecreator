@@ -309,8 +309,10 @@ export function createCodesign({
      */
     stop(why) {
       if (!room) return;
-      leave();
+      // A Stop is no later join: what waits is settled first, as not available, so a link
+      // being opened still leaves the address bar (only a join overtakes another).
       settle('unavailable');
+      leave();
       if (why === 'left') say(WORDS.left);
       changed();
     },
