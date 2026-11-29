@@ -5,6 +5,7 @@
   "description": "Vasecreator v2, the toolpath-first clay vessel designer. See docs/design/v2-design-brainstorm.md.",
   "scripts": {
     "test": "node --test \"test/*.test.js\"",
-    "schema": "node tools/build-schema.mjs"
+    "schema": "node tools/build-schema.mjs",
+    "discovery": "node tools/build-discovery.mjs"
   }
 }

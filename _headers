@@ -1,2 +1,4 @@
 /v2/*
   X-Robots-Tag: noindex
+/docs/*
+  X-Robots-Tag: noindex
