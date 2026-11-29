@@ -103,6 +103,20 @@ export function stepWords(step, now = Date.now()) {
   return [head, ...corrections].join('\n');
 }
 
+/**
+ * The words a screen reader says for a history step in a history with an AI
+ * step in it (final review M6): a person's step is said as it is in every
+ * other history ("Twist, 2 min ago"); another hand's as stepWords has it.
+ * @param {object} step  a store Step @param {number} [now]
+ * @returns {string}
+ */
+export function stepSpoken(step, now = Date.now()) {
+  if (whoOf(step.by)) return stepWords(step, now).replaceAll('\n', '. ');
+  const time = relativeTime(step.time, now);
+  const corrections = (Array.isArray(step.corrections) ? step.corrections : []).map(correctionWords).filter(Boolean);
+  return [`${step.label}, ${time === 'now' ? 'just now' : `${time} ago`}`, ...corrections].join('. ');
+}
+
 /** The parts a step changed, as letters: `S·P` (C63). */
 export function partLetters(step) {
   return (Array.isArray(step?.parts) ? step.parts : []).map((p) => PART_LETTERS[p]).filter(Boolean).join('·');

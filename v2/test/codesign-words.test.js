@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WORDS, hasAi, noticeRows, partLetters, setupHelpHref, stepWords, usesImage, whoOf } from '../ui/codesign-words.js';
+import { WORDS, hasAi, noticeRows, partLetters, setupHelpHref, stepSpoken, stepWords, usesImage, whoOf } from '../ui/codesign-words.js';
 
 const NOW = 10_000_000;
 const AI = { kind: 'ai', name: 'Claude <b>' };
@@ -78,4 +78,16 @@ test('the set-up has no link out while discovery is off', () => {
 test('and one to the page for people when it is on', () => {
   assert.equal(setupHelpHref(true), '/with-an-ai/');
   assert.equal(WORDS.setupMore, 'More help');
+});
+
+// Final review M6: with an AI step in the history, a person's step is read out as it always was.
+test('a person\'s step is read out as it always was; another hand\'s says who', () => {
+  const mine = { id: 's2', label: 'Twist', time: NOW - 120_000, parts: ['shape'], lines: [], corrections: [] };
+  assert.equal(stepSpoken(mine, NOW), 'Twist, 2 min ago');
+  assert.equal(stepSpoken({ ...mine, by: { kind: 'person' } }, NOW), 'Twist, 2 min ago');
+  assert.equal(stepSpoken({ ...mine, time: NOW }, NOW), 'Twist, just now');
+  assert.equal(stepSpoken({ ...mine, by: AI, label: 'Neck narrower' }, NOW), 'AI · Shape · Neck narrower · 2 min');
+  assert.equal(stepSpoken({ ...mine, corrections: [{ path: 'form.height', text: 'Asked 2000, made 1000' }] }, NOW), 'Twist, 2 min ago. Asked 2000, made 1000');
+  // The tooltip keeps the history's own short form.
+  assert.equal(stepWords(mine, NOW), 'Twist · 2 min');
 });

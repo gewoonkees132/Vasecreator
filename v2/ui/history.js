@@ -11,7 +11,7 @@
 
 import { relativeTime } from '../store/store.js';
 import { attachPressLabel, labelIcon } from './press-label.js';
-import { hasAi, partLetters, stepWords, whoOf } from './codesign-words.js';
+import { hasAi, partLetters, stepSpoken, stepWords, whoOf } from './codesign-words.js';
 import { cardClosed, cardOpened, onOtherCard } from './cards.js';
 
 const PHONE = '(max-width: 760px)';
@@ -142,7 +142,7 @@ export function mountHistory(root, ctx) {
         'data-step': step.id,
         title: marked ? words : `${step.label} · ${time}`,
         'aria-label': marked
-          ? `${words.replaceAll('\n', '. ')}${current ? ', current' : ''}`
+          ? `${stepSpoken(step, now)}${current ? ', current' : ''}`
           : `${step.label}, ${time === 'now' ? 'just now' : `${time} ago`}${current ? ', current' : ''}`,
         'aria-current': current ? 'step' : false,
         tabindex: compact ? '-1' : false,
