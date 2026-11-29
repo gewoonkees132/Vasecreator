@@ -1,6 +1,6 @@
 # Co-design slice 4: discovery, held back. Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task, in one session (the owner's choice). Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Everything an AI or a person needs to find Vasecreator's co-design is built, tested and off; one switch and one checklist turn it on at the swap.
 
@@ -19,6 +19,12 @@
 - **`llms.txt`** is one markdown file: an H1, a blockquote, then H2 sections of links. No chat app is known to read it by itself; coding agents do.
 - **Nothing standard tells an AI that a page has an AI address.** The only route that works is saying so in the page's own text, and in `llms.txt`.
 - **The chat apps' directories** both take a server without a login. Both want a privacy page; ChatGPT also wants a terms page and proof of the domain by a file. Every tool must carry a title and a read-only or destructive hint: the seven tools already do.
+
+## Settled with the owner (2026-11-29)
+
+- **The AI address at the swap is `https://vasecreator.com/mcp`** (C101), and `/v2/mcp` keeps answering.
+- **Both the privacy page and the terms page are drafted** (C105), held back with the rest, for the owner's read.
+- **How it is built:** one session builds every task itself, on a model other than Fable, and uses agents only where they truly help. One fresh review of the whole branch at the end.
 
 ## Builder's calls in this plan (for the owner to check; numbered on from C98)
 
