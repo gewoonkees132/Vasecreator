@@ -36,7 +36,7 @@ export function siteUrl(path) {
 // The words of the listings, a draft for the owner. The registry takes at most
 // 100 characters of description; test/discovery.test.js holds it to that.
 export const LISTING = Object.freeze({
-  title: 'Vasecreator',
+  title: 'Vase Creator',
   description: 'Design clay pots for 3D printing with a person, live. Free, no account.',
 });
 

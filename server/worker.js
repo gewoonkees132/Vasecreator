@@ -19,7 +19,7 @@ export { Room };
 
 const presets = presetsFile.presets;
 const NOINDEX = Object.freeze({ 'X-Robots-Tag': 'noindex' });
-const SERVER_INFO = Object.freeze({ name: 'vasecreator', title: 'Vasecreator', version: String(PROTOCOL_VERSION) });
+const SERVER_INFO = Object.freeze({ name: 'vasecreator', title: 'Vase Creator', version: String(PROTOCOL_VERSION) });
 const INSPECTOR = 'http://localhost:6274';
 const ROBOTS = 'User-agent: *\nDisallow: /\n';
 const ROOM_PATH = /^\/room\/([^/]+)$/;
