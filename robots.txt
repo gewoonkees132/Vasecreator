@@ -1,2 +1,4 @@
 User-agent: *
 Disallow:
+
+Sitemap: https://vasecreator.com/sitemap.xml

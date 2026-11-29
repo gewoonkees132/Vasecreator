@@ -1,6 +1,7 @@
-// The AI's address at release (co-design slice 3, C84): the Worker answers two
-// paths on vasecreator.com (and the same two on www, which serves the same
-// site) and nothing else. The site itself stays on Cloudflare
+// The AI's address on vasecreator.com (co-design slice 3, C84; the swap, C101):
+// the Worker answers /mcp and /room/ at the root, and the same two below /v2 for
+// links and chats from before the swap, on vasecreator.com and on www (which
+// serves the same site), and nothing else. The site itself stays on Cloudflare
 // Pages, exactly as it is: a request that matches no route below never reaches
 // this Worker, and taking the routes away puts everything back as it was.
 // Deployed with `npx wrangler deploy -c wrangler.production.jsonc`, from `main`
@@ -22,18 +23,23 @@
     // www.vasecreator.com is no redirect: it serves the site itself (checked 2026-11-28),
     // so a page opened there needs its room beside it too.
     { "pattern": "www.vasecreator.com/v2/mcp", "zone_name": "vasecreator.com" },
-    { "pattern": "www.vasecreator.com/v2/room/*", "zone_name": "vasecreator.com" }
-    // At the swap, and not before (D93, C101): the routes vasecreator.com/mcp,
-    // /mcp/* and /room/* on both hostnames, beside these four, as
-    // docs/design/v2-discovery-checklist.md lists them.
+    { "pattern": "www.vasecreator.com/v2/room/*", "zone_name": "vasecreator.com" },
+    // From the swap on (D93, C101): the app is at the root, and so is its address.
+    // /mcp/* carries the server card, which stays a 404 while discovery is off.
+    { "pattern": "vasecreator.com/mcp", "zone_name": "vasecreator.com" },
+    { "pattern": "vasecreator.com/mcp/*", "zone_name": "vasecreator.com" },
+    { "pattern": "vasecreator.com/room/*", "zone_name": "vasecreator.com" },
+    { "pattern": "www.vasecreator.com/mcp", "zone_name": "vasecreator.com" },
+    { "pattern": "www.vasecreator.com/mcp/*", "zone_name": "vasecreator.com" },
+    { "pattern": "www.vasecreator.com/room/*", "zone_name": "vasecreator.com" }
   ],
   "vars": {
-    // The Worker is mounted below /v2: /v2/mcp and /v2/room/<room id>. A comma-separated
-    // list, an empty entry for the root: ",/v2" from the swap on (server/paths.js).
+    // Where the Worker is mounted: a comma-separated list, an empty entry for the
+    // root. The root comes first, so links the tools hand over open there (server/paths.js).
     // `wrangler dev --var` cannot carry a comma; try it with --env-file (README.md).
-    "BASE_PATH": "/v2",
+    "BASE_PATH": ",/v2",
     // Where a link the tools hand over opens the app.
-    "APP_URL": "https://vasecreator.com/v2/",
+    "APP_URL": "https://vasecreator.com/",
     // The pages that may open a socket. A browser on any other site is refused.
     "APP_ORIGINS": "https://vasecreator.com,https://www.vasecreator.com"
   },

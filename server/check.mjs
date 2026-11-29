@@ -311,7 +311,9 @@ await check('GET /server/worker.js: 404', async () => {
   expect(response.status === 404, `HTTP ${response.status}`);
 });
 
-// Assets are served without the Worker, so their noindex comes from v2/_headers.
+// Assets are served without the Worker, so their noindex came from v2/_headers.
+// Since the swap _headers is the site's own and leaves the app findable: this
+// check fails on the preview until the preview gets a header file of its own.
 await check('GET /main.js: a static file, noindex', async () => {
   const response = await get('/main.js');
   expect(response.status === 200, `HTTP ${response.status}`);

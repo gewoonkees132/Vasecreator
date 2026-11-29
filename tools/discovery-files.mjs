@@ -2,7 +2,7 @@
 // C99). Pure: no file is read or written here; build-discovery.mjs does that,
 // and only at the swap.
 
-import { SITE, aiCatalog, llmsTxt, registryEntry, siteUrl } from '../core/discovery.js';
+import { SITE, aiCatalog, llmsTxt, registryEntry, siteUrl, sitemapXml } from '../core/discovery.js';
 import { PAGES } from '../core/discovery-pages.js';
 import { TOOLS } from '../server/tools.js';
 
@@ -20,6 +20,7 @@ export function discoveryFiles({ registryKey } = {}) {
     { path: SITE.llms.slice(1), type: 'text/plain; charset=utf-8', text: llmsTxt(TOOLS) },
     { path: SITE.catalog.slice(1), type: 'application/ai-catalog+json', text: json(aiCatalog()) },
     ...PAGES.map((p) => ({ path: p.path, type: 'text/html; charset=utf-8', text: p.build() })),
+    { path: 'sitemap.xml', type: 'application/xml', text: sitemapXml() },
   ];
   if (registryKey !== undefined) {
     if (typeof registryKey !== 'string' || !BASE64.test(registryKey)) throw new TypeError('The registry key must be the public key in base64.');
@@ -38,7 +39,7 @@ const CLOSE = '<!-- /discovery -->';
 
 // For an AI that fetches the app's page without running it (C106). A person
 // never sees it: the app needs scripts, and with them on a <noscript> is not shown.
-export const HINT_HEAD = `${OPEN}<link rel="describedby" href="${SITE.llms}"><link rel="ai-catalog" href="${SITE.catalog}">${CLOSE}`;
+export const HINT_HEAD = `${OPEN}<link rel="describedby" href="${SITE.llms}"><link rel="ai-catalog" type="application/ai-catalog+json" href="${SITE.catalog}">${CLOSE}`;
 export const HINT_BODY = `${OPEN}<noscript><p>For AIs: this is Vasecreator, which designs clay pots for 3D printing. Its MCP address is ${siteUrl(SITE.mcp)}, with no login. A link with #with= is a pot a person is designing live: open it with the join_design tool. Without tools, write a design link instead. How, in plain text: ${siteUrl(SITE.llms)}</p></noscript>${CLOSE}`;
 
 const BLOCK = /<!-- discovery -->[\s\S]*?<!-- \/discovery -->/g;

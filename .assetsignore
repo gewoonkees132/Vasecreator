@@ -1,0 +1,13 @@
+server/
+test/
+tools/
+node_modules/
+package.json
+package-lock.json
+*.md
+# The preview Worker (server/wrangler.jsonc) serves this folder as its assets.
+# It answers /robots.txt itself, with everything disallowed; the site's own
+# robots.txt is for vasecreator.com only.
+robots.txt
+.git/
+docs/

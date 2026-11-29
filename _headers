@@ -1,4 +1,22 @@
+# What stays out of search. The app at / is the one page to be found.
+# /v1/ is the app before the swap, kept for those who want it.
+/v1/*
+  X-Robots-Tag: noindex
+# /v2/ only forwards old links to /.
 /v2/*
   X-Robots-Tag: noindex
+# The site serves every file of the repository; these are for builders.
 /docs/*
+  X-Robots-Tag: noindex
+/server/*
+  X-Robots-Tag: noindex
+/test/*
+  X-Robots-Tag: noindex
+/tools/*
+  X-Robots-Tag: noindex
+/README.md
+  X-Robots-Tag: noindex
+/ARCHITECTURE.md
+  X-Robots-Tag: noindex
+/404.html
   X-Robots-Tag: noindex

@@ -7,9 +7,10 @@
   "main": "worker.js",
   // The date the slice 0 spike ran on.
   "compatibility_date": "2026-04-07",
-  // The app beside the address: v2/ itself, less what .assetsignore leaves out.
-  // Assets are served without the Worker (free and unlimited); v2/_headers gives
-  // them noindex. What matches no asset (/mcp, /robots.txt, 404s) reaches the Worker.
+  // The app beside the address: the repository root, less what .assetsignore
+  // leaves out. Assets are served without the Worker (free and unlimited). What
+  // matches no asset (/mcp, /robots.txt, 404s) reaches the Worker; robots.txt is
+  // left out of the assets so that the Worker's own, which disallows all, answers.
   "assets": { "directory": "..", "binding": "ASSETS" },
   "durable_objects": {
     "bindings": [{ "name": "ROOM", "class_name": "Room" }]

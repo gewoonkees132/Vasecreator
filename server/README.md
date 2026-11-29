@@ -1,20 +1,20 @@
 # The AI's address (co-design slices 2 and 3)
 
-A Cloudflare Worker that lets an AI design a pot with a person. It speaks MCP over HTTP at `/mcp`: seven tools, both the 2026-07-28 revision and the 2025 ones. Each pot lives in a room, one SQLite-backed Durable Object per pot. A browser that has the pot open holds one WebSocket to that room, at `/room/<room id>`, and hears every change as it is made. The Worker serves the app itself, the files in `v2/`, beside the address. That way a link the tools hand over opens on the same address. The rules are in `room.js`, `sockets.js`, `mcp.js`, `tools.js` and `paths.js`, which are plain modules tested with `npm test` in `v2/`; what the room object does is in `room-host.js`, tested there with a fake Durable Object. `worker.js` and `room-object.js` only wire them to Cloudflare. See `v2/ARCHITECTURE.md`, "Co-design: the AI's address".
+A Cloudflare Worker that lets an AI design a pot with a person. It speaks MCP over HTTP at `/mcp`: seven tools, both the 2026-07-28 revision and the 2025 ones. Each pot lives in a room, one SQLite-backed Durable Object per pot. A browser that has the pot open holds one WebSocket to that room, at `/room/<room id>`, and hears every change as it is made. On the preview the Worker serves the app itself, the files of the repository root, beside the address. That way a link the tools hand over opens on the same address. The rules are in `room.js`, `sockets.js`, `mcp.js`, `tools.js` and `paths.js`, which are plain modules tested with `npm test` in the repository root; what the room object does is in `room-host.js`, tested there with a fake Durable Object. `worker.js` and `room-object.js` only wire them to Cloudflare. See `ARCHITECTURE.md`, "Co-design: the AI's address".
 
-Nothing about a person is kept. A room holds a pot and its steps. The sender's address is used only as the key of the per-sender limit and is never stored or logged. The log has one line per request: the HTTP method, the MCP method, the protocol version and the status. A socket being opened is one line with its status; what is said over a socket is never logged. A socket remembers its hand (a random id the browser made up for the tab) and nothing else. Cloudflare's stored logs and traces are turned off in `wrangler.jsonc` (`observability`), so no line is kept there; `npx wrangler tail` still shows them live. Every answer carries `X-Robots-Tag: noindex`: the app's files get it from `v2/_headers`, everything else from the Worker. `/robots.txt` disallows everything. The address is a preview: it is not linked or listed anywhere.
+Nothing about a person is kept. A room holds a pot and its steps. The sender's address is used only as the key of the per-sender limit and is never stored or logged. The log has one line per request: the HTTP method, the MCP method, the protocol version and the status. A socket being opened is one line with its status; what is said over a socket is never logged. A socket remembers its hand (a random id the browser made up for the tab) and nothing else. Cloudflare's stored logs and traces are turned off in `wrangler.jsonc` (`observability`), so no line is kept there; `npx wrangler tail` still shows them live. Every answer the Worker makes carries `X-Robots-Tag: noindex`. Until the swap the app's files got it from `v2/_headers`; since the swap `_headers` is the site's own and leaves the app findable, so on the preview it is `/robots.txt` that keeps search engines out (`.assetsignore` leaves the site's `robots.txt` out, so the Worker's answers). `/robots.txt` disallows everything. The address is a preview: it is not linked or listed anywhere.
 
-**The server card (slice 4, off).** `/mcp/server-card` is where the standard for server cards (SEP-2127) puts a card that names the address. While `DISCOVERY_ON` is `false` (`v2/core/discovery.js`) it is a plain 404 with `noindex`, like any path that is not there. Once on, it is the card, `application/mcp-server-card+json`, with CORS, an `ETag` and an hour's caching, naming `https://vasecreator.com/mcp` whichever host asks; it is the one answer without `noindex`. It is switched on at the swap only, by `docs/design/v2-discovery-checklist.md`.
+**The server card (slice 4, off).** `/mcp/server-card` is where the standard for server cards (SEP-2127) puts a card that names the address. While `DISCOVERY_ON` is `false` (`core/discovery.js`) it is a plain 404 with `noindex`, like any path that is not there. Once on, it is the card, `application/mcp-server-card+json`, with CORS, an `ETag` and an hour's caching, naming `https://vasecreator.com/mcp` whichever host asks; it is the one answer without `noindex`. It is switched on at the swap only, by `docs/design/v2-discovery-checklist.md`.
 
 ## Running it locally
 
 ```
-cd v2/server
+cd server
 npm install            # Wrangler, the only dependency
 npx wrangler dev       # http://localhost:8787, no Cloudflare account needed
 ```
 
-In a second terminal: `node v2/server/check.mjs http://localhost:8787`. It runs twenty checks, each on its own line, and exits 1 on the first failure (it needs Node 22 or newer, for its WebSocket):
+In a second terminal: `node server/check.mjs http://localhost:8787`. It runs twenty checks, each on its own line, and exits 1 on the first failure (it needs Node 22 or newer, for its WebSocket):
 
 1. a 2025 `initialize` and `tools/list`;
 2. a 2026 `server/discover`;
@@ -51,7 +51,7 @@ Then run `claude -p "Design a tall bottle with a narrow neck in Vasecreator and 
 Deploy only with the owner's yes, on the owner's Cloudflare account:
 
 ```
-cd v2/server
+cd server
 npx wrangler login     # once; a browser asks to allow Wrangler
 npx wrangler deploy    # prints https://vasecreator-ai-preview.<subdomain>.workers.dev
 ```
@@ -62,7 +62,7 @@ There are three limits (`ratelimits` in `wrangler.jsonc`): `PER_SENDER`, 600 req
 
 ## The release configuration (live since 2026-11-28)
 
-`wrangler.production.jsonc` is the Worker for vasecreator.com, called `vasecreator-ai`. It serves no files: the site stays on Cloudflare Pages exactly as it is, and the Worker gets two routes, `vasecreator.com/v2/mcp` and `vasecreator.com/v2/room/*`, and the same two on `www.vasecreator.com`, which serves the same site. Every other path never reaches it. Taking the routes away (`npx wrangler delete -c wrangler.production.jsonc`) puts everything back as it was.
+`wrangler.production.jsonc` is the Worker for vasecreator.com, called `vasecreator-ai`. It serves no files: the site stays on Cloudflare Pages exactly as it is, and the Worker gets its routes on `vasecreator.com` and the same on `www.vasecreator.com`, which serves the same site: `/mcp`, `/mcp/*` and `/room/*` at the root since the swap, and `/v2/mcp` and `/v2/room/*` for links and chats from before it. Every other path never reaches it. Taking the routes away (`npx wrangler delete -c wrangler.production.jsonc`) puts everything back as it was.
 
 To try it on this machine:
 
@@ -100,7 +100,7 @@ When the allowance is used up, requests that need the Worker fail until the rese
 
 On a private preview of the Worker, which also served the app's files:
 
-- `node v2/server/check.mjs <the preview's address>` passed every check, the socket checks among them: the alarm closed the AI's quiet burst after about ten seconds.
+- `node server/check.mjs <the preview's address>` passed every check, the socket checks among them: the alarm closed the AI's quiet burst after about ten seconds.
 - Nine journeys in headless Chrome, at 1280 × 800 and at a 390 × 844 touch viewport, with a scripted AI calling `/mcp`: starting from the card, the working note, the notice with a row per part and the marked step; *Undo* on Shape; a point dragged while the AI changes the twist; a `#with=` link from `start_design` in a fresh profile; a lost connection with changes on both sides; another design opened from Designs; a reload; the 3D picture with the pot open (a 384 px PNG in about a second) and the side view without; and a profile that never co-designs, where the Co-design button is the only thing that is new.
 - Locally, against `wrangler dev`: the MCP inspector's own client (`npx @modelcontextprotocol/inspector --cli`) listed the tools and called each of the seven once (its screen was not opened), and Claude Code, through the `claude -p` line above, joined a pot a page had started, narrowed its neck and knitted its top half in 25 seconds, while the page showed *An AI joined*, the notice and the marked step.
 - The free plan accepted the three rate limits.
@@ -113,4 +113,4 @@ Add the address as a connector in the Claude app and in ChatGPT. The Co-design c
 2. **A pot from a photo.** Drop a photo of a jug or a vase and say: "Design a pot that fits this image in Vasecreator." Expected: it asks at most a few questions, uses the side view to compare, and hands a link whose pot has the photo's proportions. Open the link and ask it to look at the pot: with the pot open it gets the real 3D picture.
 3. **One pot, together.** In the app: *Co-design*, *Start co-design*, copy the link, paste it in the chat with: "Join this pot in Vasecreator. Make the neck narrower and add a knit pattern on the top half." Expected: the status turns to *An AI joined*, the pot changes while you watch, a notice offers *Undo* for Shape and for Pattern, and the history marks the step `AI`. Then drag a point yourself and ask the AI "what did I change?". Then do the same on a phone: *Co-design* is in the logo's menu there.
 
-What to look at while you do: the wording of the card, the note and the notice; the violet of `AI` (one line in `v2/styles/codesign.css`, `--ai`); and whether the notice's 20 seconds is long enough.
+What to look at while you do: the wording of the card, the note and the notice; the violet of `AI` (one line in `styles/codesign.css`, `--ai`); and whether the notice's 20 seconds is long enough.

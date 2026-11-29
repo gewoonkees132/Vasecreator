@@ -7,6 +7,8 @@
 import { SITE, siteUrl } from './discovery.js';
 import { SETUP_APPS, SETUP_PAID } from './discovery-words.js';
 
+// A page's title in a search result: its own name, then whose page it is.
+const BRAND = 'Vasecreator';
 const GPL = 'https://www.gnu.org/licenses/gpl-3.0.html';
 
 export const PAGE_WORDS = Object.freeze({
@@ -54,7 +56,7 @@ export const PAGE_WORDS = Object.freeze({
     aloneTitle: 'When you design on your own',
     alone: 'Your pots, your saved designs and your history stay in your browser, on your own computer or phone. They are not sent anywhere.',
     loadsTitle: 'What your browser loads',
-    loads: 'To show the app, your browser loads the 3D drawing code from jsDelivr and the letters from Google Fonts. Like any site your browser loads from, they see your computer\'s internet address. These pages load nothing from them.',
+    loads: 'Everything the app needs comes from vasecreator.com itself: the app, the 3D drawing code and the letters. Your browser loads nothing from any other site.',
     codesignTitle: 'When you co-design with an AI',
     codesign: 'When you press Start co-design, or open a co-design link, the pot and its steps are kept on Vasecreator\'s server, so that you and the AI can both change it.',
     codesignLink: 'Anyone with the link can see and change the pot. Share it only with the AI and the people you want.',
@@ -126,10 +128,11 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 8px; 
 /**
  * One page: the shell every page shares. Exported for its test only; the
  * title and the description are escaped here, the body is the caller's HTML.
- * @param {{ title: string, description: string, body: string }} parts
+ * With a path, the page names its own address as the one to be found under.
+ * @param {{ title: string, description: string, body: string, path?: string }} parts
  * @returns {string}
  */
-export function page({ title, description, body }) {
+export function page({ title, description, body, path }) {
   const w = PAGE_WORDS;
   return [
     '<!DOCTYPE html>',
@@ -139,6 +142,7 @@ export function page({ title, description, body }) {
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<title>${escapeHtml(title)}</title>`,
     `<meta name="description" content="${escapeHtml(description)}">`,
+    ...(path ? [`<link rel="canonical" href="${escapeHtml(siteUrl(path))}">`] : []),
     `<style>${STYLE}</style>`,
     '</head>',
     '<body>',
@@ -179,7 +183,7 @@ export function helpPage() {
     p(w.kept),
     `<p>${a(SITE.privacy, w.keptMore)}</p>`,
   ].join('\n');
-  return page({ title: w.title, description: w.description, body });
+  return page({ title: w.title, description: w.description, body, path: SITE.help });
 }
 
 /** /privacy/ (C105), a draft for the owner. */
@@ -196,7 +200,7 @@ export function privacyPage() {
     h2('host', w.hostTitle), p(w.host), p(w.cookies),
     h2('questions', w.questionsTitle), `<p>${a(`${SITE.repository}/issues`, w.questions)}</p>`,
   ].join('\n');
-  return page({ title: w.title, description: w.description, body });
+  return page({ title: `${w.title} | ${BRAND}`, description: w.description, body, path: SITE.privacy });
 }
 
 /** /terms/ (C105), a draft for the owner. */
@@ -211,7 +215,7 @@ export function termsPage() {
     h2('code', w.licenceTitle), p(w.licence), `<p>${a(GPL, w.licenceLink)}</p>`,
     p(w.change),
   ].join('\n');
-  return page({ title: w.title, description: w.description, body });
+  return page({ title: `${w.title} | ${BRAND}`, description: w.description, body, path: SITE.terms });
 }
 
 /** Where each page goes in the site's root. */

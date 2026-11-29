@@ -40,13 +40,13 @@ const runAsync = (args) => new Promise((resolve) => {
   });
 });
 
-test('the files are the five, and the proof only with a key', () => {
+test('the files are the six, and the proof only with a key', () => {
   assert.deepEqual(discoveryFiles({}).map((f) => f.path), [
-    'llms.txt', '.well-known/ai-catalog.json', 'with-an-ai/index.html', 'privacy/index.html', 'terms/index.html',
+    'llms.txt', '.well-known/ai-catalog.json', 'with-an-ai/index.html', 'privacy/index.html', 'terms/index.html', 'sitemap.xml',
   ]);
   const withKey = discoveryFiles({ registryKey: 'abc=' });
-  assert.equal(withKey.length, 6);
-  assert.deepEqual(withKey[5], { path: '.well-known/mcp-registry-auth', type: 'text/plain', text: 'v=MCPv1; k=ed25519; p=abc=' });
+  assert.equal(withKey.length, 7);
+  assert.deepEqual(withKey[6], { path: '.well-known/mcp-registry-auth', type: 'text/plain', text: 'v=MCPv1; k=ed25519; p=abc=' });
   for (const f of withKey) {
     assert.equal(typeof f.text, 'string');
     assert.match(f.type, /^[a-z]+\/[a-z.+-]+(; charset=utf-8)?$/);
@@ -84,7 +84,7 @@ test('the hint goes in once', () => {
     assert.ok(part.startsWith('<!-- discovery -->') && part.endsWith('<!-- /discovery -->'));
   }
   assert.match(HINT_HEAD, /<link rel="describedby" href="\/llms\.txt">/);
-  assert.match(HINT_HEAD, /<link rel="ai-catalog" href="\/\.well-known\/ai-catalog\.json">/);
+  assert.match(HINT_HEAD, /<link rel="ai-catalog" type="application\/ai-catalog\+json" href="\/\.well-known\/ai-catalog\.json">/);
   assert.match(HINT_BODY, /<noscript>[\s\S]*https:\/\/vasecreator\.com\/mcp[\s\S]*\/llms\.txt[\s\S]*<\/noscript>/);
 });
 
@@ -117,7 +117,7 @@ test('the command writes a directory and writes it again the same', () => {
     assert.equal(run(['--out', dir]).code, 0);
     assert.deepEqual(tree(dir), first);
     assert.deepEqual(Object.keys(first).sort(), [
-      '.well-known/ai-catalog.json', 'llms.txt', 'privacy/index.html', 'server.json', 'terms/index.html', 'with-an-ai/index.html',
+      '.well-known/ai-catalog.json', 'llms.txt', 'privacy/index.html', 'server.json', 'sitemap.xml', 'terms/index.html', 'with-an-ai/index.html',
     ]);
     assert.deepEqual(JSON.parse(readFileSync(join(dir, 'server.json'), 'utf8')), registryEntry());
   } finally {

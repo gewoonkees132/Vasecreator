@@ -92,9 +92,11 @@ export function aiCatalog() {
 const oneLine = (text) => String(text).replace(/\s+/g, ' ').trim();
 
 /**
- * /llms.txt (llmstxt.org): an H1, a summary in a blockquote, then sections of
- * links. It is for AIs, so it may say MCP, tool and JSON. The tools come from
- * the server's own list, so a tool added later is listed by itself.
+ * /llms.txt (llmstxt.org, v2.1 as read on 2026-11-29): an H1, a summary in a
+ * blockquote, guidance under H3 headings, then H2 sections that hold only lists
+ * of links, each entry starting with its link. It is for AIs, so it may say
+ * MCP, tool and JSON. The tools come from the server's own list, so a tool
+ * added later is listed by itself.
  * @param {{ name: string, title: string }[]} tools
  * @returns {string}
  */
@@ -107,9 +109,9 @@ export function llmsTxt(tools) {
     '',
     'Every pot is one design: a small JSON document described by the design schema below. The same design works at every level, with tools or without.',
     '',
-    '## For AIs with tools',
+    '### For AIs with tools',
     '',
-    `- [The AI address](${mcp}): MCP over streamable HTTP, no login and no key. Add it as a connector or a remote MCP server.`,
+    `- The AI address is ${mcp}: MCP over streamable HTTP, no login and no key. Add it as a connector or a remote MCP server.`,
     '- Call get_guide first. It has the questions to ask the person, the design schema, the presets and worked examples.',
     '- Every answer with a pot carries a link. Give it to the person: it opens the pot live in their browser.',
     '',
@@ -117,13 +119,14 @@ export function llmsTxt(tools) {
     '',
     ...tools.map((t) => `- ${oneLine(t.name)}: ${oneLine(t.title)}`),
     '',
-    '## For AIs without tools',
+    '### For AIs without tools',
     '',
     `- Write a design that follows [the design schema](${siteUrl(SITE.schema)}), then hand the person a design link: ${siteUrl(SITE.app)}#design= followed by the design as percent-encoded JSON. The link opens the pot in Vasecreator; the person can change it and print it from there.`,
     `- A link with #with= is a pot someone is designing live. Reading it needs the tools: the person adds the address above to their AI chat app once, as [the page for people](${siteUrl(SITE.help)}) shows.`,
     '',
     '## Files',
     '',
+    `- [The AI address](${mcp}): MCP over streamable HTTP, no login and no key.`,
     `- [Design schema](${siteUrl(SITE.schema)}): every field of a design, as JSON Schema.`,
     `- [Vasecreator with an AI](${siteUrl(SITE.help)}): the page for people, with the set-up for each chat app.`,
     `- [Privacy](${siteUrl(SITE.privacy)}): what is kept, and for how long.`,
@@ -132,4 +135,10 @@ export function llmsTxt(tools) {
     '',
   ];
   return lines.join('\n');
+}
+
+/** /sitemap.xml: the pages a search engine should find, the app first. */
+export function sitemapXml() {
+  const urls = [SITE.app, SITE.help, SITE.privacy, SITE.terms].map((path) => `  <url><loc>${siteUrl(path)}</loc></url>`);
+  return ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">', ...urls, '</urlset>', ''].join('\n');
 }

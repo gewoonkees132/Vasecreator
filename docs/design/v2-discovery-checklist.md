@@ -5,6 +5,39 @@
 - **What it switches on:** everything that lets an AI or a person find co-design (D93, [`v2-co-design.md`](v2-co-design.md) §7.11). It is all built, tested and off. Nothing below happens without the owner's yes at that moment.
 - **Who:** *Owner* is a step only the owner can do (their accounts, their say). *Builder* is a step the builder does, only with the owner's yes.
 
+## 0. Where it stands (2026-11-29)
+
+Section 2 is built on branch `t3/swap`, from `t3/discovery`. Nothing is merged or pushed. Paths below that begin with `v2/` are at the repository root on that branch.
+
+| Step | State |
+| --- | --- |
+| 1.1 | Done: the owner tried v2 on the Android phone, and it works. |
+| 1.2 | Done: the owner read the words and found them good. Since then the privacy page's "What your browser loads" changed (1.3), `llms.txt` was rearranged without new sentences but one ("The AI address", in *Files*), and the app's page got a short text about itself. The owner reads these three again. |
+| 1.3 | Decided: three.js and Inter are served from vasecreator.com (`vendor/`). The privacy page now says the browser loads nothing from another site, and a test holds the app to it. |
+| 1.4 | Open. An audit on 2026-11-29 read the standards: the card, `server.json` and `mcp-registry-auth` match. **One point is open:** the AI Catalog specification's release candidate asks for `specVersion` `0.9`, while the MCP extension's examples show `1.0` (what `aiCatalog()` writes), and the catalog's grammar reads `urn:air:vasecreator.com:mcp:vasecreator` as publisher, name `mcp`, kind `vasecreator`. Decide both before the listing: an identifier should not change afterwards. |
+| 1.5 | Open: the owner's look at the dashboard. On the free plan a full allowance pauses co-design until the next day; it does not cost money. |
+| 2.1 | Built. `node tools/serve.mjs` shows the app at `/` and v1 at `/v1/`, tried in Chrome: no error, and no request to another site. |
+| 2.2 | Built. `/v2/?x=1#design=…` lands on `/?x=1` with the hash handed to the app. |
+| 2.3 | Decided otherwise: the design documents stay out of search, so the `/docs/*` block stays. The `/v2/*` block stays too, because the forwarding page should not be found. Added: `/v1/*` (so v1 does not compete with the root), `/server/*`, `/test/*`, `/tools/*`, `/README.md`, `/ARCHITECTURE.md` and `/404.html`. |
+| 2.4 | Built: no `noindex` on the app's page. |
+| 2.5 | Built in the file. **Not yet tried** with `wrangler dev` and `check.mjs`: do that before the push. |
+
+What the swap also carries, from the two search audits of 2026-11-29:
+
+- The app's page has v1's title, description, canonical address, social tags and structured data, and a short text about the app that a reader without scripts gets.
+- `404.html`: an address that is not there now answers 404, not the home page. (`build-discovery --check` no longer depends on telling the two apart, and still does.)
+- `sitemap.xml`, written with the discovery files; `robots.txt` names it.
+- The three pages name their own address (`rel="canonical"`), and Privacy and Terms carry the name in their title.
+- `llms.txt` in the form llmstxt.org v2.1 asks for.
+
+Still the owner's, around the swap:
+
+- **Before it:** in Google Search Console, export the searches and pages of today, to compare with afterwards.
+- **`www.vasecreator.com`** answers with the same site as `vasecreator.com`. A redirect to the bare name in Cloudflare is the stronger signal; the canonical address covers it meanwhile. If it is set, the Worker's `www` routes are no longer needed.
+- **The preview picture** (`vase-creator-preview.jpg`) still shows v1. A new one of v2 at the same address is worth making.
+- **The name** is "Vase Creator" in the app and in search, "Vasecreator" in the discovery files. One spelling everywhere is better; which one is the owner's choice.
+- **After it:** ask Search Console to index `/`, hand it the sitemap, look at the page as Google rendered it (it needs WebGL 2), and watch the searches for four weeks. The same in Bing Webmaster Tools.
+
 ## 1. Before the swap
 
 | # | Step | Who | Seen before going on |

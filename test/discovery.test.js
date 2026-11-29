@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DISCOVERY_ON, LISTING, LISTING_VERSION, SITE, aiCatalog, llmsTxt, registryEntry, serverCard, siteUrl,
+  DISCOVERY_ON, LISTING, LISTING_VERSION, SITE, aiCatalog, llmsTxt, registryEntry, serverCard, siteUrl, sitemapXml,
 } from '../core/discovery.js';
 
 const TWO_TOOLS = [{ name: 'make_thing', title: 'Make a thing' }, { name: 'see_thing', title: 'See the thing' }];
@@ -69,6 +69,24 @@ test('llms.txt is an H1, a summary and sections of links', () => {
     'make_thing', 'Make a thing', 'see_thing', 'See the thing', 'get_guide', 'https://vasecreator.com/#design=',
   ]) assert.ok(text.includes(needle), needle);
   assert.ok(text.endsWith('\n'));
+});
+
+test('llms.txt keeps its H2 sections to lists of links, as the format asks', () => {
+  const lines = llmsTxt(TWO_TOOLS).split('\n');
+  const firstH2 = lines.findIndex((l) => l.startsWith('## '));
+  assert.ok(firstH2 > 0);
+  for (const l of lines.slice(1, firstH2)) assert.doesNotMatch(l, /^##? /, l);
+  const after = lines.slice(firstH2).filter((l) => l.trim() !== '' && !l.startsWith('## '));
+  assert.ok(after.length >= 5);
+  for (const l of after) assert.match(l, /^- \[[^\]]+\]\(https:\/\/[^)\s]+\)(: .+)?$/, l);
+});
+
+test('the sitemap lists the app and the three pages', () => {
+  const xml = sitemapXml();
+  assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'));
+  assert.deepEqual([...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]), [
+    'https://vasecreator.com/', 'https://vasecreator.com/with-an-ai/', 'https://vasecreator.com/privacy/', 'https://vasecreator.com/terms/',
+  ]);
 });
 
 test('llms.txt shows a tool\'s words as they are, on one line', () => {

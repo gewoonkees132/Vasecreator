@@ -1,8 +1,8 @@
 // The AI's address (co-design slices 2 and 3): MCP at /mcp, a browser's socket
 // at /room/<room id>, one Durable Object room per pot, and on the preview the
-// app itself served beside them from v2/, so a link the tools hand over opens
-// on the same address. Every answer keeps search engines out (C54): the assets
-// through v2/_headers, everything else here. The sender's address is the
+// app itself served beside them, so a link the tools hand over opens on the
+// same address. Every answer made here keeps search engines out (C54); on the
+// preview /robots.txt does so for the app's files. The sender's address is the
 // per-sender limit's key and nothing else: it is never stored or logged.
 
 import presetsFile from '../library/presets.json';

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { PAGES, PAGE_WORDS, helpPage, page, privacyPage, termsPage } from '../core/discovery-pages.js';
 import { SETUP_APPS, SETUP_PAID } from '../core/discovery-words.js';
 import { WORDS } from '../ui/codesign-words.js';
@@ -67,8 +68,7 @@ test('the privacy page says what is kept', () => {
   assert.match(text, /address/);
   assert.match(text, /photo/);
   assert.match(text, /Cloudflare/);
-  assert.match(text, /jsDelivr/);
-  assert.match(text, /Google Fonts/);
+  assert.match(text, /nothing from any other site/);
 });
 
 test('the terms page says free, as it is, and the licence', () => {
@@ -97,4 +97,26 @@ test('a word with a < in it is shown as text', () => {
   assert.ok(html.includes('<title>a&lt;b</title>'));
   assert.ok(html.includes('content="c&amp;d"'));
   assert.ok(!html.includes('a<b'));
+});
+
+test('the app loads nothing from another site, as the privacy page says', () => {
+  const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const html = read('index.html');
+  for (const [tag] of html.matchAll(/<(?:script|link)\b[^>]*>/g)) {
+    if (/rel="canonical"/.test(tag)) continue;
+    assert.doesNotMatch(tag, /(?:src|href)="(?:https?:)?\/\//, tag);
+  }
+  const map = JSON.parse(/<script type="importmap">([\s\S]*?)<\/script>/.exec(html)[1]);
+  for (const target of Object.values(map.imports)) assert.match(target, /^\.\/vendor\//, target);
+  for (const file of ['styles/app.css', 'styles/panels.css', 'styles/editor.css', 'styles/codesign.css']) {
+    assert.doesNotMatch(read(file), /url\(\s*['"]?(?:https?:)?\/\//, file);
+    assert.doesNotMatch(read(file), /@import/, file);
+  }
+});
+
+test('each page names its own address and whose page it is', () => {
+  for (const [name, html, path] of [['help', helpPage(), '/with-an-ai/'], ['privacy', privacyPage(), '/privacy/'], ['terms', termsPage(), '/terms/']]) {
+    assert.ok(html.includes(`<link rel="canonical" href="https://vasecreator.com${path}">`), name);
+    assert.match(/<title>([^<]*)<\/title>/.exec(html)[1], /Vasecreator/, name);
+  }
 });
