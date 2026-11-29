@@ -183,6 +183,8 @@ export function createRoomHost(ctx, env, { library, now = Date.now, pair, upgrad
     /**
      * The pot's 3D picture from a browser that has it open (C95): every browser
      * is asked, and the first PNG that comes back within PICTURE_WAIT_MS is it.
+     * A browser without one (a hidden tab) says so; once every browser asked has
+     * said so, the wait ends there (final review M8).
      * @returns {Promise<{ png: string } | null>} null without a browser, or without an answer in time
      */
     async pot() {
@@ -196,7 +198,13 @@ export function createRoomHost(ctx, env, { library, now = Date.now, pair, upgrad
           resolve(answer);
         };
         const timer = setTimeout(() => done(null), PICTURE_WAIT_MS);
-        pictures.set(id, (png) => done({ png }));
+        let noes = 0;
+        pictures.set(id, (png) => {
+          if (png) return done({ png });
+          noes += 1;
+          if (noes >= asked.length) done(null);
+          return undefined;
+        });
         for (const { ws } of asked) send(ws, { t: 'picture?', id });
       });
     },

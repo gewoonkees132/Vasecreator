@@ -323,7 +323,13 @@ test('the room asks for a picture and gets the app\'s own, or nothing', async ()
   const sent = me.sent.length;
   me.sync.receive({ t: 'picture?', id: 'p2' });
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(me.sent.length, sent);
+  // No picture is said at once (final review M8): the room need not wait out its three seconds.
+  assert.deepEqual(me.sent.slice(sent), [{ t: 'picture', id: 'p2', png: null }]);
+  picture = undefined;
+  const failing = room.browser({ design: pot(), hooks: { picture: async () => { throw new Error('no renderer'); } } });
+  failing.sync.receive({ t: 'picture?', id: 'p3' });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(failing.sent.at(-1), { t: 'picture', id: 'p3', png: null });
 });
 test('a message dropped for coming too fast is sent again a moment later', () => {
   const { room, me } = started();

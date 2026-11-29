@@ -317,9 +317,10 @@ export function createRoomSync({ store, send, now, setTimer = setTimeout, first 
         }
         case 'picture?':
           if (picture) {
-            Promise.resolve().then(picture).then((png) => {
-              if (png && !stopped) send({ t: 'picture', id: message.id, png });
-            }).catch(() => { /* no picture: the room answers with the side view */ });
+            // No picture is said at once (final review M8), so the room need not wait for it.
+            Promise.resolve().then(picture).catch(() => null).then((png) => {
+              if (!stopped) send({ t: 'picture', id: message.id, png: png || null });
+            });
           }
           return undefined;
         case 'slow':

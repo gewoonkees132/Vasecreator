@@ -138,3 +138,22 @@ test('thirty days after the last change the alarm deletes the room and says gone
   assert.equal(ws.closed?.code, 1008);
   assert.equal(r.ctx.storage.data.size, 0);
 });
+
+// Final review M8: a hidden tab's "no picture" ends the wait; another browser's picture still counts.
+test('the pot picture: every browser saying no ends the wait at once; a picture from any wins', async () => {
+  const r = room();
+  const one = await r.browser({ start: true });
+  await r.hello(one, 1, { design: presets[0] });
+  const asked = r.host.pot();
+  const [{ id }] = one.said('picture?');
+  await r.say(one, { t: 'picture', id, png: null });
+  const answer = await Promise.race([asked, new Promise((resolve) => setTimeout(() => resolve('waited'), 500))]);
+  assert.equal(answer, null);
+  const two = await r.browser();
+  await r.hello(two, 2);
+  const again = r.host.pot();
+  const id2 = one.said('picture?').at(-1).id;
+  await r.say(one, { t: 'picture', id: id2, png: null });
+  await r.say(two, { t: 'picture', id: id2, png: 'iVBORw0KGgoAAAANSUhEUg' });
+  assert.deepEqual(await again, { png: 'iVBORw0KGgoAAAANSUhEUg' });
+});

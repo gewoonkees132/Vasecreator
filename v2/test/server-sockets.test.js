@@ -114,3 +114,10 @@ test('a socket may start a room only with the Worker\'s mark', () => {
   assert.equal(mayStart(headers(null)), false);
   assert.equal(mayStart(headers(' 1')), false);
 });
+
+// Final review M8: a browser that has no picture says so.
+test('a picture message may say there is no picture', () => {
+  assert.deepEqual(readMessage(JSON.stringify({ t: 'picture', id: 'p1', png: null })), { t: 'picture', id: 'p1', png: null });
+  assert.equal(readMessage(JSON.stringify({ t: 'picture', id: 'p1' })), null);
+  assert.equal(readMessage(JSON.stringify({ t: 'picture', id: 'p1', png: false })), null);
+});

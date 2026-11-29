@@ -16,7 +16,7 @@ import { PROTOCOL_VERSION } from './room.js';
  * @typedef {{ t: 'hello', protocol: number, version: number, hand: string, design?: object, seen?: number }
  *   | { t: 'set', fields: Field[], label: string, done: boolean }
  *   | { t: 'undo', step: number, parts?: Part[] }
- *   | { t: 'picture', id: string, png: string }
+ *   | { t: 'picture', id: string, png: string | null }
  *   | { t: 'sync' }} Message
  */
 
@@ -88,7 +88,8 @@ const READERS = {
     return { t: 'undo', step: m.step, parts: [...m.parts] };
   },
   picture(m) {
-    if (typeof m.id !== 'string' || !ID_RE.test(m.id) || !isPng(m.png)) return null;
+    // png null: this browser has no picture to give, a hidden tab for one (final review M8).
+    if (typeof m.id !== 'string' || !ID_RE.test(m.id) || (m.png !== null && !isPng(m.png))) return null;
     return { t: 'picture', id: m.id, png: m.png };
   },
   sync() {
