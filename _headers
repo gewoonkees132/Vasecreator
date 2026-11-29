@@ -20,3 +20,10 @@
   X-Robots-Tag: noindex
 /404.html
   X-Robots-Tag: noindex
+# discovery: written by tools/build-discovery.mjs
+/.well-known/ai-catalog.json
+  Content-Type: application/ai-catalog+json
+  Access-Control-Allow-Origin: *
+/.well-known/mcp-registry-auth
+  Content-Type: text/plain
+# /discovery

@@ -6,8 +6,10 @@ import {
 
 const TWO_TOOLS = [{ name: 'make_thing', title: 'Make a thing' }, { name: 'see_thing', title: 'See the thing' }];
 
-test('discovery is off', () => {
-  assert.equal(DISCOVERY_ON, false);
+// Switched on at the swap, 2026-11-29 (docs/design/v2-discovery-checklist.md §3).
+// Taking it back is §5 there, and this line with it.
+test('discovery is on', () => {
+  assert.equal(DISCOVERY_ON, true);
 });
 
 test('the site\'s addresses are one origin and its paths', () => {

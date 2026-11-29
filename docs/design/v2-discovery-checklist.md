@@ -21,6 +21,9 @@ Section 2 is built on branch `t3/swap`, from `t3/discovery`. Nothing is merged o
 | 2.3 | Decided otherwise: the design documents stay out of search, so the `/docs/*` block stays. The `/v2/*` block stays too, because the forwarding page should not be found. Added: `/v1/*` (so v1 does not compete with the root), `/server/*`, `/test/*`, `/tools/*`, `/README.md`, `/ARCHITECTURE.md` and `/404.html`. |
 | 2.4 | Built: no `noindex` on the app's page. |
 | 2.5 | Built, and tried on 2026-11-29: `wrangler dev` with `BASE_PATH=",/v2"` and `check.mjs --address-only --bases ,/v2` passed all sixteen checks. |
+| 1.4 (again) | Read on 2026-11-29: the MCP server-card extension (`docs/discovery.md`) shows `specVersion` `1.0` and identifiers of the form `urn:air:{publisher}:{namespace}:{name}`, as `aiCatalog()` writes them. The catalog stays as built, since that extension is what reads it. |
+| 3.1 to 3.4 | Done on 2026-11-29: `DISCOVERY_ON` is `true`, the key pair is in `C:Userskees_asecreator-registry-key` (outside the repository, with `server.json` beside it), the files are built (a second run changed nothing), and every test passes. Locally the Worker passes its sixteen checks with the card on. |
+| 3.5 | **Waits on one step of the owner's.** Workers Builds for `vasecreator-ai` was set up with root directory `v2/server` and builds only when `v2/**` changes. Both are gone with the swap: before the push, set the root directory to `server` and the build watch paths to `*` (Cloudflare dashboard, Workers & Pages, `vasecreator-ai`, Settings, Build). Otherwise the site goes live with the new app while the Worker stays the old one, and co-design from the root and the listed address `/mcp` do not answer. |
 
 What the swap also carries, from the two search audits of 2026-11-29:
 

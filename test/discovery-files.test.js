@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { registryEntry } from '../core/discovery.js';
+import { DISCOVERY_ON, registryEntry } from '../core/discovery.js';
 import { TOOLS } from '../server/tools.js';
 import {
   HINT_BODY, HINT_HEAD, applyHint, discoveryFiles, hasHint, headersText, registryFile,
@@ -125,15 +125,22 @@ test('the command writes a directory and writes it again the same', () => {
   }
 });
 
-test('the command refuses to switch on while discovery is off', () => {
+test('the command writes into a site only while discovery is on', () => {
   const dir = scratch();
   try {
     writeFileSync(join(dir, 'index.html'), PAGE);
     const before = tree(dir);
     const result = run(['--out', dir]);
-    assert.equal(result.code, 1);
-    assert.match(result.out, /DISCOVERY_ON is off/);
-    assert.deepEqual(tree(dir), before);
+    if (DISCOVERY_ON) {
+      assert.equal(result.code, 0, result.out);
+      assert.ok(hasHint(readFileSync(join(dir, 'index.html'), 'utf8')));
+      assert.ok(existsSync(join(dir, 'llms.txt')));
+      assert.equal(existsSync(join(dir, 'server.json')), false, 'server.json is no file of the site');
+    } else {
+      assert.equal(result.code, 1);
+      assert.match(result.out, /DISCOVERY_ON is off/);
+      assert.deepEqual(tree(dir), before);
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

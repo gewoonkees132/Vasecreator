@@ -8,7 +8,7 @@
 // site's root. Nothing here names /v2/: a listing stays for good.
 
 /** The one switch (C100). It stays false until the swap; test/discovery-held.test.js holds it to that. */
-export const DISCOVERY_ON = false;
+export const DISCOVERY_ON = true;
 
 /** The registry listing's version, raised by hand whenever the listing changes (C103). */
 export const LISTING_VERSION = '1.0.0';

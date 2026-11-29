@@ -1,0 +1,10 @@
+{
+  "specVersion": "1.0",
+  "entries": [
+    {
+      "identifier": "urn:air:vasecreator.com:mcp:vasecreator",
+      "type": "application/mcp-server-card+json",
+      "url": "https://vasecreator.com/mcp/server-card"
+    }
+  ]
+}

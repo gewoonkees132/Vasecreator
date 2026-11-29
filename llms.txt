@@ -1,0 +1,35 @@
+# Vasecreator
+
+> Vasecreator designs clay pots for 3D printing, in the browser. It is free, with no account. An AI can design a pot by itself or together with a person, live: the person sees every change and can undo the AI's work.
+
+Every pot is one design: a small JSON document described by the design schema below. The same design works at every level, with tools or without.
+
+### For AIs with tools
+
+- The AI address is https://vasecreator.com/mcp: MCP over streamable HTTP, no login and no key. Add it as a connector or a remote MCP server.
+- Call get_guide first. It has the questions to ask the person, the design schema, the presets and worked examples.
+- Every answer with a pot carries a link. Give it to the person: it opens the pot live in their browser.
+
+The tools:
+
+- get_guide: How to design with Vasecreator
+- start_design: Start a pot
+- join_design: Open a pot from a link
+- get_design: Look at the pot
+- change_design: Change the pot
+- get_picture: See the pot
+- undo_my_work: Undo my last change
+
+### For AIs without tools
+
+- Write a design that follows [the design schema](https://vasecreator.com/library/design.schema.json), then hand the person a design link: https://vasecreator.com/#design= followed by the design as percent-encoded JSON. The link opens the pot in Vasecreator; the person can change it and print it from there.
+- A link with #with= is a pot someone is designing live. Reading it needs the tools: the person adds the address above to their AI chat app once, as [the page for people](https://vasecreator.com/with-an-ai/) shows.
+
+## Files
+
+- [The AI address](https://vasecreator.com/mcp): MCP over streamable HTTP, no login and no key.
+- [Design schema](https://vasecreator.com/library/design.schema.json): every field of a design, as JSON Schema.
+- [Vasecreator with an AI](https://vasecreator.com/with-an-ai/): the page for people, with the set-up for each chat app.
+- [Privacy](https://vasecreator.com/privacy/): what is kept, and for how long.
+- [Terms](https://vasecreator.com/terms/): free, as it is.
+- [Source](https://github.com/gewoonkees132/Vasecreator): GPL-3.0.
