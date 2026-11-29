@@ -587,3 +587,33 @@ test('two tabs in one room list each step once', async () => {
   const other = await openTab(db);
   assert.equal(other.history().length, 5);
 });
+
+// Found by the final review of slice 4: only the steps made while this tab was in the room came
+// to it through the room. Steps from before it joined, and after it left, still show.
+test('a tab hides only the copies of steps made while it was in the room', async () => {
+  const db = await openDb();
+  const [ca, cb] = channelPair();
+  const a = await openTab(db, { channel: ca });
+  await a.flush();
+  const b = await openTab(db, { channel: cb });
+  const guest = { kind: 'guest' };
+  a.setRoomMark({ room: 'R1', hand: 'hA' });
+  await edit(a, 120);               // before B joins: only the shared history brings it to B
+  await a.flush();
+  await tick(250);
+  b.setRoomMark({ room: 'R1', hand: 'hB' });
+  const labels = (store) => store.history().map((s) => `${s.by.kind}:${s.label}`).reverse();
+  assert.deepEqual(labels(b), ['person:Start', 'person:Height 120'], 'joining keeps what came before');
+
+  await edit(a, 140);               // while both are in: the room brings it to B as a guest step
+  b.outside([{ path: 'form.height', value: 140 }], { by: guest, label: 'Height 140' });
+  b.outsideStep({ label: 'Height 140', by: guest, room: { step: 3, mine: false } });
+  await b.flush();
+  b.setRoomMark(null);              // B stops co-design
+  await tick(5);
+  await edit(a, 160);               // after B left: only the shared history brings it to B
+  await a.flush();
+  await tick(250);
+  await b.flush();
+  assert.deepEqual(labels(b), ['person:Start', 'person:Height 120', 'guest:Height 140', 'person:Height 160']);
+});

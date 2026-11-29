@@ -367,7 +367,8 @@ test('steps made in a room carry its mark; steps after leaving do not', async ()
   await done;
   s.store.apply('Twist', (d) => { d.form.twist.degrees = 20; });
   const mark = s.store.currentStep().mark;
-  assert.deepEqual(mark, { room: hashText(room), hand: s.storage.getItem(HAND_KEY) });
+  assert.deepEqual({ room: mark.room, hand: mark.hand }, { room: hashText(room), hand: s.storage.getItem(HAND_KEY) });
+  assert.ok(Number.isFinite(mark.since), 'since when this tab is in the room');
   assert.ok(!JSON.stringify(mark).includes(room), 'the room\'s id is not kept in the history');
   s.codesign.stop();
   s.store.apply('Twist', (d) => { d.form.twist.degrees = 30; });

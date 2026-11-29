@@ -78,11 +78,13 @@ function key(design) {
   return JSON.stringify(rest);
 }
 
-// Which room a step was made in, and by which tab's hand (slice 4): the room as a hash of its id,
-// which is the pot's key and is not kept in the history. Null for anything else.
+// Which room a step was made in, by which tab's hand, and since when that tab was in it (slice 4):
+// the room as a hash of its id, which is the pot's key and is not kept in the history. Null for
+// anything else.
 function markOf(mark) {
   const ok = (v) => typeof v === 'string' && v.length > 0 && v.length <= 64;
-  return mark && typeof mark === 'object' && ok(mark.room) && ok(mark.hand) ? { room: mark.room, hand: mark.hand } : null;
+  if (!mark || typeof mark !== 'object' || !ok(mark.room) || !ok(mark.hand)) return null;
+  return { room: mark.room, hand: mark.hand, since: Number.isFinite(mark.since) ? mark.since : 0 };
 }
 
 // The room's step a step came from, as given; null for anything else.
@@ -220,12 +222,22 @@ export function createStore({ design, history = null, printer = null, label = 'S
   let roomMark = null;
   let myHand = null;
 
-  // A step another tab of this browser made in a room this tab was in too. The room brought it
-  // here already, as that hand's step, so the shared history's copy would list it twice.
+  // A step another tab of this browser made in a room while this tab was in it too. The room
+  // brought it here already, as that hand's step, so the shared history's copy would list it
+  // twice. While this tab was in: from its joining (the mark's since) to its last step there,
+  // which is never before the room's copy of the other tab's step; or from its joining on, while
+  // it is still in. Steps from before it joined or after it left came only through the history.
   function echoed(step) {
     if (!myHand || !step.mark || step.mark.hand === myHand) return false;
-    if (roomMark?.room === step.mark.room) return true;
-    return steps.some((s) => s.mark?.hand === myHand && s.mark.room === step.mark.room);
+    const { room } = step.mark;
+    if (roomMark?.room === room && step.time >= roomMark.since) return true;
+    const last = new Map();
+    for (const s of steps) {
+      if (s.mark?.hand !== myHand || s.mark.room !== room) continue;
+      last.set(s.mark.since, Math.max(last.get(s.mark.since) ?? -Infinity, s.time));
+    }
+    for (const [since, until] of last) if (step.time >= since && step.time <= until) return true;
+    return false;
   }
 
   // Persistence bookkeeping: steps changed since the last save.
@@ -575,7 +587,7 @@ export function createStore({ design, history = null, printer = null, label = 'S
      * @param {{ room: string, hand: string } | null} mark  room: a hash of the room's id
      */
     setRoomMark(mark) {
-      roomMark = markOf(mark);
+      roomMark = markOf(mark && { ...mark, since: Date.now() });
       if (roomMark) myHand = roomMark.hand;
       const current = steps[pointer];
       const kept = steps.filter((s) => s === current || !echoed(s));
