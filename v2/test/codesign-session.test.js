@@ -315,3 +315,24 @@ test('a copied tab gets a hand of its own; a reload keeps its hand', async () =>
   again.socket().open();
   assert.equal(again.socket().sent[0].hand, hand);
 });
+
+// Final review M3: the working note does not stay up over a line that is down.
+test('a lost line takes the working note down; a welcome with the burst still open puts it back', async () => {
+  const s = session();
+  const done = s.codesign.start();
+  s.socket().open();
+  s.socket().say(s.welcome());
+  await done;
+  const step = { id: 2, by: AI, kind: 'burst', summary: 'A twist', open: true };
+  s.socket().say({ t: 'ai' });
+  s.socket().say({ t: 'change', seq: 2, mine: false, step, fields: [{ path: 'form.twist.degrees', value: 30 }], corrections: [] });
+  assert.equal(s.codesign.state.working, true);
+  s.events.length = 0;
+  s.socket().drop();
+  assert.deepEqual([s.codesign.state.status, s.codesign.state.working], ['lost', false]);
+  assert.ok(s.events.includes('state'));
+  s.fire(1000);
+  s.socket().open();
+  s.socket().say(s.welcome({ seq: 2, ai: true, working: { by: AI, summary: 'A twist' }, design: s.store.state.design }));
+  assert.deepEqual([s.codesign.state.status, s.codesign.state.working], ['joined', true]);
+});

@@ -238,8 +238,11 @@ export function createCodesign({
   return {
     /** @returns {CodesignState} */
     get state() {
+      const status = statusNow();
       return {
-        room, link, status: statusNow(), working: Boolean(sync?.working),
+        // While the line is down nobody can tell whether the AI is still at work (final review M3):
+        // the note comes back with the welcome, which says whether its burst is still open.
+        room, link, status, working: Boolean(sync?.working) && (status === 'joined' || status === 'waiting'),
         whole: noticeWhole || linkWhole, usesImage: usesImage(store.state.design),
       };
     },
