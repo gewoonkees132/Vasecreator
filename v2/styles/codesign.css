@@ -51,6 +51,7 @@
 .codesign-status.is-lost .codesign-status-dot { background: var(--c-warn); }
 .codesign-setup { font-size: 13px; padding: 0 var(--space-2); }
 .codesign-start, .codesign-stop, .codesign-reload, .codesign-pot { justify-self: start; }
+.codesign-more { justify-self: start; color: var(--c-primary-dark); font-size: 13px; text-underline-offset: 2px; }
 .codesign-sub { display: flex; align-items: center; gap: var(--space-1); margin-left: calc(var(--space-2) * -1); }
 .codesign-subtitle { font-size: 13px; font-weight: 600; }
 .codesign-apps { margin: 0; padding-left: var(--space-4); font-size: 13px; line-height: 1.4; display: grid; gap: var(--space-1); }

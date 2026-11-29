@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WORDS, hasAi, noticeRows, partLetters, stepWords, usesImage, whoOf } from '../ui/codesign-words.js';
+import { WORDS, hasAi, noticeRows, partLetters, setupHelpHref, stepWords, usesImage, whoOf } from '../ui/codesign-words.js';
 
 const NOW = 10_000_000;
 const AI = { kind: 'ai', name: 'Claude <b>' };
@@ -70,4 +70,12 @@ test('a pot uses an image when its Morph is one or it carries one', () => {
   assert.equal(usesImage({ form: { morph: { map: 'img:0123456789abcdef' } }, assets: {} }), true);
   assert.equal(usesImage({ form: {}, assets: { 'img:0123456789abcdef': { kind: 'image' } } }), true);
   assert.equal(usesImage(null), false);
+});
+
+test('the set-up has no link out while discovery is off', () => {
+  assert.equal(setupHelpHref(false), null);
+});
+test('and one to the page for people when it is on', () => {
+  assert.equal(setupHelpHref(true), '/with-an-ai/');
+  assert.equal(WORDS.setupMore, 'More help');
 });

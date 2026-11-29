@@ -7,7 +7,8 @@
 
 import { designLink } from '../store/link.js';
 import { cardClosed, cardOpened, onOtherCard } from './cards.js';
-import { WORDS } from './codesign-words.js';
+import { DISCOVERY_ON } from '../core/discovery.js';
+import { setupHelpHref, WORDS } from './codesign-words.js';
 import { labelIcon } from './press-label.js';
 
 const BACK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m15 18-6-6 6-6"/></svg>';
@@ -186,7 +187,14 @@ export function mountCodesign(host, ctx) {
       p(WORDS.setupPaid, 'codesign-text codesign-quiet'),
       p(WORDS.setupNoConnector, 'codesign-text codesign-quiet'),
       potButton,
+      ...moreHelp(),
     ];
+  }
+
+  // More help: the page for people, there only once discovery is on (C104).
+  function moreHelp() {
+    const href = setupHelpHref(DISCOVERY_ON);
+    return href ? [el('a', { class: 'codesign-more', href, target: '_blank', rel: 'noopener', text: WORDS.setupMore })] : [];
   }
 
   function render() {

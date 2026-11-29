@@ -5,6 +5,7 @@
 // is a draft for the owner.
 
 import { correctionText } from '../core/corrections.js';
+import { SITE } from '../core/discovery.js';
 import { SETUP_APPS, SETUP_PAID } from '../core/discovery-words.js';
 import { PARTS, PART_LETTERS, PART_NAMES, partOf } from '../core/fields.js';
 import { relativeTime } from '../store/store.js';
@@ -45,6 +46,8 @@ export const WORDS = Object.freeze({
   setupApps: SETUP_APPS,
   setupPaid: SETUP_PAID,
   setupNoConnector: 'No connector? Copy this pot as a link and paste that instead.',
+  // The link to the page for people, shown only once discovery is on (C104).
+  setupMore: 'More help',
   copyPot: 'Copy pot link',
   potCopied: 'Pot link copied.',
   potTooBig: 'This pot is too big for a link.',
@@ -56,6 +59,16 @@ export const WORDS = Object.freeze({
   keptYours: 'Kept your own changes: ',
   tooOld: 'This is too far back to undo here. The top bar\'s undo still works.',
 });
+
+/**
+ * Where the set-up's More help goes: the page for people, which exists only
+ * once discovery is on (D93). Off, there is no link at all.
+ * @param {boolean} on DISCOVERY_ON
+ * @returns {string | null}
+ */
+export function setupHelpHref(on) {
+  return on ? SITE.help : null;
+}
 
 /** Who made a step, in a word: never the AI's own name here, which is its own text. */
 export function whoOf(by) {
