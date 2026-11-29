@@ -94,7 +94,12 @@ async function check(args) {
   } catch (e) {
     problems.push(`/: ${e.message}`);
   }
-  if (problems.length) fail(problems.join('\n'));
+  // Not process.exit: on Windows, exiting while fetch's sockets still close can
+  // crash Node (a libuv assertion, exit code 0xC0000409) instead of exiting 1.
+  if (problems.length) {
+    console.error(problems.join('\n'));
+    process.exitCode = 1;
+  }
 }
 
 const args = process.argv.slice(2);
