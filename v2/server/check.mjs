@@ -2,19 +2,25 @@
 // tools a design takes, a browser's side of a room, and the app served beside
 // them. One line per check; the first failure ends the run with exit code 1.
 //
-//   node check.mjs [base] [--address-only]     (default http://localhost:8787)
+//   node check.mjs [base] [--address-only] [--bases <list>]     (default http://localhost:8787)
 //
 // --address-only skips the checks that ask for the app's files: the release
 // address answers only /mcp and /room/, the site itself is served elsewhere.
+// --bases is the Worker's BASE_PATH, comma-separated with an empty entry for
+// the root (',/v2' from the swap on): the address must answer under each one,
+// on the base's own host. Without it, under the base given alone.
 // Needs Node 22 or newer, for its own WebSocket.
 
 import { readFileSync } from 'node:fs';
 import { DESIGN_VERSION } from '../core/design.js';
+import { DISCOVERY_ON, SITE, siteUrl } from '../core/discovery.js';
 import { PROTOCOL_VERSION, QUIET_MS } from './room.js';
 
 const args = process.argv.slice(2);
 const addressOnly = args.includes('--address-only');
-const base = (args.find((a) => !a.startsWith('--')) ?? 'http://localhost:8787').replace(/\/+$/, '');
+const basesAt = args.indexOf('--bases');
+const basesArg = basesAt < 0 ? null : (args[basesAt + 1] ?? '');
+const base = (args.find((a, i) => !a.startsWith('--') && (basesAt < 0 || i !== basesAt + 1)) ?? 'http://localhost:8787').replace(/\/+$/, '');
 const preset = JSON.parse(readFileSync(new URL('../library/presets.json', import.meta.url), 'utf8')).presets[0];
 const MODERN = '2026-07-28';
 const LEGACY = '2025-06-18';
@@ -237,6 +243,44 @@ await check('a socket of another protocol version is asked to reload', async () 
   old.close();
   first.close();
   second.close();
+});
+
+// While discovery is off there is no card (D93). On the site, a path no route
+// sends to the Worker gets the site's own answer, which may be a page: what
+// matters is that no card comes back. Once on, the card names the one address.
+await check(`GET /mcp/server-card: ${DISCOVERY_ON ? 'the card' : 'no card while discovery is off'}`, async () => {
+  if (!DISCOVERY_ON) {
+    const response = await get('/mcp/server-card');
+    const type = response.headers.get('Content-Type') ?? '';
+    await response.text();
+    expect(!type.startsWith('application/mcp-server-card+json'), 'a server card answered');
+    return `HTTP ${response.status}`;
+  }
+  const response = await fetch(`${base}/mcp/server-card`);
+  const card = await response.json();
+  expect(response.status === 200, `HTTP ${response.status}`);
+  expect(response.headers.get('Content-Type') === 'application/mcp-server-card+json', `type ${response.headers.get('Content-Type')}`);
+  expect(response.headers.get('Access-Control-Allow-Origin') === '*', 'no CORS');
+  expect(card.remotes?.[0]?.url === siteUrl(SITE.mcp), `url ${card.remotes?.[0]?.url}`);
+  return card.remotes[0].url;
+});
+
+await check('the address answers under each base', async () => {
+  const origin = new URL(base).origin;
+  const own = new URL(base).pathname.replace(/\/+$/, '');
+  const bases = basesArg === null ? [own] : basesArg.split(',').map((b) => b.trim().replace(/\/+$/, ''));
+  for (const b of bases) {
+    const meta = { 'io.modelcontextprotocol/protocolVersion': MODERN, 'io.modelcontextprotocol/clientCapabilities': {}, 'io.modelcontextprotocol/clientInfo': CLIENT };
+    const response = await fetch(`${origin}${b}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': MODERN, 'Mcp-Method': 'tools/list' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: nextId++, method: 'tools/list', params: { _meta: meta } }),
+    });
+    const body = await response.json().catch(() => null);
+    expect(response.status === 200 && Array.isArray(body?.result?.tools), `${b || '(the root)'}/mcp: HTTP ${response.status}`);
+    expect(response.headers.get('X-Robots-Tag') === 'noindex', `${b || '(the root)'}/mcp has no noindex`);
+  }
+  return bases.map((b) => `${b}/mcp`).join(', ');
 });
 
 if (addressOnly) {

@@ -23,9 +23,14 @@
     // so a page opened there needs its room beside it too.
     { "pattern": "www.vasecreator.com/v2/mcp", "zone_name": "vasecreator.com" },
     { "pattern": "www.vasecreator.com/v2/room/*", "zone_name": "vasecreator.com" }
+    // At the swap, and not before (D93, C101): the routes vasecreator.com/mcp,
+    // /mcp/* and /room/* on both hostnames, beside these four, as
+    // docs/design/v2-discovery-checklist.md lists them.
   ],
   "vars": {
-    // The Worker is mounted below /v2: /v2/mcp and /v2/room/<room id>.
+    // The Worker is mounted below /v2: /v2/mcp and /v2/room/<room id>. A comma-separated
+    // list, an empty entry for the root: ",/v2" from the swap on (server/paths.js).
+    // `wrangler dev --var` cannot carry a comma; try it with --env-file (README.md).
     "BASE_PATH": "/v2",
     // Where a link the tools hand over opens the app.
     "APP_URL": "https://vasecreator.com/v2/",

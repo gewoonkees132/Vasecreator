@@ -12,7 +12,7 @@ npm install            # Wrangler, the only dependency
 npx wrangler dev       # http://localhost:8787, no Cloudflare account needed
 ```
 
-In a second terminal: `node v2/server/check.mjs http://localhost:8787`. It runs seventeen checks, each on its own line, and exits 1 on the first failure (it needs Node 22 or newer, for its WebSocket):
+In a second terminal: `node v2/server/check.mjs http://localhost:8787`. It runs nineteen checks, each on its own line, and exits 1 on the first failure (it needs Node 22 or newer, for its WebSocket):
 
 1. a 2025 `initialize` and `tools/list`;
 2. a 2026 `server/discover`;
@@ -24,10 +24,12 @@ In a second terminal: `node v2/server/check.mjs http://localhost:8787`. It runs 
    - `change_design` over `/mcp` on that room reaches both sockets as a `change`, and about ten seconds later as a `closed`: the room's alarm ended the AI's quiet burst;
    - the bare text `ping` is answered `pong`: how a browser tells a dead line from a quiet one;
    - a `hello` with another protocol version gets `{ "t": "reload" }`;
-6. `GET /` (the app) and `GET /server/worker.js` (404);
-7. `GET /main.js` (a static file, with `noindex`), and 404 for the files left out: `/test/…`, `/package.json`, `/ARCHITECTURE.md`, `/server/node_modules/…` and `/_headers`.
+6. `GET /mcp/server-card`: no card while discovery is off (`core/discovery.js`, `DISCOVERY_ON`); once it is on, the card, naming `https://vasecreator.com/mcp`;
+7. the address answers under each base: with `--bases <list>` (the Worker's `BASE_PATH`, `,/v2` from the swap on) under each one, else under the base given;
+8. `GET /` (the app) and `GET /server/worker.js` (404);
+9. `GET /main.js` (a static file, with `noindex`), and 404 for the files left out: `/test/…`, `/package.json`, `/ARCHITECTURE.md`, `/server/node_modules/…` and `/_headers`.
 
-Every HTTP check also asks for `X-Robots-Tag: noindex`. With `--address-only` after the address, the run stops after the socket checks: use it where the Worker serves the address and not the app's files.
+Every HTTP check also asks for `X-Robots-Tag: noindex`. With `--address-only` after the address, the run stops after the card and the bases: use it where the Worker serves the address and not the app's files.
 
 `http://localhost:8787/` is the app. A `link` from a tool opens there, live: the page joins the pot's room.
 
@@ -63,8 +65,15 @@ To try it on this machine:
 
 ```
 npx wrangler dev -c wrangler.production.jsonc --port 8788 --var APP_URL:http://localhost:8788/v2/
-node check.mjs http://localhost:8788/v2 --address-only    # thirteen checks: the address and the sockets
+node check.mjs http://localhost:8788/v2 --address-only    # fifteen checks: the address, the sockets, the card and the base
 npx wrangler deploy -c wrangler.production.jsonc --dry-run --outdir dist
+```
+
+The swap mounts it at the root and at `/v2` at once (`BASE_PATH` `,/v2`, `server/paths.js`), so links from before the swap keep working. `--var` cannot carry the comma, so try it with a file `bases.env` outside the repository that holds `BASE_PATH=",/v2"` and `APP_URL="http://localhost:8788/"`:
+
+```
+npx wrangler dev -c wrangler.production.jsonc --port 8788 --env-file <path to bases.env>
+node check.mjs http://localhost:8788 --address-only --bases ,/v2    # in Git Bash, MSYS_NO_PATHCONV=1 first
 ```
 
 Deploying it happens only with the owner's yes. After a deploy, `node check.mjs https://vasecreator.com/v2 --address-only` must pass, and `https://vasecreator.com/` and `/v2/` must answer as before.

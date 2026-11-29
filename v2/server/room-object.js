@@ -173,7 +173,8 @@ export class Room extends DurableObject {
       send(server, { t: 'full' });
       server.close(TRY_LATER, 'full');
     }
-    return new Response(null, { status: 101, webSocket: client });
+    // Every answer keeps search engines out, the socket's opening too (final review M10).
+    return new Response(null, { status: 101, webSocket: client, headers: { 'X-Robots-Tag': 'noindex' } });
   }
 
   async webSocketMessage(ws, text) {

@@ -9,6 +9,7 @@ import presetsFile from '../library/presets.json';
 import { SERVER_INSTRUCTIONS } from '../core/guide.js';
 import { readLinkHash } from '../core/link.js';
 import { handleMcp, LEGACY, MAX_BODY_BYTES, MODERN } from './mcp.js';
+import { cardResponse, firstBase, pathBelow } from './paths.js';
 import { library, Room } from './room-object.js';
 import { PROTOCOL_VERSION } from './room.js';
 import { callTool, newRoomId, TOOLS } from './tools.js';
@@ -42,17 +43,12 @@ export default {
   },
 };
 
-// The path below the base the Worker is mounted on (BASE_PATH, '/v2' at release; none on the preview), else null.
-function pathBelow(url, env) {
-  const base = env.BASE_PATH ?? '';
-  if (!base) return url.pathname;
-  return url.pathname.startsWith(`${base}/`) ? url.pathname.slice(base.length) : null;
-}
-
 async function route(request, env) {
   const url = new URL(request.url);
-  const path = pathBelow(url, env);
+  // BASE_PATH: '/v2' at release, ',/v2' (the root and /v2) from the swap on (C101), none on the preview.
+  const path = pathBelow(url.pathname, env.BASE_PATH);
   if (path === '/mcp') return mcp(request, env, url);
+  if (path === '/mcp/server-card') return card(request);
   const room = path === null ? null : ROOM_PATH.exec(path);
   if (room) return socket(request, env, url, room[1]);
   if (path === '/robots.txt') return new Response(ROBOTS, { headers: { 'Content-Type': 'text/plain; charset=utf-8', ...NOINDEX } });
@@ -104,6 +100,12 @@ async function socket(request, env, url, id) {
   return response;
 }
 
+// The server card (C102), there only once discovery is on: until then a 404 like any other.
+function card(request) {
+  const out = cardResponse(request.method, request.headers);
+  return new Response(out.body, { status: out.status, headers: out.headers });
+}
+
 async function mcp(request, env, url) {
   if (!(await withinLimit(request, env))) {
     // The body is not read, so the line can only name what the headers say.
@@ -116,7 +118,7 @@ async function mcp(request, env, url) {
   // Per pot, 60 tool calls a minute, whoever makes them: everyone in one chat app shares a
   // sender, so the pot is the better key. Per sender, 20 new pots a minute.
   const limits = { room: (id) => within(env.PER_ROOM, id), start: () => within(env.PER_START, senderOf(request)) };
-  const appUrl = env.APP_URL ?? new URL(`${env.BASE_PATH ?? ''}/`, request.url).href;
+  const appUrl = env.APP_URL ?? new URL(`${firstBase(env.BASE_PATH)}/`, request.url).href;
   const out = await handleMcp(
     { method: request.method, headers: request.headers, text: async () => (body = await readCapped(request)) },
     {
