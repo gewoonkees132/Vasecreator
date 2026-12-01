@@ -50,13 +50,14 @@ export const TILES = Object.freeze({
 
 /**
  * A design with a Pattern drawn from `recipe` (carried in its assets): a
- * quarter bead deep, nodes 3 mm apart, from 6 to 24 mm, crisp, no fade.
+ * quarter bead deep, nodes 3 mm apart, from 6 to 24 mm, crisp, no fade, centred.
  */
 export function withPattern(d, recipe = TILES.zigzag, patch = {}) {
   d.assets = { ...(d.assets ?? {}), 'user:tile': { kind: 'recipe', name: 'Tile', recipe } };
   d.pattern = {
     drawing: 'user:tile', depthMm: 0.75, density: { by: 'spacing', spacingMm: 3, points: 96 },
-    fromMm: 6, toMm: 24, fade: { shape: 'even', amount: 1 }, softenCells: 0, ...patch,
+    // Centred, as these tests measure it; a Pattern that names no sits is Inset (#15).
+    fromMm: 6, toMm: 24, fade: { shape: 'even', amount: 1 }, softenCells: 0, sits: 'centre', ...patch,
   };
   return d;
 }

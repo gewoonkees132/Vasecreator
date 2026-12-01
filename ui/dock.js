@@ -245,7 +245,7 @@ export function mountDock(el, ctx, frame) {
       t.btn.setAttribute('aria-pressed', String(on));
       if (on) selected = t.btn;
       // The one on the pot at its own spacing, the others at their defaults (a saved one at its own).
-      if (t.canvas && t.entry) drawLayerEntry(t, t.entry, d, SWATCH, on && r ? r.spacingMinMm : t.entry.saved ? savedSpacingMm(d, t.entry.saved) : undefined);
+      if (t.canvas && t.entry) drawLayerEntry(t, t.entry, d, SWATCH, on && r ? r.spacingMm : t.entry.saved ? savedSpacingMm(d, t.entry.saved) : undefined);
     }
     return selected;
   }
@@ -409,7 +409,7 @@ export function mountDock(el, ctx, frame) {
         setText(c.value, info.name);
         c.btn.setAttribute('aria-label', `Pattern: ${info.name}`);
         c.swatch.canvas.classList.toggle('is-none', !info.entry);
-        if (info.entry) drawLayerEntry(c.swatch, info.entry, state.design, CHIP_SWATCH, readoutOf(state.design, library)?.spacingMinMm);
+        if (info.entry) drawLayerEntry(c.swatch, info.entry, state.design, CHIP_SWATCH, readoutOf(state.design, library)?.spacingMm);
         else clearSwatch(c.swatch);
       } else {
         const name = toolName(t, state);

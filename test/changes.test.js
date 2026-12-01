@@ -29,7 +29,7 @@ test('options, angles, points', () => {
   assert.deepEqual(describeChange(...edit((d) => { deleteKnot(d, 1); }))[0].lines, ['Point removed']);
 });
 test('rules go with their part, meta with none', () => {
-  assert.deepEqual(describeChange(...edit((d) => { d.rules.overhangLimitDeg = 50; })), [{ part: 'shape', lines: ['Overhang limit 45 → 50°'] }]);
+  assert.deepEqual(describeChange(...edit((d) => { d.rules.restShare = 0.5; })), [{ part: 'shape', lines: ['Bead resting 0.25 → 0.5'] }]);
   assert.deepEqual(changedParts(...edit((d) => { d.meta.name = 'Other'; })), []);
 });
 test('two parts, in the journey\'s order, and long lists are cut', () => {

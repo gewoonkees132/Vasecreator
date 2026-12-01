@@ -54,15 +54,17 @@ test('normalise clamps, sorts and spaces the knots', () => {
 });
 
 test('normalise fills the warning rules and holds them in their limits', () => {
-  assert.deepEqual(normaliseDesign({}).rules, { overhangLimitDeg: 45, supportRatio: 0.7, curveRatio: 0.5 });
+  assert.deepEqual(normaliseDesign({}).rules, { restShare: 0.25, supportRatio: 0.7, curveRatio: 0.5 });
   assert.deepEqual(normaliseDesign({ rules: 'x' }).rules, defaultDesign().rules);
-  const low = normaliseDesign({ rules: { overhangLimitDeg: 1, supportRatio: 0, curveRatio: 0 } }).rules;
-  assert.deepEqual(low, { overhangLimitDeg: 5, supportRatio: 0.1, curveRatio: 0.1 });
-  const high = normaliseDesign({ rules: { overhangLimitDeg: 90, supportRatio: 3, curveRatio: 9 } }).rules;
-  assert.deepEqual(high, { overhangLimitDeg: 80, supportRatio: 1, curveRatio: 1.5 });
-  // Layers per bump are whole layers; the other rules keep what was set.
-  const set = normaliseDesign({ rules: { overhangLimitDeg: 52, supportRatio: 0.35, curveRatio: 0.65, layersPerBump: 2.6 } }).rules;
-  assert.deepEqual(set, { overhangLimitDeg: 52, supportRatio: 0.35, curveRatio: 0.65 }, 'layers per bump went with the Detailed morph');
+  const low = normaliseDesign({ rules: { restShare: 0, supportRatio: 0, curveRatio: 0 } }).rules;
+  assert.deepEqual(low, { restShare: 0.05, supportRatio: 0.1, curveRatio: 0.1 });
+  const high = normaliseDesign({ rules: { restShare: 1, supportRatio: 3, curveRatio: 9 } }).rules;
+  assert.deepEqual(high, { restShare: 0.95, supportRatio: 1, curveRatio: 1.5 });
+  // Layers per bump went with the Detailed morph; the other rules keep what was set.
+  const set = normaliseDesign({ rules: { restShare: 0.4, supportRatio: 0.35, curveRatio: 0.65, layersPerBump: 2.6 } }).rules;
+  assert.deepEqual(set, { restShare: 0.4, supportRatio: 0.35, curveRatio: 0.65 }, 'layers per bump went with the Detailed morph');
+  // A design from before the rest share (#10): its overhang limit in degrees is dropped, and it takes the standard share.
+  assert.deepEqual(normaliseDesign({ rules: { overhangLimitDeg: 30, supportRatio: 0.7, curveRatio: 0.5 } }).rules, { restShare: 0.25, supportRatio: 0.7, curveRatio: 0.5 });
 });
 
 test('the height scales knots that stop short of it', () => {
@@ -96,7 +98,7 @@ test('designsEqual ignores meta', () => {
 
 test('LIMITS give min, max and step for every edited field', () => {
   for (const key of ['height', 'width', 'depth', 'depthRatio', 'cornerRounding', 'twist', 'knotZ', 'knotR', 'tension', 'cornerMm',
-    'fromMm', 'toMm', 'amount', 'beadWidthMm', 'layerHeightMm', 'overhangLimitDeg',
+    'fromMm', 'toMm', 'amount', 'beadWidthMm', 'layerHeightMm', 'restShare',
     'rampPoints', 'angleDeg', 'baseLayers', 'spacingRatio', 'holeDiameter', 'wallSpacingMm',
     'patternDepthMm', 'spacingMm', 'points', 'softenCells', 'supportRatio', 'curveRatio']) {
     const l = LIMITS[key];

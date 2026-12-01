@@ -4,9 +4,16 @@
 // they never block designing. Print-time checks run in Prepare print, where
 // errors (off the bed, G-code sanity) block the export and everything else is
 // advice. Messages are plain and give heights in mm, never layer numbers.
+//
+// A finding has a severity: 'error' blocks the export, 'warning' is
+// something to fix, and 'info' is a note, something to know. The Pattern's
+// bead support is a note (#11): clay bridges, so a bead of the Pattern that
+// hangs free of the one below usually prints.
 
 /** Issue bits per point (ARCHITECTURE.md). */
 export const ISSUE = Object.freeze({ overhang: 1, finePattern: 2, narrow: 4, bed: 8, support: 16 });
+
+import { leanLimitDeg } from './design.js';
 
 // Layer kinds as numbers, to stay free of an import cycle with toolpath.js.
 const OUTER = 1;
@@ -153,7 +160,7 @@ function markBed(tp, printer, w) {
  */
 export function designChecks(tp, design, printer) {
   const { beadWidthMm: w, layerHeightMm: h } = design.layers;
-  const { overhangLimitDeg, curveRatio } = design.rules;
+  const { curveRatio } = design.rules;
   markCurvature(tp, curveRatio * w);
   const offBed = markBed(tp, printer, w);
   const warnings = [];
@@ -162,17 +169,18 @@ export function designChecks(tp, design, printer) {
   if (overhang) {
     warnings.push({
       id: 'overhang', severity: 'warning', bit: ISSUE.overhang,
-      message: `Leans past ${overhangLimitDeg}° ${describeHeights(heightRanges(overhang, tp.layerZ))}`,
+      message: `Leans past ${Math.round(leanLimitDeg(design))}° ${describeHeights(heightRanges(overhang, tp.layerZ))}`,
     });
   }
 
   // Bead support (D43): a bead of the Pattern, or of the layer on top of it,
   // sits more than rules.supportRatio of a bead width off the bead below.
+  // A note, not a warning (#11): there the bead bridges.
   const support = flaggedLayers(tp, ISSUE.support);
   if (support) {
     warnings.push({
-      id: 'support', severity: 'warning', bit: ISSUE.support,
-      message: `Bead not supported ${describeHeights(heightRanges(support, tp.layerZ))}`,
+      id: 'support', severity: 'info', bit: ISSUE.support,
+      message: `Pattern bridges ${describeHeights(heightRanges(support, tp.layerZ))}`,
     });
   }
 

@@ -89,9 +89,9 @@ test('an AI\'s change shows as it arrives and becomes one marked step when the b
 });
 test('an AI\'s correction is kept on its step', () => {
   const { room, me } = started();
-  room.ai('change', { partial: { form: { height: 2000 } }, summary: 'As tall as it goes', done: true });
+  room.ai('change', { partial: { form: { height: 5000 } }, summary: 'As tall as it goes', done: true });
   room.deliver();
-  assert.deepEqual(me.store.currentStep().corrections, [{ path: 'form.height', text: 'Asked Height 2000 mm, made 1000 mm: at most 1000 mm' }]);
+  assert.deepEqual(me.store.currentStep().corrections, [{ path: 'form.height', text: 'Asked Height 5000 mm, made 3000 mm: at most 3000 mm' }]);
 });
 test('two browsers: one drags, the other gets one step marked guest and the same pot', () => {
   const { room, me } = started();

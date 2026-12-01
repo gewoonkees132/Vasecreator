@@ -28,7 +28,7 @@ function patternInfo(m) {
   if (!lp) return null;
   return {
     nodes: lp.nodes, columns: lp.columns, rows: lp.rows, repeats: lp.repeats,
-    spacingMinMm: lp.spacingMinMm, spacingMaxMm: lp.spacingMaxMm, clamped: lp.clamped,
+    spacingMm: lp.spacingMm, spacingMinMm: lp.spacingMinMm, spacingMaxMm: lp.spacingMaxMm, clamped: lp.clamped,
     pointsPerLayer: m.patternPoints,
   };
 }

@@ -34,6 +34,17 @@ Read these first: `docs/design/v2-design-brainstorm.md` (the approved design, ca
 - **UI:** `ui/sections/detail.js` is deleted; Shape's parts are size, footprint, twist, curve, points and morph. The dock's Morph is a plain `sheet` tool again (no `group`, no `patterns` kind, no `view.slot` or `view.morphKind`). `ui/swatch.js` keeps `drawBitmapSwatch`. `ui/pattern-actions.js` keeps the Pattern's functions; the one target is `{ kind: 'pattern' }`. The gizmos' modes are `'pattern'`, `'seam'` or null.
 - **Storage:** My patterns holds `kind: 'pattern'` entries only; a stored `kind: 'detail'` record is ignored, not deleted.
 
+**The review of 2026-11-30 (issues #8 to #26) is built in part on branch `claude/pattern-pot-printing-review-dszhic`, not merged.** The design stays version 6. Where a paragraph below says otherwise, this is what holds:
+- **Overhang (#10).** `rules.overhangLimitDeg` is gone; the rule is `rules.restShare` (0.05–0.95, standard `DEFAULT_REST_SHARE` 0.25): the share of a bead's width that must lie on the bead below. `leanLimitMm(design)` is `(1 − restShare) × bead width`, the most a layer may move sideways, measured before the Pattern as it always was; `leanLimitDeg(design)` is the angle that follows from it and the layer height, a readout (the warning's words, the warnings card's line). A design saved with `overhangLimitDeg` drops it and takes the standard share.
+- **Bridging (#11).** The Pattern's bead support (`ISSUE.support`, `rules.supportRatio`) is a finding of severity `info`, a note: "Pattern bridges at …". Notes are listed in the warnings card and can be picked to colour their beads (`COLOR_NOTE`), but the chip counts warnings and errors only (`counted()` in `ui/rules.js`). An AI's answer carries them apart, as `notes` beside `warnings` (`server/room.js`).
+- **Caps (#12).** `LIMITS`: height, width and depth to 3000 mm, a point's radius to 1500 mm, bead width to 40 mm, layer height to 25 mm, and what scales with them. A slider keeps a readable track and takes typed values past it (`fieldMin`, `fieldMax` in `ui/controls.js`).
+- **No base (#13).** `base.layers` is 0 in a new design and in every preset. `BASE_START_LAYERS` (2) is what the Base switch starts a base with; `setBase(draft, on)` in `ui/dock-tools.js` is the one function both the panel's switch and the dock's Base tool use. Without a base the Base step shows the switch alone (`applies`).
+- **Spacing (#14).** The Pattern's spacing is measured on the average layer of its range (`patternLayout`: `perimeterMm`, `spacingMm`; `nodesAround` takes the nearest whole number of tiles). `SPACING_BEADS` is half a bead to three, one to start; `DEFAULT_SPACING_MM` is gone. `spacingMinMm` and `spacingMaxMm` stay as the narrowest and the widest layer's.
+- **Pattern standards (#15).** A Pattern that names no `sits` is `DEFAULT_SITS`, `'inset'`; Soften is at most 1 cell. A saved Pattern in My patterns without a `sits` stays centred (`store/assets.js`).
+- **Twist (#16)** is a slider, −180° to 180°, snapping every 5° (`TWIST_TRACK`, `TWIST_SNAP` in `ui/sections/shape.js`); typing takes ±720°. **Seam ramp (#17)** is 2 points at least.
+- **The guide (#8, #9, `GUIDE_VERSION` 3)** has `drawings` (how an AI writes a drawing of its own, with an example), `limits` (the least and most of every field with a limit, read from `LIMITS`) and `limitNotes`.
+- **Not built:** rows written top row first and the reasons for a refused drawing (#8), a pot's own numbers in every answer (#9), the seam stepping point by point (#17), and #18 to #26.
+
 **The standards (D61, D62, D64).** A new design and the presets start at an 8 mm bead and 5 mm layers. Every drawing starts two thirds of a bead deep (also the most) and with nodes 2 mm apart (`DEFAULT_SPACING_MM`, `defaultSpacingMm(beadWidthMm)` in `core/layer-pattern.js`; the spacing runs from a quarter bead to three beads). `drawingDefaults(design)` and `newPattern(design, drawing)` take no per-drawing defaults any more, and the starter library carries none.
 
 **The mobile stage (a design iteration, M1–M12, awaiting the owner's check) is built:** on a phone the pot is the stage. The canvas fills the window, the chips sit in the top bar, and a slim dock above the step bar replaces the controls area. The dock holds a row of tools with their values and one big control for the chosen tool (a ruler dial, option buttons, the swatch carousel or a hint); its *Next* went with the pattern studio (D49), so the tool row has the whole width. The full settings are an optional sheet. Handles on the pot set where the pattern runs (Pattern) and turn the seam (Layers & seam), on desktop too. The design is in [`docs/design/v2-mobile-stage.md`](docs/design/v2-mobile-stage.md) ("stage §…").
@@ -137,7 +148,7 @@ export function setWidth(d, mm), setDepth(d, mm)   // scale knot r to the widest
   "density": { "by": "spacing" | "points", "spacingMm": 3, "points": 96 },   // the face set last is the one used (D40)
   "fromMm": 16, "toMm": 144,          // its own range (D41); defaults to 8 mm to 10 mm below the rim
   "fade": { "shape": "even" | "fadesUp" | "fadesDown" | "middle" | "diagonal", "amount": 1 },
-  "softenCells": 0                    // a wrapping Gaussian blur, σ 0–2 cells (D42)
+  "softenCells": 0                    // a wrapping Gaussian blur, σ 0–1 cell (D42, #15)
 }
 ```
 
@@ -225,8 +236,8 @@ Warning = { id: string, severity: 'ok' | 'info' | 'warning' | 'error', bit: numb
 
 | id | Run by | Severity | Fails when |
 | --- | --- | --- | --- |
-| `overhang` | design | warning | the radial step to the point one layer below at the same u is more than h·tan(`rules.overhangLimitDeg`) (V2), measured without the Pattern (D43) |
-| `support` | design | warning | on the Pattern's layers and the layer on top of them, a bead sits more than `rules.supportRatio` × bead width off the bead below, every displacement counted (D43) |
+| `overhang` | design | warning | the radial step to the point one layer below at the same u is more than `leanLimitMm(design)`, (1 − `rules.restShare`) × bead width (#10; V2 had h·tan of a limit in degrees), measured without the Pattern (D43) |
+| `support` | design | info (a note, #11) | on the Pattern's layers and the layer on top of them, a bead sits more than `rules.supportRatio` × bead width off the bead below, every displacement counted (D43): there it bridges |
 | `finePattern` | design | warning | a bead-scale curve has a radius under `rules.curveRatio` × bead width (V6, half a bead by default; at a Pattern node the circle runs through the nodes either side, from `tp.nodes`), a layer hits the 1600-point cap, or a Detailed morph tile has fewer than `rules.layersPerBump` layers per bump (V5, two by default; the Pattern is exempt; with only this, the warning has bit 0) |
 | `narrow` | design | warning | a radius is under 2 × bead width; the wall is clamped to it (V7) |
 | `bed` | design, print | error (print: `ok` when it fits) | off the bed or above `maxHeightMm` (V1); the print check also counts the skirt, the park point, the prime lift and the end lift above the top |

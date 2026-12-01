@@ -348,8 +348,8 @@ test('a step says who made it and which part it changed', async () => {
 });
 test('opening keeps the corrections and who opened', () => {
   const store = createStore({ design: base, label: 'Start' });
-  const corrections = [{ path: 'form.height', asked: 2000, made: 1000, reason: 'at most 1000 mm' }];
-  store.open({ form: { height: 1000 }, meta: { name: 'Tall' } }, 'Opened: Tall', { corrections, by: { kind: 'ai', name: 'Claude' } });
+  const corrections = [{ path: 'form.height', asked: 5000, made: 3000, reason: 'at most 3000 mm' }];
+  store.open({ form: { height: 3000 }, meta: { name: 'Tall' } }, 'Opened: Tall', { corrections, by: { kind: 'ai', name: 'Claude' } });
   assert.deepEqual(store.currentStep().corrections, corrections);
   assert.deepEqual(store.currentStep().by, { kind: 'ai', name: 'Claude' });
   assert.deepEqual(store.currentStep().parts, ['shape']);
@@ -541,11 +541,11 @@ test('a step keeps the room\'s own step it came from, through storage too', asyn
   const db = await openDb();
   const store = createStore({ design: pot(), db, label: 'Start' });
   store.outside([{ path: TWIST, value: 30 }], { by: AI });
-  store.outsideStep({ label: 'Twisted', by: AI, room: { step: 4, mine: false }, corrections: [{ path: 'form.height', text: 'Asked Height 2000 mm, made 1000 mm: at most 1000 mm' }] });
+  store.outsideStep({ label: 'Twisted', by: AI, room: { step: 4, mine: false }, corrections: [{ path: 'form.height', text: 'Asked Height 5000 mm, made 3000 mm: at most 3000 mm' }] });
   await store.flush();
   const again = createStore({ design: pot(), history: await db.loadHistory(), db });
   const step = again.currentStep();
-  assert.deepEqual([step.room, step.by, step.corrections], [{ step: 4, mine: false }, AI, [{ path: 'form.height', text: 'Asked Height 2000 mm, made 1000 mm: at most 1000 mm' }]]);
+  assert.deepEqual([step.room, step.by, step.corrections], [{ step: 4, mine: false }, AI, [{ path: 'form.height', text: 'Asked Height 5000 mm, made 3000 mm: at most 3000 mm' }]]);
   assert.equal(again.history().at(-1).room, undefined);
 });
 

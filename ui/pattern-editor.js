@@ -922,7 +922,7 @@ function createSession(ctx, target, mode, returnFocus) {
     const d = store.state.design;
     const lh = d.layers.layerHeightMm;
     const r = targetDrawingId(d, target) === currentId() ? readoutOf(d, library) : comingReadout(d);
-    return { w: r ? r.spacingMinMm : drawingDefaults(d).density.spacingMm, h: lh };
+    return { w: r ? r.spacingMm : drawingDefaults(d).density.spacingMm, h: lh };
   }
 
   let tileImg = null;

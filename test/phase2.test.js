@@ -141,8 +141,9 @@ test('the morph changes the size and can lean past the overhang limit', () => {
   assert.ok(Math.abs(after.size.widthMm - before.size.widthMm - 20) < 0.5, `width ${before.size.widthMm} → ${after.size.widthMm}`);
   assert.ok(!before.warnings.some((w) => w.id === 'overhang'));
   assert.ok(!after.warnings.some((w) => w.id === 'overhang'), 'lobes are vertical');
-  // A strong lean over a short pot steps out more than the limit per layer.
-  const lean = cylinder({ height: 40, radius: 40 });
+  // A strong lean over a short pot steps out more than the limit per layer:
+  // 2 mm per mm up is 3 mm a layer, with 2.25 mm the most (#10).
+  const lean = cylinder({ height: 30, radius: 40 });
   lean.form.morph = { map: 'lib:lean@1', softnessMm: 0, strengthMm: 60, repeats: 1, blend: 1 };
   const leaning = computePreview(lean, { library });
   assert.ok(leaning.warnings.some((w) => w.id === 'overhang'));

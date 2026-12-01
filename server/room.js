@@ -208,7 +208,9 @@ function pot(s, env) {
     design: structuredClone(compactDesign(s.design)),
     size: { ...preview.size },
     controls: controlSize(s.design),
-    warnings: preview.warnings.filter((w) => w.severity !== 'ok').map(({ id, severity, message }) => ({ id, severity, message })),
+    // Warnings are to fix; notes (severity 'info': the Pattern bridges, #11) are to know.
+    warnings: preview.warnings.filter((w) => w.severity !== 'ok' && w.severity !== 'info').map(({ id, severity, message }) => ({ id, severity, message })),
+    notes: preview.warnings.filter((w) => w.severity === 'info').map(({ id, message }) => ({ id, message })),
     seq: s.seq,
     protocol: PROTOCOL_VERSION,
   };

@@ -17,8 +17,8 @@ const run = async (hash) => {
 const hashOf = (json) => `#design=${encodeURIComponent(JSON.stringify(json))}`;
 
 test('a design link opens, corrected, and leaves the address bar', async () => {
-  assert.deepEqual(await run(hashOf({ schema: 'vasecreator/design', meta: { name: 'Tall' }, form: { height: 2000 } })),
-    ['opened', [['open', 1000, 'Tall', 1], ['clear']]]);
+  assert.deepEqual(await run(hashOf({ schema: 'vasecreator/design', meta: { name: 'Tall' }, form: { height: 5000 } })),
+    ['opened', [['open', 3000, 'Tall', 1], ['clear']]]);
   assert.deepEqual(await run(hashOf({ form: { height: 120 } })), ['opened', [['open', 120, 'Design from a link', 0], ['clear']]]);
 });
 test('what is not a design, or newer than this app, leaves the last design open', async () => {

@@ -26,7 +26,10 @@ test('the header names the design, the draft printer, the profile hash and the d
   assert.ok(lines.includes(';LAYER_COUNT:34'));
   assert.ok(lines.includes('M83'));
   assert.ok(lines.includes(';LAYER:0') && lines.includes(';LAYER:33') && lines.includes(';Z:170.000'));
-  for (const t of ['WALL-OUTER', 'BASE', 'SKIRT', 'PRIME']) assert.ok(lines.includes(`;TYPE:${t}`), t);
+  for (const t of ['WALL-OUTER', 'SKIRT', 'PRIME']) assert.ok(lines.includes(`;TYPE:${t}`), t);
+  // The Classic vase has no base (#13); a pot with one says so.
+  assert.ok(!lines.includes(';TYPE:BASE'));
+  assert.ok(gcode(cylinder()).split('\n').includes(';TYPE:BASE'));
 });
 
 test('no NaN, no "-0.000", no heater codes, fixed decimals', () => {

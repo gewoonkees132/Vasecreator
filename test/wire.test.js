@@ -84,7 +84,7 @@ test('applyFields leaves its argument and every prototype alone, and normalises'
   const was = structuredClone(a);
   const out = applyFields(a, [{ path: 'form.height', value: 5000 }, { path: 'form.__proto__.polluted', value: 1 }, { path: 'constructor.prototype.polluted', value: 1 }]);
   assert.deepEqual(a, was);
-  assert.equal(out.form.height, 1000);
+  assert.equal(out.form.height, 3000);
   assert.equal({}.polluted, undefined);
   assert.equal(Object.hasOwn(Object.prototype, 'polluted'), false);
 });

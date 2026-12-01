@@ -15,8 +15,8 @@ const start = () => runOp(null, 'start', { ...AI, json: presets[0], label: 'Star
 const change = (s, who, partial, now, more = {}) => runOp(s, 'change', { ...who, partial, summary: 'x', done: false, ...more }, env(now));
 
 test('a room starts from a design and answers with the pot', () => {
-  const { state, answer } = runOp(null, 'start', { ...AI, json: { form: { height: 2000 } }, label: 'Started' }, env());
-  assert.equal(answer.design.form.height, 1000);
+  const { state, answer } = runOp(null, 'start', { ...AI, json: { form: { height: 5000 } }, label: 'Started' }, env());
+  assert.equal(answer.design.form.height, 3000);
   assert.deepEqual(answer.corrections.map((c) => c.path), ['form.height']);
   assert.equal(answer.protocol, PROTOCOL_VERSION);
   assert.deepEqual(state.steps.map((s) => s.kind), ['start']);
@@ -402,10 +402,10 @@ test('the room says whether a browser has the pot open and whether an AI has bee
   assert.deepEqual(runOp(null, 'start', { ...AI, json: presets[0] }, env()).events, [{ t: 'ai' }]);
 });
 test('an AI\'s correction travels with its change, in words', () => {
-  const r = change(start(), AI, { form: { height: 2000 } }, 1_001_000);
-  assert.deepEqual(r.events[0].corrections, ['Asked Height 2000 mm, made 1000 mm: at most 1000 mm']);
+  const r = change(start(), AI, { form: { height: 5000 } }, 1_001_000);
+  assert.deepEqual(r.events[0].corrections, ['Asked Height 5000 mm, made 3000 mm: at most 3000 mm']);
   const closed = tick(r.state, 1_020_000).events[0].step;
-  assert.deepEqual(closed.corrections, [{ path: 'form.height', text: 'Asked Height 2000 mm, made 1000 mm: at most 1000 mm' }]);
+  assert.deepEqual(closed.corrections, [{ path: 'form.height', text: 'Asked Height 5000 mm, made 3000 mm: at most 3000 mm' }]);
 });
 test('a hand that was away gets the steps it missed, oldest first, never its own', () => {
   let s = runOp(null, 'start', { ...ME, json: presets[0], label: 'Started in the app' }, env()).state;

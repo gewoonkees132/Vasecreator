@@ -42,11 +42,11 @@
         }
       },
       "rules": {
-        "overhangLimitDeg": 45,
+        "restShare": 0.25,
         "supportRatio": 0.7,
         "curveRatio": 0.5
       },
-      "base": { "layers": 2, "pattern": "spiral", "spacingRatio": 0.9, "outline": true, "hole": { "diameter": 0 } },
+      "base": { "layers": 0, "pattern": "spiral", "spacingRatio": 0.9, "outline": true, "hole": { "diameter": 0 } },
       "finish": {
         "walls": 1,
         "wallSpacingMm": 7.2,
@@ -92,11 +92,11 @@
         }
       },
       "rules": {
-        "overhangLimitDeg": 45,
+        "restShare": 0.25,
         "supportRatio": 0.7,
         "curveRatio": 0.5
       },
-      "base": { "layers": 2, "pattern": "spiral", "spacingRatio": 0.9, "outline": true, "hole": { "diameter": 0 } },
+      "base": { "layers": 0, "pattern": "spiral", "spacingRatio": 0.9, "outline": true, "hole": { "diameter": 0 } },
       "finish": {
         "walls": 1,
         "wallSpacingMm": 7.2,
@@ -110,7 +110,7 @@
       "meta": {
         "id": "preset:square-planter@1",
         "name": "Square planter",
-        "description": "A flaring square planter with a drainage hole."
+        "description": "A flaring square planter."
       },
       "form": {
         "height": 110,
@@ -141,11 +141,11 @@
         }
       },
       "rules": {
-        "overhangLimitDeg": 45,
+        "restShare": 0.25,
         "supportRatio": 0.7,
         "curveRatio": 0.5
       },
-      "base": { "layers": 2, "pattern": "spiral", "spacingRatio": 0.9, "outline": true, "hole": { "diameter": 20 } },
+      "base": { "layers": 0, "pattern": "spiral", "spacingRatio": 0.9, "outline": true, "hole": { "diameter": 20 } },
       "finish": {
         "walls": 1,
         "wallSpacingMm": 7.2,
@@ -193,12 +193,12 @@
         }
       },
       "rules": {
-        "overhangLimitDeg": 45,
+        "restShare": 0.25,
         "supportRatio": 0.7,
         "curveRatio": 0.5
       },
       "base": {
-        "layers": 2,
+        "layers": 0,
         "pattern": "spiral",
         "spacingRatio": 0.9,
         "outline": true,
@@ -259,12 +259,12 @@
         }
       },
       "rules": {
-        "overhangLimitDeg": 45,
+        "restShare": 0.25,
         "supportRatio": 0.7,
         "curveRatio": 0.5
       },
       "base": {
-        "layers": 2,
+        "layers": 0,
         "pattern": "spiral",
         "spacingRatio": 0.9,
         "outline": true,
@@ -321,12 +321,12 @@
         }
       },
       "rules": {
-        "overhangLimitDeg": 45,
+        "restShare": 0.25,
         "supportRatio": 0.7,
         "curveRatio": 0.5
       },
       "base": {
-        "layers": 2,
+        "layers": 0,
         "pattern": "spiral",
         "spacingRatio": 0.9,
         "outline": true,
@@ -380,12 +380,12 @@
         }
       },
       "rules": {
-        "overhangLimitDeg": 45,
+        "restShare": 0.25,
         "supportRatio": 0.7,
         "curveRatio": 0.5
       },
       "base": {
-        "layers": 2,
+        "layers": 0,
         "pattern": "spiral",
         "spacingRatio": 0.9,
         "outline": true,
@@ -446,12 +446,12 @@
         }
       },
       "rules": {
-        "overhangLimitDeg": 45,
+        "restShare": 0.25,
         "supportRatio": 0.7,
         "curveRatio": 0.5
       },
       "base": {
-        "layers": 2,
+        "layers": 0,
         "pattern": "spiral",
         "spacingRatio": 0.9,
         "outline": true,

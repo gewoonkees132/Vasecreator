@@ -30,7 +30,7 @@ test('normalising keeps a Facets layout only for Facets, with at least three aro
   d.form.morph = { map: 'lib:facets@1', repeats: 1, facets: { rows: 40, stagger: 'yes', irregularity: -2, seed: 3.6, rimMm: 500 } };
   const m = normaliseDesign(d).form.morph;
   assert.equal(m.repeats, 3);
-  assert.deepEqual(m.facets, { rows: 8, stagger: true, irregularity: 0, seed: 4, rimMm: 100 });
+  assert.deepEqual(m.facets, { rows: 8, stagger: true, irregularity: 0, seed: 4, rimMm: 300 });
   d.form.morph = { map: 'lib:lobes@1', facets: { rows: 2 } };
   assert.equal('facets' in normaliseDesign(d).form.morph, false);
   d.form.morph = { map: 'lib:facets@1' };

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ISSUE, describeHeights, heightRanges } from '../core/checks.js';
+import { defaultDesign, leanLimitDeg, normaliseDesign } from '../core/design.js';
 import { computePreview, computePrint } from '../core/engine.js';
 import { defaultPrinter } from '../core/printer.js';
 import { TILES, cylinder, library, linearDesign, presets, withPattern } from './support/fixtures.js';
@@ -27,24 +28,35 @@ test('the presets and a plain cylinder have no warnings', () => {
 });
 
 test('a steep cone leans past the limit between the expected heights', () => {
-  // Straight from r 40 to r 70 between 40 and 60 mm: 1.5 mm out per mm up (56°).
-  const d = linearDesign([[0, 40], [40, 40], [60, 70], [100, 70]]);
+  // The rule (#10): a quarter of the 3 mm bead must rest, so a 1.5 mm layer may
+  // move 2.25 mm sideways, 56° from upright. Straight from r 40 to r 70
+  // between 40 and 55 mm is 2 mm out per mm up: 3 mm a layer (63°).
+  const d = linearDesign([[0, 40], [40, 40], [55, 70], [100, 70]]);
   const r = computePreview(d, { library });
   const w = warning(r, 'overhang');
   assert.ok(w, 'overhang warning');
   assert.equal(w.severity, 'warning');
   assert.equal(w.bit, ISSUE.overhang);
   const zs = flaggedHeights(r, ISSUE.overhang);
-  assert.ok(Math.min(...zs) >= 40 && Math.max(...zs) <= 62, `flagged ${Math.min(...zs)}–${Math.max(...zs)}`);
-  assert.match(w.message, /^Leans past 45° between 4\d and 6\d mm$/);
+  assert.ok(Math.min(...zs) >= 40 && Math.max(...zs) <= 57, `flagged ${Math.min(...zs)}–${Math.max(...zs)}`);
+  assert.match(w.message, /^Leans past 56° between 4\d and 5\d mm$/);
   // A gentler lean (0.75 mm per mm, 37°) passes.
   assert.equal(warning(computePreview(linearDesign([[0, 40], [40, 40], [80, 70], [100, 70]]), { library }), 'overhang'), undefined);
 });
 
-test('the overhang limit is a design setting', () => {
+test('the overhang limit follows the share of the bead that must rest, the bead and the layer', () => {
+  // 0.75 mm out per mm up: 1.125 mm a layer. Fine with a quarter resting (2.25 mm),
+  // too far with three quarters (0.75 mm a layer, 27°).
   const d = linearDesign([[0, 40], [40, 40], [80, 70], [100, 70]]);
-  d.rules.overhangLimitDeg = 30;
-  assert.match(warning(computePreview(d, { library }), 'overhang').message, /^Leans past 30° /);
+  assert.equal(Math.round(leanLimitDeg(normaliseDesign(d))), 56);
+  d.rules.restShare = 0.75;
+  assert.match(warning(computePreview(d, { library }), 'overhang').message, /^Leans past 27° /);
+  // The share stays; a wider bead lets the same layer move further, so the angle grows and the warning goes.
+  d.layers.beadWidthMm = 6;
+  assert.equal(Math.round(leanLimitDeg(normaliseDesign(d))), 45);
+  assert.equal(warning(computePreview(d, { library }), 'overhang'), undefined);
+  // The standard: a quarter of an 8 mm bead on 5 mm layers is about 50°.
+  assert.equal(Math.round(leanLimitDeg(defaultDesign())), 50);
 });
 
 test('a needle is too narrow for the bead', () => {

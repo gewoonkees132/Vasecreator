@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LIMITS, defaultDesign, normaliseDesign } from '../core/design.js';
 import { computePreview } from '../core/engine.js';
-import { RULES, cardLayout, ruleFor, ruleLimits, setRule, shownRule } from '../ui/rules.js';
+import { RULES, cardLayout, counted, ruleFor, ruleInfo, ruleLimits, setRule, shownRule } from '../ui/rules.js';
 import { DOCK_TOOLS } from '../ui/dock-tools.js';
 import { STEP_LIST } from '../ui/steps.js';
 import { library } from './support/fixtures.js';
@@ -24,12 +24,16 @@ test('every rule field edits a rule of the design, and every rule has a field', 
 
 test('ratios of a bead show as percentages, within the design limits', () => {
   const d = defaultDesign();
-  assert.equal(shownRule(d, field('overhangLimitDeg')), 45);
+  assert.equal(shownRule(d, field('restShare')), 25);
   assert.equal(shownRule(d, field('supportRatio')), 70);
   assert.equal(shownRule(d, field('curveRatio')), 50);
   assert.deepEqual(ruleLimits(field('supportRatio')), { min: 10, max: 100, step: 5 });
   assert.deepEqual(ruleLimits(field('curveRatio')), { min: 10, max: 150, step: 5 });
-  assert.deepEqual(ruleLimits(field('overhangLimitDeg')), { min: 5, max: 80, step: 1 });
+  assert.deepEqual(ruleLimits(field('restShare')), { min: 5, max: 95, step: 5 });
+  // The angle is a readout that follows the bead and the layer (#10).
+  assert.match(ruleInfo(d, field('restShare')), /leans up to 50°$/);
+  d.layers.layerHeightMm = 3;
+  assert.match(ruleInfo(d, field('restShare')), /leans up to 63°$/);
 });
 
 test('a shown value writes back unscaled, clamped and whole where it must be', () => {
@@ -40,10 +44,17 @@ test('a shown value writes back unscaled, clamped and whole where it must be', (
   assert.equal(d.rules.curveRatio, 0.55);
   setRule(d, field('curveRatio'), 400);
   assert.equal(d.rules.curveRatio, LIMITS.curveRatio.max);
-  setRule(d, field('overhangLimitDeg'), 2);
-  assert.equal(d.rules.overhangLimitDeg, 5);
+  setRule(d, field('restShare'), 2);
+  assert.equal(d.rules.restShare, 0.05);
   // What a field writes survives normalising unchanged.
   assert.deepEqual(normaliseDesign(d).rules, d.rules);
+});
+
+test('a note is listed but not counted as a warning', () => {
+  const found = [warn('overhang'), { id: 'support', severity: 'info', bit: 16, message: 'Pattern bridges at 8 mm' }, { id: 'bed', severity: 'error', bit: 8, message: 'x' }];
+  assert.deepEqual(counted(found).map((w) => w.id), ['overhang', 'bed']);
+  // It still sits under its rule in the card.
+  assert.equal(cardLayout(found).list.find((e) => e.rule?.id === 'support').warning.severity, 'info');
 });
 
 test('a rule sits under its warning, and in the Rules group without one', () => {
@@ -87,12 +98,12 @@ test('the overhang limit is only in the warnings card now', () => {
 });
 
 test('a rule set in the card changes the warning live', () => {
-  // A cone leaning about 37°: fine at 45°, flagged at 30°, as the card sets it.
+  // A cone leaning about 37°: fine with a quarter of the bead resting (50°), flagged with three quarters (22°), as the card sets it.
   const d = defaultDesign();
   d.form.profile = { interp: 'linear', tension: 0.5, cornerMm: 0, knots: [{ z: 0, r: 40 }, { z: 40, r: 40 }, { z: 80, r: 70 }, { z: 100, r: 70 }] };
   d.form.height = 100;
   const overhang = (design) => computePreview(design, { library }).warnings.find((w) => w.id === 'overhang');
   assert.equal(overhang(d), undefined);
-  setRule(d, field('overhangLimitDeg'), 30);
-  assert.match(overhang(d).message, /^Leans past 30° /);
+  setRule(d, field('restShare'), 75);
+  assert.match(overhang(d).message, /^Leans past 22° /);
 });

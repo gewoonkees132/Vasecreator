@@ -18,7 +18,7 @@ test('the report\'s design is normaliseDesign\'s, and presets need no correction
   assert.throws(() => normaliseDesignReport(null), TypeError);
 });
 test('limits', () => {
-  assert.deepEqual(one({ form: { height: 2000 } }, 'form.height'), { path: 'form.height', asked: 2000, made: 1000, reason: 'at most 1000 mm' });
+  assert.deepEqual(one({ form: { height: 5000 } }, 'form.height'), { path: 'form.height', asked: 5000, made: 3000, reason: 'at most 3000 mm' });
   assert.equal(one({ form: { height: 5 } }, 'form.height').reason, 'at least 20 mm');
   assert.deepEqual(one({ form: { height: 'tall' } }, 'form.height'), { path: 'form.height', asked: 'tall', made: 170, reason: 'not a number' });
 });
@@ -52,7 +52,7 @@ test('every field with a limit explains itself', () => {
   }
 });
 test('the words', () => {
-  assert.equal(correctionText({ path: 'form.height', asked: 2000, made: 1000, reason: 'at most 1000 mm' }), 'Asked Height 2000 mm, made 1000 mm: at most 1000 mm');
+  assert.equal(correctionText({ path: 'form.height', asked: 5000, made: 3000, reason: 'at most 3000 mm' }), 'Asked Height 5000 mm, made 3000 mm: at most 3000 mm');
   assert.equal(correctionText({ path: 'form.profile.knots.1.r', asked: 12, made: 16, reason: 'too thin for the bead: at least 16 mm (two bead widths)' }),
     'Asked Points 12, made 16: too thin for the bead: at least 16 mm (two bead widths)');
 });
@@ -61,12 +61,14 @@ test('the words', () => {
 test('the rest of the reasons', () => {
   const pattern = (more) => ({ pattern: { drawing: 'lib:knit@1', ...more } });
   assert.equal(one(pattern({ depthMm: 7 }), 'pattern.depthMm').reason, 'at most two thirds of the bead width (5.33 mm)');
-  assert.equal(one(pattern({ density: { spacingMm: 30 } }), 'pattern.density.spacingMm').reason, 'between a quarter and three bead widths');
+  assert.equal(one(pattern({ density: { spacingMm: 30 } }), 'pattern.density.spacingMm').reason, 'between half a bead width and three');
   assert.equal(one({ form: { height: 170 }, ...pattern({ toMm: 300 }) }, 'pattern.toMm').reason, 'inside the height, at least a layer apart');
   assert.equal(one(pattern({ slant: { cells: 1.3 } }), 'pattern.slant.cells').reason, 'whole quarter cells');
   assert.equal(one(pattern({ slant: { cells: 9 } }), 'pattern.slant.cells').reason, 'at most 8');
   assert.equal(one({ layers: { seam: { rampPoints: 4.4 } } }, 'layers.seam.rampPoints').reason, 'a whole number');
-  assert.equal(one({ rules: { overhangLimitDeg: 90 } }, 'rules.overhangLimitDeg').reason, 'at most 80°');
+  assert.equal(one({ rules: { restShare: 2 } }, 'rules.restShare').reason, 'at most 0.95');
+  // The overhang limit in degrees went with the rest share (#10): it is no field any more.
+  assert.equal(one({ rules: { overhangLimitDeg: 30 } }, 'rules.overhangLimitDeg').reason, 'not part of a design');
   assert.equal(one({ form: { morph: { map: FACETS_MAP, repeats: 2 } } }, 'form.morph.repeats').reason, 'facets need at least 3 around');
   assert.equal(one({ form: { morph: { map: 'lib:nothing@1' } } }, 'form.morph').reason, 'not a morph Vasecreator knows');
   assert.deepEqual(one({ assets: { 'user:x': { kind: 'recipe' } } }, 'assets.user:x'),
@@ -97,7 +99,7 @@ test('hostile shapes never make the report throw where normaliseDesign does not'
     { 'form.profile.knots': [1] },
     { form: { 'profile.knots': [1] } },
     { 'assets.user:x': { kind: 'recipe' } },
-    { form: { 'height': 2000, 'profile.interp': 'linear' } },
+    { form: { 'height': 5000, 'profile.interp': 'linear' } },
     parsed,
     { form: parsed },
     { form: { morph: nest(100000) } },
@@ -116,7 +118,7 @@ test('hostile shapes never make the report throw where normaliseDesign does not'
   dotted(inputs[1], 'form.profile.knots');
   dotted(inputs[2], 'assets.user:x.kind');
   dotted(inputs[3], 'form.profile.interp');
-  assert.equal(one(inputs[3], 'form.height').reason, 'at most 1000 mm');
+  assert.equal(one(inputs[3], 'form.height').reason, 'at most 3000 mm');
   assert.equal(one(parsed, 'a.a.a.a.a.a').made, undefined);
   assert.equal(one({ pattern: 5 }, 'pattern').reason, 'a pattern needs a drawing');
   assert.equal(one({ form: 5 }, 'form').reason, 'not part of a design');

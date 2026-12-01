@@ -13,7 +13,7 @@ export const QUESTIONS = Object.freeze([
   { id: 'pattern', part: 'pattern', text: 'A smooth wall, or a pattern? Which one, and how strong?' },
   { id: 'patternRange', part: 'pattern', text: 'The pattern all the way up, or only on part of the height?' },
   { id: 'seam', part: 'layers', text: 'Where may the seam show: hidden as well as it goes, or at one side?' },
-  { id: 'base', part: 'base', text: 'A closed base, or a hole in it?' },
+  { id: 'base', part: 'base', text: 'No base (open at the bottom), a closed base, or a base with a hole?' },
 ].map((q) => Object.freeze(q)));
 
 /** @type {readonly string[]} */
@@ -21,5 +21,5 @@ export const HOW_TO_ASK = Object.freeze([
   'Ask in the order of the parts: Shape, Pattern, Layers & seam, Base.',
   'Ask two or three questions at a time.',
   'Skip what the person or their picture already answered.',
-  'Fill everything else with the standards (the Classic vase preset) and say that you did.',
+  'Fill everything else with the standards (the Classic vase preset, which has no base) and say that you did.',
 ]);

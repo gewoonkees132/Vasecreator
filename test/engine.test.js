@@ -14,8 +14,8 @@ test('computePreview returns the PreviewResult contract', () => {
   assert.equal(r.positions.length, 3 * r.pointCount);
   assert.equal(r.kinds.length, r.pointCount);
   assert.equal(r.issues.length, r.pointCount);
-  // The standard layer (D62): 170 mm in 34 layers of 5 mm, 2 of them the base.
-  assert.equal(r.seamLine.length, 3 * (34 - 2));
+  // The standard layer (D62): 170 mm in 34 layers of 5 mm, and no base (#13).
+  assert.equal(r.seamLine.length, 3 * 34);
   assert.equal(r.beadWidthMm, 8);
   assert.equal(r.layerHeightMm, 5);
   assert.ok(Array.isArray(r.warnings));
