@@ -29,8 +29,8 @@ test('from words to a link that opens the pot', async () => {
 test('corrections come back as words', async () => {
   const c = ctx();
   const a = await call(c, 'start_design', {});
-  const b = await call(c, 'change_design', { room: a.s.room, changes: { form: { height: 2000 } }, summary: 'Taller' });
-  assert.deepEqual(b.s.corrections, ['Asked Height 2000 mm, made 1000 mm: at most 1000 mm']);
+  const b = await call(c, 'change_design', { room: a.s.room, changes: { form: { height: 5000 } }, summary: 'Taller' });
+  assert.deepEqual(b.s.corrections, ['Asked Height 5000 mm, made 3000 mm: at most 3000 mm']);
 });
 test('a picture is a PNG', async () => {
   const c = ctx();
@@ -117,9 +117,9 @@ test('start_design: presets by name, a whole design, or a plain sentence', async
   const unknown = await call(c, 'start_design', { from: 'Teapot' });
   assert.equal(unknown.isError, true);
   for (const p of presets) assert.ok(unknown.s.error.includes(p.meta.name), p.meta.name);
-  const whole = await call(c, 'start_design', { design: { form: { height: 2000 } } });
-  assert.equal(whole.s.design.form.height, 1000);
-  assert.deepEqual(whole.s.corrections, ['Asked Height 2000 mm, made 1000 mm: at most 1000 mm']);
+  const whole = await call(c, 'start_design', { design: { form: { height: 5000 } } });
+  assert.equal(whole.s.design.form.height, 3000);
+  assert.deepEqual(whole.s.corrections, ['Asked Height 5000 mm, made 3000 mm: at most 3000 mm']);
   const newer = await call(c, 'start_design', { design: { form: {}, version: 99 } });
   assert.equal(newer.isError, true);
   assert.equal(typeof newer.s.error, 'string');
@@ -234,8 +234,8 @@ test('size takes only its three keys, and its corrections name them as sent', as
     const r = await call(c, 'change_design', { room: a.s.room, changes: {}, size, summary: 'x' });
     assert.equal(r.s.error, 'size takes height_mm, width_mm and depth_mm, each a number in mm.', JSON.stringify(size));
   }
-  const tall = await call(c, 'change_design', { room: a.s.room, changes: {}, size: { height_mm: 2000 }, summary: 'x' });
-  assert.deepEqual(tall.s.corrections, ['Asked size.height_mm 2000, made 1000: at most 1000 mm']);
+  const tall = await call(c, 'change_design', { room: a.s.room, changes: {}, size: { height_mm: 5000 }, summary: 'x' });
+  assert.deepEqual(tall.s.corrections, ['Asked size.height_mm 5000, made 3000: at most 3000 mm']);
 });
 test('every pot answer carries the controls\' numbers beside the outer size', async () => {
   const c = ctx();

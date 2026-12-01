@@ -21,7 +21,7 @@ test('a height alone behaves like the Height control', () => {
   const out = applyPatch(d, { form: { height: 200 } });
   assert.ok(designsEqual(out.design, normaliseDesign(e)));
   assert.deepEqual(out.corrections, []);
-  assert.deepEqual(applyPatch(d, { form: { height: 2000 } }).corrections.map((c) => [c.path, c.made, c.reason]), [['form.height', 1000, 'at most 1000 mm']]);
+  assert.deepEqual(applyPatch(d, { form: { height: 5000 } }).corrections.map((c) => [c.path, c.made, c.reason]), [['form.height', 3000, 'at most 3000 mm']]);
 });
 test('a size uses the Width and Depth controls', () => {
   const d = normaliseDesign(defaultDesign());

@@ -10,7 +10,7 @@
 //             readout "96 points per layer · 3.8–6.1 mm" (D40)
 //   From / to its own range (D41); the blue bracket on the pot sets it too
 //   Fade      Even, Fades up, Fades down, Middle or Diagonal, and an amount (D42)
-//   Soften    a blur of 0–2 cells; 0 is crisp (D42)
+//   Soften    a blur of 0–1 cell; 0 is crisp (D42, #15)
 //   Slant     whole cells a layer the drawing moves by, so stripes lean (D70);
 //             with the Facets morph, a slant of its own on each facet (D71)
 // One row of a drawing is one layer and one cell one point, so what you see
@@ -181,7 +181,7 @@ const section = {
       },
     });
     const spacing = slider({
-      label: 'Spacing', unit: 'mm', min: 1.5, max: 9, step: 0.05, snap: 0.5, decimals: 2, value: 3,
+      label: 'Spacing', unit: 'mm', min: 4, max: 24, step: 0.05, snap: 0.5, decimals: 2, value: 8,
       onInput: edit('Pattern spacing', (p, v) => { p.density.spacingMm = v; }),
       onCommit: commit,
     });
@@ -237,8 +237,8 @@ const section = {
 
     // ---- Soften ----
     const soften = slider({
-      label: 'Soften', unit: 'cells', min: 0, max: 2, step: 0.05, snap: 0.25, decimals: 2, value: 0, info: '',
-      onInput: edit('Soften', (p, v) => { p.softenCells = Math.min(2, Math.max(0, v)); }),
+      label: 'Soften', unit: 'cells', min: 0, max: LIMITS.softenCells.max, step: 0.05, snap: 0.25, decimals: 2, value: 0, info: '',
+      onInput: edit('Soften', (p, v) => { p.softenCells = Math.min(LIMITS.softenCells.max, Math.max(0, v)); }),
       onCommit: commit,
     });
 
@@ -303,7 +303,7 @@ const section = {
       for (const t of mineTiles) {
         const on = t.entry.saved ? t.entry.key === onKey : t.id === current;
         t.btn.setAttribute('aria-pressed', String(on));
-        drawLayerEntry(t, t.entry, d, SWATCH, on ? r?.spacingMinMm : t.entry.saved ? savedSpacingMm(d, t.entry.saved) : undefined);
+        drawLayerEntry(t, t.entry, d, SWATCH, on ? r?.spacingMm : t.entry.saved ? savedSpacingMm(d, t.entry.saved) : undefined);
       }
     }
 
@@ -315,7 +315,7 @@ const section = {
       for (const t of tiles) {
         t.btn.setAttribute('aria-pressed', String(t.id === current));
         // The one on the pot at its own spacing, the others at their defaults.
-        if (t.entry) drawLayerEntry(t, t.entry, d, SWATCH, t.id === current && r ? r.spacingMinMm : undefined);
+        if (t.entry) drawLayerEntry(t, t.entry, d, SWATCH, t.id === current && r ? r.spacingMm : undefined);
       }
       renderMine(d, current, r);
       const entry = p ? findLayerEntry(library, p.drawing, d.assets) : null;

@@ -27,8 +27,9 @@
 // ramp runs over whole cells: the climb is shared out evenly
 // over those points, and so is the change from the row below to the layer's
 // own, so the path never steps sideways at the seam (D60). It is
-// exempt from the overhang and the two-layers-per-bump rules and has its own
-// bead-support rule (D43).
+// exempt from the overhang rule: that one looks at the pot before the
+// Pattern (#10). Where a bead of the Pattern sits far off the bead below it
+// bridges, which is noted and not warned about (D43, #11).
 //
 // Phase 2: the geometry morph M(z, u) (core/morph.js) is added to the profile
 // radius before the footprint, D and the minimum-radius clamp, so the walls,
@@ -40,6 +41,7 @@ import { createLayerPattern } from './layer-pattern.js';
 import { createProfile } from './profile.js';
 import { createPlan } from './plan.js';
 import { ISSUE } from './checks.js';
+import { leanLimitMm } from './design.js';
 import { createMorph } from './morph.js';
 import { baseInfill, wholePairs } from './base-infill.js';
 
@@ -115,8 +117,9 @@ export function createWallModel(design, library, { images } = {}) {
     }
     return { lo, hi };
   }
-  const limit = radians(design.rules.overhangLimitDeg);
-  const stepLimit = (h * dsin(limit)) / dcos(limit);
+  // The overhang limit (#10): a layer may move sideways until only the rest
+  // share of its bead still lies on the bead below.
+  const stepLimit = leanLimitMm(design);
   const supportLimit = design.rules.supportRatio * w;
 
   /** The wall layer a height lies on: layer i runs from i·h up to its top at (i + 1)·h. */
@@ -442,8 +445,8 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
 
   // One outer wall point of layer i at outline position u and height z, into
   // wx, wy, wIssue. The overhang check compares the walls without the
-  // Pattern; bead support (D43) compares them with it, on the Pattern's
-  // layers and the layer on top of them.
+  // Pattern (#10); bead support (D43) compares them with it, on the
+  // Pattern's layers and the layer on top of them, and is a note (#11).
   let wx = 0, wy = 0, wIssue = 0, wNode = 0;
   const morphed = !!m.morph;
   function wallPoint(u, z, checkOverhang, i, below = 0) {
@@ -459,7 +462,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
       const bareBelow = baseBelow * unitLength;
       let below = bareBelow;
       if (below < rMin - 1e-9) below = rMin;
-      if (Math.abs(bare - below) > stepLimit) issue |= ISSUE.overhang;
+      if (Math.abs(bare - below) > stepLimit + 1e-9) issue |= ISSUE.overhang;
       if (lp && (lp.inRange(i) || lp.inRange(i - 1))) {
         below = bareBelow + lp.at(i - 1, u);
         if (below < rMin - 1e-9) below = rMin;

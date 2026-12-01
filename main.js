@@ -515,7 +515,7 @@ async function boot() {
     const key = w && w.bit ? `${w.bit}|${w.severity}` : '';
     if (key === shownHighlight) return;
     shownHighlight = key;
-    if (w && w.bit) renderer.setHighlight(w.bit, w.severity === 'error' ? 'error' : 'warning');
+    if (w && w.bit) renderer.setHighlight(w.bit, w.severity === 'error' ? 'error' : w.severity === 'info' ? 'info' : 'warning');
     else renderer.setHighlight(0, null);
   }
 

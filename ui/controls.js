@@ -408,12 +408,27 @@ export function snapMarks(min, max, snap, decimals) {
 }
 
 /**
+ * The value a dragged thumb lands on: the nearest whole `snap` counted from
+ * `min`, held to the track. Exported for the tests.
+ * @param {number} v @param {number} min @param {number} max @param {number} snap @param {number} decimals
+ */
+export function snapTo(v, min, max, snap, decimals) {
+  if (!(snap > 0)) return v;
+  return roundTo(Math.min(max, Math.max(min, min + Math.round((v - min) / snap) * snap)), decimals);
+}
+
+/**
  * A range slider with a compact number field beside it (Depth ──●── [2.5 mm]).
  * Same options as numberField, plus `snap`: dragging the thumb moves in steps
- * of `snap`, shown as tick marks under the track, and holding Shift drags in
- * the finer `step`. Arrow keys and the number field always use `step`.
+ * of `snap`, shown as tick marks under the track (when there are few enough
+ * to read), and holding Shift drags in the finer `step`. Arrow keys and the
+ * number field always use `step`. `fieldMin` and `fieldMax` let the number
+ * field take values past the ends of the track (a twist of 400° on a track
+ * that runs to 180°): the thumb then rests at the end.
  * @param {object} o see numberField
  * @param {number} [o.snap] coarse step for dragging the thumb
+ * @param {number} [o.fieldMin] the least the number field takes (default: min)
+ * @param {number} [o.fieldMax] the most the number field takes (default: max)
  * @returns {{ el: HTMLElement, set(v: number): void, setInfo(text: string): void, setDisabled(d: boolean): void, destroy(): void }}
  */
 export function slider(o) {
@@ -448,8 +463,8 @@ export function slider(o) {
   const field = numberField({
     label: o.label,
     unit: o.unit,
-    min: o.min,
-    max: o.max,
+    min: o.fieldMin ?? o.min,
+    max: o.fieldMax ?? o.max,
     step,
     decimals,
     value,
@@ -471,7 +486,8 @@ export function slider(o) {
   // unless Shift is held for the fine steps.
   let fineDrag = false;
   const snapped = (v) => {
-    if (!marks.length || !pressed || fineDrag) return v;
+    if (!(o.snap > 0) || !pressed || fineDrag) return v;
+    if (!marks.length) return snapTo(v, o.min, o.max, o.snap, decimals);
     let best = marks[0];
     for (const m of marks) if (Math.abs(m - v) < Math.abs(best - v)) best = m;
     return best;
@@ -551,7 +567,7 @@ export function slider(o) {
       o.max = max;
       range.min = String(min);
       range.max = String(max);
-      field.setLimits({ min, max });
+      field.setLimits({ min: o.fieldMin ?? min, max: o.fieldMax ?? max });
       marks.splice(0, marks.length, ...snapMarks(min, max, o.snap, decimals));
       ticks?.replaceChildren(...marks.map((m) => el('option', { value: String(m) })));
       range.value = String(value);

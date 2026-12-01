@@ -155,9 +155,14 @@ test('columns line up on a tapered pot, with the same point count on every layer
   const d = withPattern(linearDesign([[0, 25], [45, 45]]), TILES.zigzag, { fromMm: 12, toMm: 39 });
   const { design, tp } = build(d);
   const lp = tp.model.pattern;
-  // The spacing is measured on the narrowest layer in the range.
-  const narrowest = createProfile(design.form.profile).at((lp.first + 1) * design.layers.layerHeightMm);
-  assert.equal(lp.repeats, Math.floor((TAU * narrowest) / (2 * 3)));
+  // The spacing is measured on the average layer in the range (#14): the
+  // whole number of tiles that comes nearest the 3 mm asked for there.
+  const profile = createProfile(design.form.profile);
+  let mean = 0;
+  for (let i = lp.first; i <= lp.last; i++) mean += profile.at((i + 1) * design.layers.layerHeightMm) / (lp.last - lp.first + 1);
+  assert.equal(lp.repeats, Math.round((TAU * mean) / (2 * 3)));
+  assert.ok(Math.abs(lp.spacingMm - 3) < 0.05, `spacing ${lp.spacingMm}`);
+  assert.ok(lp.spacingMinMm < lp.spacingMm && lp.spacingMm < lp.spacingMaxMm);
   // Crisp, the nodes are the only points, also where the pot is wider (D58).
   const n = tp.model.patternPoints;
   assert.equal(n, lp.nodes);
@@ -181,13 +186,15 @@ test('one row is one layer, also after the layer height changes', () => {
     const lp = tp.model.pattern;
     for (let k = 0; k < 6; k++) {
       const i = lp.first + k;
-      const first = layerPoints(design, tp, i).find((pt) => Math.abs(pt.u - 0.5) < 1e-6);
+      // A node across the pot from the seam, clear of the ramp.
+      const across = Math.floor(lp.nodes / 2) / lp.nodes;
+      const first = layerPoints(design, tp, i).find((pt) => Math.abs(pt.u - across) < 1e-6);
       assert.ok(Math.abs(first.off - [0.5, 0, -0.5][k % 3]) < 1e-9, `h ${layerHeightMm}, row ${k}: ${first.off}`);
     }
   }
 });
 
-test('bead support warns over half a bead and not at it; the Pattern is exempt from the overhang rule', () => {
+test('bead support notes a bridge over half a bead and not at it; the Pattern is exempt from the overhang rule', () => {
   // Rows of out over in: each layer steps 2 × depth off the one below.
   const at = (depthMm, rules) => {
     const d = withPattern(cylinder({ height: 30, radius: 30 }), TILES.rows, { depthMm });
@@ -199,11 +206,11 @@ test('bead support warns over half a bead and not at it; the Pattern is exempt f
   // A quarter bead deep: out over in is exactly half a bead.
   assert.deepEqual(at(0.75), []);
   assert.deepEqual(at(0.76), ['support']);
-  // Steps of 2.8 mm, far past 45° at 1.5 mm layers: still only bead support.
+  // Steps of 2.8 mm, past the 2.25 mm the pot itself may lean at: still only bead support.
   assert.deepEqual(at(1.4), ['support']);
   // The rule is a design setting.
-  assert.deepEqual(at(0.85, { overhangLimitDeg: 45, supportRatio: 0.6 }), []);
-  assert.deepEqual(at(0.95, { overhangLimitDeg: 45, supportRatio: 0.6 }), ['support']);
+  assert.deepEqual(at(0.85, { restShare: 0.25, supportRatio: 0.6 }), []);
+  assert.deepEqual(at(0.95, { restShare: 0.25, supportRatio: 0.6 }), ['support']);
 });
 
 test('bead support counts the sharp start and stop of the range and every other term', () => {
@@ -221,7 +228,9 @@ test('bead support counts the sharp start and stop of the range and every other 
   const warning = warningsOf(built.design, built.tp).find((x) => x.id === 'support');
   assert.ok(warning, 'the start of the range steps out past half a bead on a flaring wall');
   // Heights are layer tops: the first layer in the range ends at 7.5 mm.
-  assert.match(warning.message, /^Bead not supported at 8 mm$/);
+  // A note, not a warning (#11): the bead bridges.
+  assert.equal(warning.severity, 'info');
+  assert.match(warning.message, /^Pattern bridges at 8 mm$/);
 });
 
 test('Fade runs over From–To and never changes the drawing', () => {
@@ -347,16 +356,18 @@ test('normalising a Pattern clamps it to the bead and the pot', () => {
     },
   });
   assert.deepEqual(n.pattern, {
-    // The standard 8 mm bead (D62): two thirds of it deep at most (D61), a quarter of it apart at least (D64).
-    drawing: 'lib:knit@1', depthMm: (2 / 3) * 8, density: { by: 'spacing', spacingMm: 2, points: 1600 },
-    fromMm: 0, toMm: 170, fade: { shape: 'even', amount: 1 }, softenCells: 0, slant: { cells: 0, perFacet: false, toCells: 0 }, sits: 'centre',
+    // The standard 8 mm bead (D62): two thirds of it deep at most (D61), half of it apart at least (#14), inset (#15).
+    drawing: 'lib:knit@1', depthMm: (2 / 3) * 8, density: { by: 'spacing', spacingMm: 4, points: 1600 },
+    fromMm: 0, toMm: 170, fade: { shape: 'even', amount: 1 }, softenCells: 0, slant: { cells: 0, perFacet: false, toCells: 0 }, sits: 'inset',
   });
-  // Missing fields get the defaults: two thirds of a bead deep (D61), 2 mm
-  // apart (D64), from 8 mm to 10 mm below the rim.
+  // Soften stops at a cell (#15).
+  assert.equal(normaliseDesign({ ...d, pattern: { drawing: 'lib:knit@1', softenCells: 1.5 } }).pattern.softenCells, 1);
+  // Missing fields get the defaults: two thirds of a bead deep (D61), a bead
+  // apart (#14), from 8 mm to 10 mm below the rim, cut into the wall (#15).
   const bare = normaliseDesign({ ...d, pattern: { drawing: 'lib:knit@1' } }).pattern;
   assert.deepEqual(bare, {
-    drawing: 'lib:knit@1', depthMm: (2 / 3) * 8, density: { by: 'spacing', spacingMm: 2, points: 96 },
-    fromMm: 8, toMm: 160, fade: { shape: 'even', amount: 1 }, softenCells: 0, slant: { cells: 0, perFacet: false, toCells: 0 }, sits: 'centre',
+    drawing: 'lib:knit@1', depthMm: (2 / 3) * 8, density: { by: 'spacing', spacingMm: 8, points: 96 },
+    fromMm: 8, toMm: 160, fade: { shape: 'even', amount: 1 }, softenCells: 0, slant: { cells: 0, perFacet: false, toCells: 0 }, sits: 'inset',
   });
   const plain = normaliseDesign(cylinder({ height: 80 }));
   assert.deepEqual(defaultPatternRange(plain), { fromMm: 8, toMm: 70 });
@@ -417,9 +428,11 @@ test('Sits: inset keeps the Pattern at or inside the plain wall, offset at or ou
   const bumps = { kind: 'bitmap', columns: 2, rows: 1, cells: '+0' };
   r = offs('offset', bumps); near(r.lo, 0); near(r.hi, 0.75);
   r = offs('inset', bumps); near(r.lo, -0.75); near(r.hi, 0);
-  // Anything else is centred, so older designs print as they did.
-  assert.equal(normaliseDesign(withPattern(cylinder(), TILES.zigzag, { sits: 'sideways' })).pattern.sits, 'centre');
-  const old = withPattern(cylinder());
-  delete old.pattern.sits;
-  assert.equal(normaliseDesign(old).pattern.sits, 'centre');
+  // A Pattern that names no sits, or one the app doesn't know, is cut into the wall (#15).
+  assert.equal(normaliseDesign(withPattern(cylinder(), TILES.zigzag, { sits: 'sideways' })).pattern.sits, 'inset');
+  const bare = withPattern(cylinder());
+  delete bare.pattern.sits;
+  assert.equal(normaliseDesign(bare).pattern.sits, 'inset');
+  // One saved with its sits keeps it.
+  assert.equal(normaliseDesign(withPattern(cylinder(), TILES.zigzag, { sits: 'centre' })).pattern.sits, 'centre');
 });

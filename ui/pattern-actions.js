@@ -227,7 +227,7 @@ export function slantText(design, r, { perFacet = false, compact = false } = {})
 /**
  * The density's two faces (D40): what the Spacing face (mm) and the Points
  * face (points per layer, whole tiles) may be set to on this pot, half a
- * bead to three beads apart on the narrowest layer, never past the point
+ * bead to three beads apart on the average layer (#14), never past the point
  * cap. The range always holds the value in use.
  * @param {object} design normalised, with a Pattern
  * @param {NonNullable<ReturnType<typeof patternReadout>>} r
@@ -239,8 +239,8 @@ export function densityLimits(design, r) {
     min: Math.ceil(SPACING_BEADS.min * w * 10) / 10,
     max: Math.floor(SPACING_BEADS.max * w * 10) / 10,
   };
-  let lo = c * Math.max(1, Math.ceil(r.perimeterMinMm / (SPACING_BEADS.max * w * c) - 1e-9));
-  let hi = c * Math.max(1, Math.floor(Math.min(r.perimeterMinMm / (SPACING_BEADS.min * w), MAX_NODES) / c + 1e-9));
+  let lo = c * Math.max(1, Math.ceil(r.perimeterMm / (SPACING_BEADS.max * w * c) - 1e-9));
+  let hi = c * Math.max(1, Math.floor(Math.min(r.perimeterMm / (SPACING_BEADS.min * w), MAX_NODES) / c + 1e-9));
   lo = Math.min(lo, r.nodes);
   hi = Math.max(hi, lo, r.nodes);
   return { spacing, points: { min: lo, max: hi, step: c } };
@@ -249,7 +249,7 @@ export function densityLimits(design, r) {
 /**
  * Switches the density to the other face without changing the pot: the
  * Points face takes the nodes in use, the Spacing face the spacing in use on
- * the narrowest layer (rounded down, so the repeats stay whole). Mutates d.
+ * the average layer (to a hundredth of a mm, which keeps the same tiles). Mutates d.
  * @param {object} d  a draft design with a Pattern
  * @param {'spacing' | 'points'} by
  * @param {ReturnType<typeof patternReadout>} r  the readout of d before the switch
@@ -262,7 +262,7 @@ export function setDensityFace(d, by, r) {
   if (by === 'points') density.points = r.nodes;
   else {
     const w = d.layers.beadWidthMm;
-    density.spacingMm = Math.min(Math.max(Math.floor(r.spacingMinMm * 100) / 100, SPACING_BEADS.min * w), SPACING_BEADS.max * w);
+    density.spacingMm = Math.min(Math.max(Math.round(r.spacingMm * 100) / 100, SPACING_BEADS.min * w), SPACING_BEADS.max * w);
   }
 }
 

@@ -62,7 +62,7 @@ export const FIELDS = Object.freeze([
   f('pattern.density.by', 'Density as', 'option', 'pattern', 'Whether the density is set as a spacing in mm or as points per layer.', {
     options: DENSITY_FACES, optionLabels: { spacing: 'Spacing', points: 'Points per layer' }, ...PAT,
   }),
-  f('pattern.density.spacingMm', 'Density', 'number', 'pattern', 'How far apart the Pattern\'s cells are around the pot.', { unit: 'mm', limit: 'spacingMm', ...PAT }),
+  f('pattern.density.spacingMm', 'Density', 'number', 'pattern', 'How far apart the Pattern\'s cells are around the pot, on its average layer: half a bead width to three, one to start.', { unit: 'mm', limit: 'spacingMm', ...PAT }),
   f('pattern.density.points', 'Density', 'integer', 'pattern', 'How many points a layer has in the Pattern\'s range.', { limit: 'points', ...PAT }),
   f('pattern.fromMm', 'From', 'number', 'pattern', 'The height where the Pattern starts.', { unit: 'mm', limit: 'fromMm', ask: 'patternRange', ...PAT }),
   f('pattern.toMm', 'To', 'number', 'pattern', 'The height where the Pattern ends.', { unit: 'mm', limit: 'toMm', ask: 'patternRange', ...PAT }),
@@ -71,28 +71,28 @@ export const FIELDS = Object.freeze([
     optionLabels: { even: 'Even', fadesUp: 'Fades up', fadesDown: 'Fades down', middle: 'Middle', diagonal: 'Diagonal' },
   }),
   f('pattern.fade.amount', 'Fade amount', 'number', 'pattern', 'How much of the Pattern the fade takes away.', { limit: 'amount', ...PAT }),
-  f('pattern.softenCells', 'Soften', 'number', 'pattern', 'How many cells wide the Pattern\'s edges are softened.', { limit: 'softenCells', ...PAT }),
+  f('pattern.softenCells', 'Soften', 'number', 'pattern', 'How many cells wide the Pattern\'s edges are softened, one at most; 0 is crisp.', { limit: 'softenCells', ...PAT }),
   f('pattern.slant.cells', 'Slant', 'number', 'pattern', 'How many cells the Pattern leans sideways over its range.', { limit: 'slantCells', ...PAT }),
   f('pattern.slant.toCells', 'Slant to', 'number', 'pattern', 'How many cells the slant reaches at the end of the range.', { limit: 'slantCells', ...PAT }),
   f('pattern.slant.perFacet', 'Slant per facet', 'boolean', 'pattern', 'Whether each Facets facet slants the Pattern on its own.', PAT),
-  f('pattern.sits', 'Pattern sits', 'option', 'pattern', 'Whether the Pattern is centred on the plain wall, cut into it or stands out of it.', {
+  f('pattern.sits', 'Pattern sits', 'option', 'pattern', 'Whether the Pattern is cut into the plain wall (inset, the standard), centred on it or stands out of it.', {
     options: PATTERN_SITS, optionLabels: { centre: 'Centred', inset: 'Inset', offset: 'Offset' }, ...PAT,
   }),
 
   f('layers.beadWidthMm', 'Bead width', 'number', 'layers', 'How wide one bead of clay is.', { unit: 'mm', limit: 'beadWidthMm' }),
   f('layers.layerHeightMm', 'Layer height', 'number', 'layers', 'How high one layer of beads is.', { unit: 'mm', limit: 'layerHeightMm' }),
-  f('layers.seam.rampPoints', 'Seam ramp', 'integer', 'layers', 'How many points the climb to the next layer takes.', { limit: 'rampPoints' }),
+  f('layers.seam.rampPoints', 'Seam ramp', 'integer', 'layers', 'How many points the climb to the next layer takes, two at least.', { limit: 'rampPoints' }),
   f('layers.seam.position', 'Seam position', 'option', 'layers', 'Where the seam, the climb to the next layer, sits on the pot.', {
     options: SEAM_POSITIONS, ask: 'seam',
     optionLabels: { fixed: 'Fixed angle', followTwist: 'Follows twist', hidden: 'Hidden' },
   }),
   f('layers.seam.angleDeg', 'Seam angle', 'number', 'layers', 'The angle of a fixed seam around the pot.', { unit: '°', limit: 'angleDeg', ask: 'seam' }),
 
-  f('rules.overhangLimitDeg', 'Overhang limit', 'number', 'shape', 'The steepest overhang the print may have before it is warned about.', { unit: '°', limit: 'overhangLimitDeg' }),
-  f('rules.supportRatio', 'Bead support', 'number', 'pattern', 'How much of a bead width the layer below must carry before the Pattern is warned about.', { limit: 'supportRatio' }),
+  f('rules.restShare', 'Bead resting', 'number', 'shape', 'The share of a bead\'s width that must lie on the bead below, 0.25 for a quarter. The pot, before its Pattern, is warned about where it leans further. The overhang limit in degrees follows from it, the bead width and the layer height.', { limit: 'restShare' }),
+  f('rules.supportRatio', 'Bridge from', 'number', 'pattern', 'How far a bead of the Pattern may sit off the bead below, as a share of a bead width, before it counts as a bridge. A bridge is noted, not warned about.', { limit: 'supportRatio' }),
   f('rules.curveRatio', 'Tightest curve', 'number', 'pattern', 'The tightest curve the Pattern may have, as a share of a bead width.', { limit: 'curveRatio' }),
 
-  f('base.layers', 'Base layers', 'integer', 'base', 'How many layers the floor has, in pairs.', { limit: 'baseLayers', ask: 'base' }),
+  f('base.layers', 'Base layers', 'integer', 'base', 'How many layers the floor has, in pairs. 0, the standard, is no base: the pot is open at the bottom.', { limit: 'baseLayers', ask: 'base' }),
   f('base.pattern', 'Infill', 'option', 'base', 'How the floor is filled.', {
     options: BASE_PATTERNS, optionLabels: { spiral: 'Spiral', lines: 'Lines' },
   }),

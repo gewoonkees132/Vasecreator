@@ -184,8 +184,8 @@ const section = {
       onInput: (v) => store.change(label, (d) => { if (morphOf(d)) d.form.morph[key] = v; }),
       onCommit: () => store.commit(),
     });
-    const softness = field('softnessMm', 'Softness', slider, { unit: 'mm', ...limit(['softnessMm', 'morphSoftnessMm'], { min: 0, max: 60, step: 0.5 }), decimals: 1, value: MORPH_DEFAULTS.softnessMm, info: 'How soft the map is: a blur in mm' });
-    const strength = field('strengthMm', 'Strength', slider, { unit: 'mm', ...limit(['strengthMm', 'morphStrengthMm'], { min: 0, max: 40, step: 0.5 }), decimals: 1, value: MORPH_DEFAULTS.strengthMm, info: 'The largest push, in or out' });
+    const softness = field('softnessMm', 'Softness', slider, { unit: 'mm', min: 0, max: 100, step: 0.5, fieldMax: limit(['morphSoftnessMm'], { max: 100 }).max, decimals: 1, value: MORPH_DEFAULTS.softnessMm, info: 'How soft the map is: a blur in mm' });
+    const strength = field('strengthMm', 'Strength', slider, { unit: 'mm', min: 0, max: 60, step: 0.5, fieldMax: limit(['morphStrengthMm'], { max: 60 }).max, decimals: 1, value: MORPH_DEFAULTS.strengthMm, info: 'The largest push, in or out' });
     const repeats = field('repeats', 'Repeats around', numberField, { unit: '×', ...limit(['morphRepeats'], { min: 1, max: 24, step: 1 }), step: 1, decimals: 0, value: MORPH_DEFAULTS.repeats, info: 'Whole repeats, so it meets itself' });
     const blend = field('blend', 'Blend', slider, { ...limit(['morphBlend'], { min: 0, max: 1, step: 0.05 }), decimals: 2, value: MORPH_DEFAULTS.blend, info: 'How much of the morph to use' });
     // Facets (D69): the layout's own settings.
@@ -211,7 +211,7 @@ const section = {
     }));
     const shuffleRow = h('div', { class: 'nf' }, [h('span', { class: 'nf-label', text: 'Layout' }), shuffle]);
     const rim = slider({
-      label: 'Round rim', unit: 'mm', ...limit(['facetRimMm'], { min: 0, max: 100, step: 0.5 }), snap: 5, decimals: 1, value: FACETS_DEFAULTS.rimMm,
+      label: 'Round rim', unit: 'mm', min: 0, max: 100, step: 0.5, fieldMax: limit(['facetRimMm'], { max: 100 }).max, snap: 5, decimals: 1, value: FACETS_DEFAULTS.rimMm,
       info: 'A band below the rim that fades back to round',
       onInput: facetEdit('Round rim', (f, v) => { f.rimMm = v; }), onCommit: () => store.commit(),
     });

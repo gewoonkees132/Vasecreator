@@ -19,9 +19,9 @@
 // that has nothing to set yet, like a part that doesn't apply (C34).
 // No DOM here: the module is tested on real designs.
 
-import { LIMITS, setHeight, setWidth, setDepth } from '../core/design.js';
+import { BASE_START_LAYERS, LIMITS, setHeight, setWidth, setDepth } from '../core/design.js';
 import { DEPTH_BEADS } from '../core/layer-pattern.js';
-import { footprintAt, depthLocked } from './sections/shape.js';
+import { footprintAt, depthLocked, TWIST_SNAP, TWIST_TRACK } from './sections/shape.js';
 import { curveType } from './sections/curve.js';
 import morph from './sections/morph.js';
 import { findLayerEntry, readoutOf, densityText, softenText, slantText, densityLimits } from './pattern-actions.js';
@@ -74,6 +74,15 @@ const BLEND_WHERE = { fadesUp: 'At the top: ', fadesDown: 'At the bottom: ', mid
 function layerNote(layers) {
   const ratio = layers.layerHeightMm / layers.beadWidthMm;
   return ratio < 0.3 || ratio > 0.65 ? 'Unusual for this bead (0.3–0.65 × bead width)' : '';
+}
+
+// ---------- The Base switch (#13) ----------
+
+const hasBase = (s) => s.design.base.layers > 0;
+/** Turns the base on (a pair of layers to start) or off. Mutates d. */
+export function setBase(d, on) {
+  if (on === d.base.layers > 0) return;
+  d.base.layers = on ? BASE_START_LAYERS : 0;
 }
 
 // ---------- Shape's Morph tool ----------
@@ -205,7 +214,7 @@ const PATTERN_TOOLS = [
       label: 'Soften', unit: 'cells', ...L('softenCells', {}), step: 0.05, decimals: 2, value: pat(s).softenCells,
       note: softenText(pat(s).softenCells, readoutOf(s.design, env?.library), { compact: true }),
     }),
-    set: (d, v) => { if (d.pattern) d.pattern.softenCells = Math.min(2, Math.max(0, v)); },
+    set: (d, v) => { if (d.pattern) d.pattern.softenCells = Math.min(LIMITS.softenCells.max, Math.max(0, v)); },
   },
   {
     id: 'slant', name: 'Slant', kind: 'dial',
@@ -298,10 +307,15 @@ export const DOCK_TOOLS = {
     {
       id: 'twist', name: 'Twist', kind: 'dial',
       value: (s) => `${fmt(s.design.form.twist.degrees, 0)}°`,
-      dial: (s) => ({
-        label: 'Twist', unit: '°', ...L('twist', {}), step: 1, decimals: 0, value: s.design.form.twist.degrees,
-        note: twistHidden(s.design) ? 'Shows once there’s a pattern, a corner or a morph' : '',
-      }),
+      // In steps of 5° over half a turn either way (#16); a twist set past that keeps its place on the dial.
+      dial: (s) => {
+        const v = s.design.form.twist.degrees;
+        const reach = Math.min(LIMITS.twist.max, Math.max(TWIST_TRACK, Math.ceil(Math.abs(v) / TWIST_SNAP) * TWIST_SNAP));
+        return {
+          label: 'Twist', unit: '°', min: -reach, max: reach, step: TWIST_SNAP, decimals: 0, value: v,
+          note: twistHidden(s.design) ? 'Shows once there’s a pattern, a corner or a morph' : '',
+        };
+      },
       set: (d, v) => { d.form.twist.degrees = v; },
     },
     {
@@ -366,17 +380,29 @@ export const DOCK_TOOLS = {
   ],
 
   base: [
+    // A pot has no base until it is turned on (#13); the layers and the hole show once it is.
+    {
+      id: 'base', name: 'Base', kind: 'options',
+      options: [{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }],
+      current: (s) => (hasBase(s) ? 'on' : 'off'),
+      value: (s) => (hasBase(s) ? 'On' : 'Off'),
+      note: (s) => (hasBase(s) ? 'The pot has a floor' : 'No base: the pot is open at the bottom'),
+      choose: (d, v) => setBase(d, v === 'on'),
+      label: (v) => (v === 'on' ? 'Base on' : 'Base off'),
+    },
     {
       id: 'floor', name: 'Floor', kind: 'dial',
+      applies: hasBase,
       value: (s) => `${s.design.base.layers} layers`,
       dial: (s) => ({
-        label: 'Base layers', unit: 'layers', ...L('baseLayers', {}), step: 2, decimals: 0, value: s.design.base.layers,
-        note: s.design.base.layers > 0 ? 'A solid floor, in pairs: one layer in, one back out' : 'No floor: the pot prints as a sleeve',
+        label: 'Base layers', unit: 'layers', ...L('baseLayers', {}), min: BASE_START_LAYERS, step: 2, decimals: 0, value: s.design.base.layers,
+        note: 'A solid floor, in pairs: one layer in, one back out',
       }),
-      set: (d, v) => { d.base.layers = 2 * Math.round(v / 2); },
+      set: (d, v) => { d.base.layers = Math.max(BASE_START_LAYERS, 2 * Math.round(v / 2)); },
     },
     {
       id: 'hole', name: 'Hole', kind: 'dial',
+      applies: hasBase,
       value: (s) => (s.design.base.hole?.diameter > 0 ? `${fmt(s.design.base.hole.diameter, 0)} mm` : 'None'),
       dial: (s) => {
         const dia = s.design.base.hole?.diameter ?? 0;

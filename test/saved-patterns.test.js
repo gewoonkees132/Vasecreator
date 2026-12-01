@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normaliseDesign, designsEqual, compactDesign } from '../core/design.js';
+import { LIMITS, normaliseDesign, designsEqual, compactDesign } from '../core/design.js';
 import { computePreview } from '../core/engine.js';
 import { drawingId, gridOf, paintCell, recipeOf } from '../core/bitmap.js';
 import { defaultPatternRange, DEPTH_BEADS, SPACING_BEADS } from '../core/layer-pattern.js';
@@ -62,7 +62,8 @@ test('Save pattern writes the drawing, depth, density, Fade and Soften, never Fr
   assert.equal(e.name, 'My pattern');
   assert.deepEqual(e.drawing, { kind: 'bitmap', columns: 4, rows: 2, cells: ZIGZAG.cells });
   assert.deepEqual(e.settings, {
-    depthMm: 0.5, density: { by: 'points', spacingMm: 3.1, points: 120 }, fade: { shape: 'middle', amount: 0.6 }, softenCells: 0.75, slant: { cells: 0, perFacet: false, toCells: 0 }, sits: 'centre',
+    // The spacing is held to half the 8 mm bead (#14); a Pattern made new is Inset (#15).
+    depthMm: 0.5, density: { by: 'points', spacingMm: 4, points: 120 }, fade: { shape: 'middle', amount: 0.6 }, softenCells: 0.75, slant: { cells: 0, perFacet: false, toCells: 0 }, sits: 'inset',
   });
   assert.ok(!('fromMm' in e.settings) && !('toMm' in e.settings));
   // A starter saves too, as a drawing of its own; no Pattern, nothing to save.
@@ -82,10 +83,11 @@ test('an entry from storage is checked and clamped; anything else is ignored', (
   });
   assert.equal(e.name, 'Zigzag');
   assert.deepEqual(e.drawing, ZIGZAG);                                  // a Pattern is crisp
-  assert.equal(e.settings.depthMm, 8);
-  assert.deepEqual(e.settings.density, { by: 'spacing', spacingMm: 0.1, points: 8 });
+  // Held to the widest limits here; the design it is put on holds it to its own bead.
+  assert.equal(e.settings.depthMm, LIMITS.patternDepthMm.max);
+  assert.deepEqual(e.settings.density, { by: 'spacing', spacingMm: LIMITS.spacingMm.min, points: 8 });
   assert.deepEqual(e.settings.fade, { shape: 'even', amount: 1 });
-  assert.equal(e.settings.softenCells, 2);
+  assert.equal(e.settings.softenCells, 1);
   assert.deepEqual([e.created, e.updated], [5, 6]);
   // Missing settings get defaults; no name, the kind's.
   const g = normaliseSavedPattern({ id: 'saved:2', kind: 'pattern', drawing: { kind: 'bitmap', columns: 2, rows: 1, cells: '+-' } });
@@ -201,7 +203,7 @@ test('a design that used a deleted entry still opens and prints the same, and it
 test('a saved Pattern shows at its own spacing', () => {
   const pattern = stored(savableEntry(withOwnPattern(), library, PATTERN), 'Zigzag');
   const d = classic();
-  assert.equal(savedSpacingMm(d, pattern), 2);                     // set in points: the standard 2 mm
+  assert.equal(savedSpacingMm(d, pattern), 8);                     // set in points: the standard, a bead width
   pattern.settings.density = { by: 'spacing', spacingMm: 4.2, points: 96 };
   assert.equal(savedSpacingMm(d, pattern), 4.2);
 });

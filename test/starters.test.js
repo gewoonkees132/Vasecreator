@@ -69,12 +69,23 @@ test('every starter starts two thirds of a bead deep (D61): fine on a straight w
     // A straight wall at the standard support rule (70 % of a bead): no row steps more than one depth.
     const can = withStarter(cylinder({ height: 60, radius: 40 }), p.id);
     assert.equal(can.pattern.depthMm, 2, `${p.name}: two thirds of the 3 mm bead`);
-    assert.ok(!warningsOf(can).includes('support'), `${p.name} on a straight wall`);
-    // On the presets the wall's own lean adds to the step, so bead support (and the curve check) may warn; nothing else does.
+    // A starter is cut into the wall (#15). Centred, no row bridges; inset, the
+    // range's first and last layer step in from the plain wall by up to twice
+    // the depth, which the bridging note may name (#11).
+    assert.equal(can.pattern.sits, 'inset', p.name);
+    const centred = normaliseDesign({ ...can, pattern: { ...can.pattern, sits: 'centre' } });
+    assert.ok(!warningsOf(centred).includes('support'), `${p.name} centred on a straight wall`);
+    // On the presets the wall's own lean adds to the step, so the bridging note (and the curve check) may show; nothing else does.
     for (const preset of presets) {
       const before = warningsOf(shapeOnly(normaliseDesign(preset)));
       const after = warningsOf(withStarter(shapeOnly(normaliseDesign(preset)), p.id));
-      assert.deepEqual(after.filter((id) => id !== 'support' && id !== 'finePattern'), before, `${p.name} on the ${preset.meta.name}`);
+      // Inset reaches up to twice the depth in, so on a slim neck (the Bud vase, the Oval flask)
+      // the wall can drop under two bead widths: 'narrow' is allowed here until #26 settles the starting depth.
+      assert.deepEqual(after.filter((id) => id !== 'support' && id !== 'finePattern' && id !== 'narrow'), before, `${p.name} on the ${preset.meta.name}`);
+      // Centred, as starters were before #15, nothing but the two speaks up.
+      const centred = withStarter(shapeOnly(normaliseDesign(preset)), p.id);
+      centred.pattern.sits = 'centre';
+      assert.deepEqual(warningsOf(centred).filter((id) => id !== 'support' && id !== 'finePattern'), before, `${p.name} centred on the ${preset.meta.name}`);
     }
   }
   // defaultDesign() is the same pot.
@@ -88,9 +99,10 @@ test('one tap puts Knit on the pot, as one history step', () => {
   const d = store.state.design;
   assert.equal(d.pattern.drawing, 'lib:knit@1');
   assert.deepEqual(store.history().map((s) => s.label), ['Pattern: Knit', 'Opened: Classic vase']);
-  // The standard depth (D61) and spacing (D64): two thirds of the 8 mm bead, 2 mm apart.
+  // The standard depth (D61) and spacing (#14): two thirds of the 8 mm bead, a bead width apart, cut into the wall (#15).
   assert.equal(d.pattern.depthMm, 5.33);
-  assert.deepEqual(d.pattern.density, { by: 'spacing', spacingMm: 2, points: 96 });
+  assert.deepEqual(d.pattern.density, { by: 'spacing', spacingMm: 8, points: 96 });
+  assert.equal(d.pattern.sits, 'inset');
   // From 8 mm to 10 mm below the rim.
   assert.deepEqual([d.pattern.fromMm, d.pattern.toMm], [8, 160]);
   const r = computePreview(d, { library, printer });
@@ -110,7 +122,7 @@ test('switching drawings keeps From / To, Fade and Soften and takes the starter\
   setLayerPattern(d, findLayerEntry(library, 'lib:rib-1x1@1'));
   assert.deepEqual(
     { ...d.pattern },
-    { drawing: 'lib:rib-1x1@1', depthMm: 5.33, density: { by: 'spacing', spacingMm: 2, points: 96 }, fromMm: 30, toMm: 90, fade: { shape: 'middle', amount: 0.5 }, softenCells: 0.5, slant: { cells: 0, perFacet: false, toCells: 0 }, sits: 'centre' },
+    { drawing: 'lib:rib-1x1@1', depthMm: 5.33, density: { by: 'spacing', spacingMm: 8, points: 96 }, fromMm: 30, toMm: 90, fade: { shape: 'middle', amount: 0.5 }, softenCells: 0.5, slant: { cells: 0, perFacet: false, toCells: 0 }, sits: 'inset' },
   );
 });
 
@@ -125,10 +137,11 @@ test('the density readout shows the points per layer and the mm range, the same 
       assert.match(densityText(r), /^\d+ points per layer · \d+\.\d–\d+\.\d mm · [\d,]+ in all$/);
     }
   }
-  // The Classic vase: the narrow neck sets the spacing, the belly is widest.
+  // The Classic vase: the narrow neck is finest, the belly widest.
   const knit = patternReadout(withStarter(defaultPot(), 'lib:knit@1'), library);
   assert.equal(densityText(knit), `${knit.nodes} points per layer · ${knit.spacingMinMm.toFixed(1)}–${knit.spacingMaxMm.toFixed(1)} mm · ${(knit.nodes * knit.layers).toLocaleString('en-US')} in all`);
-  assert.ok(knit.spacingMinMm >= 2 && knit.spacingMaxMm > 1.5 * knit.spacingMinMm);
+  // The spacing asked for is the average layer's (#14): the neck is finer, the belly wider.
+  assert.ok(Math.abs(knit.spacingMm - 8) < 0.5 && knit.spacingMinMm < knit.spacingMm && knit.spacingMaxMm > 1.5 * knit.spacingMinMm);
   // A cylinder has one spacing; the cap says so.
   const can = withStarter(cylinder({ height: 40, radius: 30 }), 'lib:seed@1');
   assert.match(densityText(patternReadout(can, library)), /^\d+ points per layer · \d+\.\d mm apart · [\d,]+ in all$/);
@@ -185,7 +198,8 @@ test('changing the layer height keeps the drawing row for row', () => {
       const row = (i - lp.first) % rows;
       assert.equal(lp.rowOf(i), row);
       for (let j = 0; j < lp.nodes; j += 7) {
-        const want = n.pattern.depthMm * cells[row * columns + (j % columns)];
+        // Inset (#15): the drawing's outermost cell lies on the plain wall.
+        const want = n.pattern.depthMm * (cells[row * columns + (j % columns)] - Math.max(...cells));
         assert.ok(Math.abs(lp.at(i, j / lp.nodes) - want) < 1e-12, `h ${h}, layer ${i}, node ${j}`);
       }
     }

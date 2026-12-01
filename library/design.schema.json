@@ -293,7 +293,7 @@
             },
             "spacingMm": {
               "title": "Density",
-              "description": "How far apart the Pattern's cells are around the pot.",
+              "description": "How far apart the Pattern's cells are around the pot, on its average layer: half a bead width to three, one to start.",
               "type": "number",
               "x-unit": "mm",
               "x-part": "pattern"
@@ -356,7 +356,7 @@
         },
         "softenCells": {
           "title": "Soften",
-          "description": "How many cells wide the Pattern's edges are softened.",
+          "description": "How many cells wide the Pattern's edges are softened, one at most; 0 is crisp.",
           "type": "number",
           "x-part": "pattern"
         },
@@ -386,7 +386,7 @@
         },
         "sits": {
           "title": "Pattern sits",
-          "description": "Whether the Pattern is centred on the plain wall, cut into it or stands out of it.",
+          "description": "Whether the Pattern is cut into the plain wall (inset, the standard), centred on it or stands out of it.",
           "type": "string",
           "enum": [
             "centre",
@@ -426,7 +426,7 @@
           "properties": {
             "rampPoints": {
               "title": "Seam ramp",
-              "description": "How many points the climb to the next layer takes.",
+              "description": "How many points the climb to the next layer takes, two at least.",
               "type": "integer",
               "x-part": "layers"
             },
@@ -463,16 +463,15 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "overhangLimitDeg": {
-          "title": "Overhang limit",
-          "description": "The steepest overhang the print may have before it is warned about.",
+        "restShare": {
+          "title": "Bead resting",
+          "description": "The share of a bead's width that must lie on the bead below, 0.25 for a quarter. The pot, before its Pattern, is warned about where it leans further. The overhang limit in degrees follows from it, the bead width and the layer height.",
           "type": "number",
-          "x-unit": "°",
           "x-part": "shape"
         },
         "supportRatio": {
-          "title": "Bead support",
-          "description": "How much of a bead width the layer below must carry before the Pattern is warned about.",
+          "title": "Bridge from",
+          "description": "How far a bead of the Pattern may sit off the bead below, as a share of a bead width, before it counts as a bridge. A bridge is noted, not warned about.",
           "type": "number",
           "x-part": "pattern"
         },
@@ -490,7 +489,7 @@
       "properties": {
         "layers": {
           "title": "Base layers",
-          "description": "How many layers the floor has, in pairs.",
+          "description": "How many layers the floor has, in pairs. 0, the standard, is no base: the pot is open at the bottom.",
           "type": "integer",
           "x-part": "base",
           "x-ask": "base"
@@ -637,13 +636,13 @@
     {
       "id": "base",
       "part": "base",
-      "text": "A closed base, or a hole in it?"
+      "text": "No base (open at the bottom), a closed base, or a base with a hole?"
     }
   ],
   "x-how-to-ask": [
     "Ask in the order of the parts: Shape, Pattern, Layers & seam, Base.",
     "Ask two or three questions at a time.",
     "Skip what the person or their picture already answered.",
-    "Fill everything else with the standards (the Classic vase preset) and say that you did."
+    "Fill everything else with the standards (the Classic vase preset, which has no base) and say that you did."
   ]
 }

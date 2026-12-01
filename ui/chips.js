@@ -10,7 +10,7 @@ import { numberField } from './controls.js';
 import { LIMITS } from '../core/design.js';
 import { depthLocked } from './sections/shape.js';
 import { SIZE_AXES, fitOuterSize } from './size-fit.js';
-import { RULES, cardLayout, ruleLimits, setRule, shownRule } from './rules.js';
+import { RULES, cardLayout, counted, ruleInfo, ruleLimits, setRule, shownRule } from './rules.js';
 import { attachPressLabel, labelIcon } from './press-label.js';
 import { cardClosed, cardOpened, onOtherCard } from './cards.js';
 
@@ -31,7 +31,11 @@ function el(tag, props = {}, children = []) {
   return node;
 }
 
-/** Warnings worth listing: everything a check flagged, not the passes. */
+/**
+ * Findings worth listing: everything a check flagged, not the passes. The
+ * notes among them (severity 'info': the Pattern bridges, #11) are listed
+ * but not counted: the chip counts warnings and errors only (`counted`).
+ */
 function listed(result) {
   return (result?.warnings || []).filter((w) => w && w.severity !== 'ok');
 }
@@ -141,7 +145,7 @@ export function mountChips(root, ctx) {
     const status = el('div', { class: 'warn-status' });
     const controls = rule.fields.map((field) => numberField({
       label: field.label, unit: field.unit, ...ruleLimits(field), decimals: field.decimals,
-      value: shownRule(store.state.design, field), info: field.info,
+      value: shownRule(store.state.design, field), info: ruleInfo(store.state.design, field),
       onInput: (v) => store.change(field.label, (d) => setRule(d, field, v)),
       onCommit: () => store.commit(),
     }));
@@ -473,6 +477,7 @@ export function mountChips(root, ctx) {
     for (const { rule, controls } of blocks.values()) {
       rule.fields.forEach((field, i) => {
         controls[i].set(shownRule(state.design, field));
+        if (typeof field.info === 'function') controls[i].setInfo(ruleInfo(state.design, field));
         controls[i].setDisabled(!designing);
       });
     }
@@ -483,17 +488,18 @@ export function mountChips(root, ctx) {
   function syncChip() {
     const { view, result } = store.state;
     const warnings = listed(result);
-    const n = warnings.length;
+    const n = counted(warnings).length;
+    const notes = warnings.length - n;
     const active = view.highlight != null ? warnings.find((w) => w.id === view.highlight) : null;
     const showing = !!active && card.hidden;
     clear.hidden = !showing;
     chip.classList.toggle('is-active', !!active);
-    const count = countLabel(warnings);
-    let aria = n === 0 ? 'No warnings, show the rules' : `${count}, show list`;
+    const count = n === 0 ? 'No warnings' : countLabel(counted(warnings));
+    let aria = n > 0 ? `${count}, show list` : notes ? `No warnings, ${notes} ${notes === 1 ? 'note' : 'notes'}, show list` : 'No warnings, show the rules';
     if (showing) aria = `${count}. Showing on the pot: ${active.message || active.id}. Stop showing`;
     chip.setAttribute('aria-label', aria);
     if (showing) chip.title = 'Stop colouring the beads';
-    else if (n === 0) chip.title = 'No warnings. Click to see the rules';
+    else if (n === 0) chip.title = notes ? 'No warnings. Click to see the notes and the rules' : 'No warnings. Click to see the rules';
     else chip.removeAttribute('title');
   }
 
@@ -504,9 +510,9 @@ export function mountChips(root, ctx) {
   function update(state, what) {
     const warnings = listed(state.result);
     if (what.has('result')) {
-      const n = warnings.length;
+      const n = counted(warnings).length;
       const errors = warnings.some((w) => w.severity === 'error');
-      label.textContent = n === 0 ? 'No warnings' : countLabel(warnings);
+      label.textContent = n === 0 ? 'No warnings' : countLabel(counted(warnings));
       short.textContent = n === 0 ? '✓' : String(n);
       if (state.result && label.textContent !== lastCount) {
         // Not on the first preview: nothing has changed yet.

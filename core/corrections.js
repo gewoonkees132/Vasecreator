@@ -67,7 +67,7 @@ function reasonFor(path, field, asked, made, d) {
   if (!finite(asked)) return 'not a number';
   if (path === 'layers.seam.angleDeg') return 'angles wrap at 360°';
   if (path === 'pattern.depthMm' && made < asked) return `at most two thirds of the bead width (${formatNumber(made)} mm)`;
-  if (path === 'pattern.density.spacingMm') return 'between a quarter and three bead widths';
+  if (path === 'pattern.density.spacingMm') return 'between half a bead width and three';
   if (path === 'pattern.fromMm' || path === 'pattern.toMm') return 'inside the height, at least a layer apart';
   if (path === 'form.morph.repeats' && d.form.morph?.map === FACETS_MAP && made === FACETS_MIN_AROUND && asked < made) {
     return `facets need at least ${FACETS_MIN_AROUND} around`;

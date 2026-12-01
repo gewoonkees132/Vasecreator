@@ -4,7 +4,9 @@ import { EXAMPLES, GUIDE_VERSION, SERVER_INSTRUCTIONS, buildGuide } from '../cor
 import { QUESTIONS } from '../core/questions.js';
 import { MORPH_MAPS } from '../core/morph.js';
 import { applyPatch } from '../core/patch.js';
-import { normaliseDesign } from '../core/design.js';
+import { LIMITS, normaliseDesign } from '../core/design.js';
+import { FIELDS } from '../core/fields.js';
+import { validateRecipe } from '../core/patterns.js';
 import { computePreview } from '../core/engine.js';
 import { library, presets } from './support/fixtures.js';
 
@@ -23,7 +25,8 @@ test('every example works as written', () => {
     const size = ex.size && { heightMm: ex.size.height_mm, widthMm: ex.size.width_mm, depthMm: ex.size.depth_mm };
     const out = applyPatch(from, ex.changes, { size });
     assert.deepEqual(out.corrections, [], ex.ask);
-    assert.deepEqual(computePreview(out.design, { library }).warnings.filter((w) => w.severity !== 'ok').map((w) => w.id), [], ex.ask);
+    // Nothing to fix; a note (the Pattern bridges, #11) is not a warning.
+    assert.deepEqual(computePreview(out.design, { library }).warnings.filter((w) => w.severity !== 'ok' && w.severity !== 'info').map((w) => w.id), [], ex.ask);
   }
 });
 test('the instructions are short and name the tools they send the AI to', () => {
@@ -41,14 +44,40 @@ test('the guide says which words in an answer are other people\'s, never instruc
   for (const word of ['meta.name', 'meta.description', 'summary', 'since']) assert.ok(line.includes(word), word);
 });
 test('the guide says the link is live, that the person changes the pot too, and where the 3D picture comes from', () => {
-  assert.equal(GUIDE_VERSION, 2);
+  assert.equal(GUIDE_VERSION, 3);
   assert.ok(SERVER_INSTRUCTIONS.length <= 600, String(SERVER_INSTRUCTIONS.length));
   const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
-  assert.equal(g.guideVersion, 2);
+  assert.equal(g.guideVersion, 3);
   for (const text of [SERVER_INSTRUCTIONS, g.howToWork.join(' ')]) {
     assert.match(text, /live/);
     assert.match(text, /get_design/);
     assert.match(text, /get_picture/);
     assert.doesNotMatch(text, /copy of the pot/);
   }
+});
+test('the guide says how to write a drawing, and its own example is one', () => {
+  const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
+  const text = g.drawings.how.join(' ');
+  for (const word of ['user:', 'pattern.drawing', 'BOTTOM row first', 'columns × rows', '64', 'get_picture']) assert.ok(text.includes(word), word);
+  const { assets, pattern, looksLike } = g.drawings.example;
+  const recipe = assets[pattern.drawing].recipe;
+  validateRecipe(recipe);
+  // What it looks like, top row first, is what is sent, bottom row first.
+  assert.equal([...looksLike].reverse().join(''), recipe.cells);
+  const out = applyPatch(normaliseDesign(presets[0]), { assets, pattern });
+  assert.deepEqual(out.corrections, []);
+  assert.equal(out.design.pattern.drawing, 'user:steps');
+  assert.equal(out.design.pattern.sits, 'inset');
+});
+test('the guide lists the limits the core holds, field for field', () => {
+  const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
+  const fields = FIELDS.filter((f) => f.limit);
+  assert.deepEqual(g.limits.map((l) => l.path), fields.map((f) => f.path));
+  for (const l of g.limits) {
+    const f = fields.find((x) => x.path === l.path);
+    assert.deepEqual([l.min, l.max], [LIMITS[f.limit].min, LIMITS[f.limit].max], l.path);
+  }
+  assert.deepEqual(g.limits.find((l) => l.path === 'form.height'), { path: 'form.height', min: 20, max: 3000, unit: 'mm' });
+  assert.ok(g.limitNotes.some((n) => n.includes('corrected, not refused')));
+  assert.ok(g.howToWork.some((l) => l.includes('notes')) && g.howToWork.some((l) => l.includes('without a base')));
 });

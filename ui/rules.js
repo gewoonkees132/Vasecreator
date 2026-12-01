@@ -2,24 +2,32 @@
 // use (design.rules), set in the warnings card right under their warning
 // (ui/chips.js). No DOM here, so the card's layout can be tested.
 
-import { LIMITS } from '../core/design.js';
+import { LIMITS, leanLimitDeg } from '../core/design.js';
 
 /**
  * One rule per check that has a threshold, in the order the design checks
  * list their warnings (core/checks.js). A field shows its rule the way people
  * read it: the ratios of a bead width as a percentage (`scale` 100).
- * `ok` is what the rule's line says while its check passes.
+ * `ok` is what the rule's line says while its check passes. A field's `info`
+ * is a line of text, or a function of the design for a line that follows it
+ * (the angle the rest share gives, #10).
+ *
+ * Bead support's finding is a note, not a warning (#11): its line reads
+ * "Pattern bridges at …" and does not count in the chip.
  */
 export const RULES = Object.freeze([
   {
     id: 'overhang', warning: 'overhang', name: 'Overhang',
     ok: 'Nothing leans past the limit',
-    fields: [{ key: 'overhangLimitDeg', label: 'Overhang limit', unit: '°', scale: 1, decimals: 0 }],
+    fields: [{
+      key: 'restShare', label: 'Bead resting', unit: '%', scale: 100, decimals: 0,
+      info: (design) => `How much of a bead must lie on the one below · leans up to ${Math.round(leanLimitDeg(design))}°`,
+    }],
   },
   {
     id: 'support', warning: 'support', name: 'Bead support',
-    ok: 'Every bead sits on the one below',
-    fields: [{ key: 'supportRatio', label: 'Bead support', unit: '%', scale: 100, decimals: 0, info: 'How far a bead may sit off the one below, of a bead width' }],
+    ok: 'The Pattern bridges nowhere',
+    fields: [{ key: 'supportRatio', label: 'Bridge from', unit: '%', scale: 100, decimals: 0, info: 'How far a bead of the Pattern may sit off the one below, of a bead width, before it counts as a bridge' }],
   },
   {
     id: 'fineness', warning: 'finePattern', name: 'Fineness',
@@ -42,6 +50,16 @@ export function ruleFor(warningId) {
 export function ruleLimits(field) {
   const l = LIMITS[field.key];
   return { min: round(l.min * field.scale, 6), max: round(l.max * field.scale, 6), step: round(l.step * field.scale, 6) };
+}
+
+/** A field's line of help for this design. */
+export function ruleInfo(design, field) {
+  return typeof field.info === 'function' ? field.info(design) : field.info;
+}
+
+/** The findings that count as warnings: everything listed but the notes (severity 'info', #11). */
+export function counted(warnings) {
+  return warnings.filter((w) => w.severity !== 'info');
 }
 
 /** A rule's value as its field shows it. */

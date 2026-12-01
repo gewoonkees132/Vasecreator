@@ -19,7 +19,7 @@
 // below, so the path never steps sideways at the seam.
 //
 // Displacement at a node = depth × softened cell × fade:
-//   Soften (σ 0–2 cells, wrapping both ways) blurs the drawing first;
+//   Soften (σ 0–1 cell, wrapping both ways) blurs the drawing first;
 //   Fade multiplies by a strength over From–To (D42).
 // Neither changes the drawing itself, which stays in / flat / out.
 //
@@ -31,9 +31,9 @@
 // node (and with the Fade); the pot's shape and base stay where they are.
 //
 // Density (D40) is the node spacing around, set as a spacing in mm (measured
-// on the narrowest layer in the range; the repeats are whole, so the spacing
-// shown is recomputed from them) or as points per layer (a whole number of
-// tiles). The one set last is kept when the pot changes size.
+// on the average layer of the range, #14; the repeats are whole, so the
+// spacing shown is recomputed from them) or as points per layer (a whole
+// number of tiles). The one set last is kept when the pot changes size.
 //
 // Slant (D70) moves the drawing round(slant × k) whole cells on the k-th
 // layer from From, so the nodes stay nodes and vertical stripes become
@@ -55,13 +55,17 @@ export const DENSITY_FACES = ['spacing', 'points'];
 
 /** pattern.sits (D78): where the Pattern lies against the plain wall around it. */
 export const PATTERN_SITS = Object.freeze(['centre', 'inset', 'offset']);
-/** Node spacing around, in bead widths (D40; from a quarter bead since D64, so 2 mm fits the standard 8 mm bead). */
-export const SPACING_BEADS = Object.freeze({ min: 0.25, max: 3 });
-/** The node spacing every drawing starts with: 2 mm (D64), held to the bead's range. */
-export const DEFAULT_SPACING_MM = 2;
-/** The standard node spacing for a bead width, in mm. */
+/** Where a Pattern sits when nothing says: cut into the wall (#15). */
+export const DEFAULT_SITS = 'inset';
+/**
+ * Node spacing around, in bead widths (D40), measured on the average layer
+ * of the Pattern's range: half a bead at least, and a bead to start (#14;
+ * D64 had a quarter bead at least and 2 mm to start, finer than a bead prints).
+ */
+export const SPACING_BEADS = Object.freeze({ min: 0.5, max: 3, default: 1 });
+/** The standard node spacing for a bead width, in mm: one bead width. */
 export function defaultSpacingMm(beadWidthMm) {
-  return Math.min(Math.max(DEFAULT_SPACING_MM, SPACING_BEADS.min * beadWidthMm), SPACING_BEADS.max * beadWidthMm);
+  return SPACING_BEADS.default * beadWidthMm;
 }
 /**
  * Depth as a share of a bead width: the most, and the standard every drawing
@@ -128,14 +132,16 @@ export function fadeAt(fade, t, u) {
  * Nodes around for a Pattern (D40): N = repeats × columns.
  * @param {{ by: string, spacingMm: number, points: number }} density
  * @param {number} columns
- * @param {number} perimeterMinMm the narrowest layer's perimeter in the range
+ * @param {number} perimeterMm the average layer's perimeter in the range (#14)
  * @param {number} maxNodes the most nodes a layer may have
  * @returns {{ repeats: number, nodes: number, clamped: boolean }}
  */
-export function nodesAround(density, columns, perimeterMinMm, maxNodes) {
+export function nodesAround(density, columns, perimeterMm, maxNodes) {
+  // The whole number of tiles whose spacing on the average layer is nearest
+  // the one asked for (a hair under a half rounds up, so 4 tiles stay 4).
   let repeats = density.by === 'points'
     ? Math.round(density.points / columns)
-    : Math.floor(perimeterMinMm / (columns * density.spacingMm) + 1e-9);
+    : Math.round(perimeterMm / (columns * density.spacingMm) + 1e-9);
   repeats = Math.max(1, repeats);
   const most = Math.max(1, Math.floor(maxNodes / columns));
   const clamped = repeats > most;
@@ -162,7 +168,7 @@ export function extraPoints(softenCells, nodes, perimeterMaxMm, beadWidthMm, max
 /**
  * Which layers the Pattern prints on and how many nodes each gets (D40, D41):
  * the wall layers whose middle, (i + ½)·h, lies in From–To (never the base),
- * and N = repeats × columns from the density, measured on the narrowest of them.
+ * and N = repeats × columns from the density, measured on their average (#14).
  * @param {object} design normalised, with a Pattern
  * @param {object | null} recipe its drawing
  * @param {{ profile: { at(z: number): number }, unitPerimeter: number, layerCount: number,
@@ -179,17 +185,21 @@ function patternLayout(design, recipe, { profile, unitPerimeter, layerCount, bas
   const rows = recipe ? recipe.rows : 1;
   let perimeterMin = Infinity;
   let perimeterMax = 0;
+  let perimeterSum = 0;
   for (let i = first; i <= last; i++) {
     const perimeter = profile.at((i + 1) * h) * unitPerimeter;
     if (perimeter < perimeterMin) perimeterMin = perimeter;
     if (perimeter > perimeterMax) perimeterMax = perimeter;
+    perimeterSum += perimeter;
   }
-  if (first > last) perimeterMin = perimeterMax = profile.at(design.form.height / 2) * unitPerimeter;
-  const { repeats, nodes, clamped } = nodesAround(p.density, columns, perimeterMin, maxNodes);
+  let perimeterMean = perimeterSum / (last - first + 1);
+  if (first > last) perimeterMin = perimeterMax = perimeterMean = profile.at(design.form.height / 2) * unitPerimeter;
+  const { repeats, nodes, clamped } = nodesAround(p.density, columns, perimeterMean, maxNodes);
   const extra = extraPoints(p.softenCells, nodes, perimeterMax, w, maxNodes);
   return {
     first, last, columns, rows, repeats, nodes, clamped, extra, pointsPerLayer: nodes * (extra + 1),
-    perimeterMinMm: perimeterMin, spacingMinMm: perimeterMin / nodes, spacingMaxMm: perimeterMax / nodes,
+    perimeterMm: perimeterMean, perimeterMinMm: perimeterMin,
+    spacingMm: perimeterMean / nodes, spacingMinMm: perimeterMin / nodes, spacingMaxMm: perimeterMax / nodes,
   };
 }
 
@@ -201,8 +211,9 @@ function patternLayout(design, recipe, { profile, unitPerimeter, layerCount, bas
  * @param {object} design normalised
  * @param {object} library
  * @returns {null | { columns: number, rows: number, repeats: number, nodes: number, clamped: boolean,
- *   spacingMinMm: number, spacingMaxMm: number, perimeterMinMm: number, layers: number }}
- *   null without a Pattern or when its drawing can't be found; layers is how many it prints on
+ *   spacingMm: number, spacingMinMm: number, spacingMaxMm: number, perimeterMm: number, perimeterMinMm: number, layers: number }}
+ *   null without a Pattern or when its drawing can't be found; layers is how many it prints on;
+ *   spacingMm and perimeterMm are the average layer's, the others the narrowest and the widest
  */
 export function patternReadout(design, library) {
   if (!design.pattern) return null;
@@ -219,7 +230,8 @@ export function patternReadout(design, library) {
   });
   return {
     columns: l.columns, rows: l.rows, repeats: l.repeats, nodes: l.nodes, clamped: l.clamped,
-    spacingMinMm: l.spacingMinMm, spacingMaxMm: l.spacingMaxMm, perimeterMinMm: l.perimeterMinMm,
+    spacingMm: l.spacingMm, spacingMinMm: l.spacingMinMm, spacingMaxMm: l.spacingMaxMm,
+    perimeterMm: l.perimeterMm, perimeterMinMm: l.perimeterMinMm,
     layers: Math.max(0, l.last - l.first + 1),
     // The nodes plus Soften's points between them, a layer and over all its layers.
     extra: l.extra, pointsPerLayer: l.pointsPerLayer, points: l.pointsPerLayer * Math.max(0, l.last - l.first + 1),
@@ -247,7 +259,7 @@ export function createLayerPattern(design, library, wall) {
   if (!p) return null;
   const recipe = findDrawing(design, library);
   // The Pattern starts and stops sharply at its first and last layer.
-  const { first, last, columns, rows, repeats, nodes: N, clamped, extra, pointsPerLayer, spacingMinMm, spacingMaxMm } = patternLayout(design, recipe, wall);
+  const { first, last, columns, rows, repeats, nodes: N, clamped, extra, pointsPerLayer, spacingMm, spacingMinMm, spacingMaxMm } = patternLayout(design, recipe, wall);
   const smooth = p.softenCells > 0;
   const active = !!recipe && p.depthMm > 0 && first <= last;
 
@@ -397,7 +409,7 @@ export function createLayerPattern(design, library, wall) {
   return {
     drawing: p.drawing, missing: !recipe, active, recipe,
     columns, rows, repeats, nodes: N, clamped, first, last, depthMm: p.depthMm,
-    extra, pointsPerLayer, spacingMinMm, spacingMaxMm,
+    extra, pointsPerLayer, spacingMm, spacingMinMm, spacingMaxMm,
     inRange, rowOf, at, seamColumn,
     // The seam column follows an even slant; per facet it holds (D72).
     seamShift: (i) => (perFacet ? 0 : evenShift(i)),
@@ -406,7 +418,7 @@ export function createLayerPattern(design, library, wall) {
 
 /**
  * The depth and density every drawing starts with, in mm for this design's
- * bead: two thirds of a bead deep (D61) and nodes 2 mm apart (D64).
+ * bead: two thirds of a bead deep (D61) and nodes a bead width apart (#14).
  * @param {object} design normalised
  * @returns {{ depthMm: number, density: { by: 'spacing', spacingMm: number, points: number } }}
  */
@@ -421,7 +433,7 @@ export function drawingDefaults(design) {
 
 /**
  * The Pattern settings a new Pattern starts with: the drawing's defaults
- * (drawingDefaults), crisp, no fade, over defaultPatternRange.
+ * (drawingDefaults), crisp, no fade, over defaultPatternRange, cut into the wall (#15).
  * @param {object} design normalised
  * @param {string} drawing
  */
@@ -433,7 +445,7 @@ export function newPattern(design, drawing) {
     fade: { shape: 'even', amount: 1 },
     softenCells: 0,
     slant: { ...NO_SLANT },
-    sits: 'centre',
+    sits: DEFAULT_SITS,
   };
 }
 

@@ -3,18 +3,25 @@
 //
 // Version 4 (D63, no migration): the Detailed morph (form.detail) is gone.
 // The bead-scale Pattern is design.pattern (null when off), and the warning
-// thresholds are design.rules: the overhang limit, bead support and the
-// tightest curve, all set in the warnings card (D44).
+// thresholds are design.rules: the share of a bead that must rest on the one
+// below (the overhang limit follows from it), bead support and the tightest
+// curve, all set in the warnings card (D44).
+//
+// The review of 2026-11-30 (issues #10 to #17), still version 6: a design
+// starts without a base, a Pattern starts Inset, the overhang limit is
+// rules.restShare (a rules.overhangLimitDeg from before is dropped and the
+// standard share taken), and the size caps are 3 m.
 //
 // Everything that edits a design goes through here, so the core can rely on a
 // normalised design: knots sorted, a layer height apart, radii above the
 // minimum, every field present and in range.
 
-import { DENSITY_FACES, DEFAULT_POINTS, DEPTH_BEADS, FADE_SHAPES, PATTERN_SITS, SPACING_BEADS, defaultPatternRange, defaultSpacingMm } from './layer-pattern.js';
+import { DENSITY_FACES, DEFAULT_POINTS, DEFAULT_SITS, DEPTH_BEADS, FADE_SHAPES, PATTERN_SITS, SPACING_BEADS, defaultPatternRange, defaultSpacingMm } from './layer-pattern.js';
 import { createProfile } from './profile.js';
 import { BASE_PATTERNS, basePairs } from './base-infill.js';
 import { validateRecipe } from './patterns.js';
 import { FACETS_DEFAULTS, FACETS_MAP, FACETS_MIN_AROUND, MORPH_DEFAULTS, isMorphMap } from './morph.js';
+import { PI, datan } from './math.js';
 
 export const DESIGN_SCHEMA = 'vasecreator/design';
 // 6 since the paint brush (docs/design/v2-paint-brush.md), which was removed again the same day: the
@@ -36,47 +43,56 @@ export const MAX_ASSETS = 32;
  * floor; the real minimum radius is 2 × bead width (minRadius()).
  */
 export const LIMITS = Object.freeze({
-  height: { min: 20, max: 1000, step: 1 },            // form.height
-  width: { min: 20, max: 1000, step: 1 },             // widest diameter (setWidth)
-  depth: { min: 10, max: 1000, step: 1 },             // width × depthRatio (setDepth)
+  // The size caps (#12): a pot up to 3 m, a bead up to 40 mm, layers up to
+  // 25 mm, and with them what scales with the pot or the bead.
+  height: { min: 20, max: 3000, step: 1 },            // form.height
+  width: { min: 20, max: 3000, step: 1 },             // widest diameter (setWidth)
+  depth: { min: 10, max: 3000, step: 1 },             // width × depthRatio (setDepth)
   depthRatio: { min: 0.25, max: 4, step: 0.01 },      // form.plan.depthRatio
   cornerRounding: { min: 0, max: 1, step: 0.01 },     // form.plan.cornerRounding
   twist: { min: -720, max: 720, step: 1 },            // form.twist.degrees
-  knotZ: { min: 0, max: 1000, step: 0.1 },            // knot z
-  knotR: { min: 1, max: 500, step: 0.1 },             // knot r
+  knotZ: { min: 0, max: 3000, step: 0.1 },            // knot z
+  knotR: { min: 1, max: 1500, step: 0.1 },            // knot r
   tension: { min: 0, max: 1, step: 0.01 },            // form.profile.tension
-  cornerMm: { min: 0, max: 100, step: 0.5 },          // form.profile.cornerMm and knot corner
-  fromMm: { min: 0, max: 1000, step: 0.5 },           // pattern.fromMm
-  toMm: { min: 0, max: 1000, step: 0.5 },             // pattern.toMm
+  cornerMm: { min: 0, max: 300, step: 0.5 },          // form.profile.cornerMm and knot corner
+  fromMm: { min: 0, max: 3000, step: 0.5 },           // pattern.fromMm
+  toMm: { min: 0, max: 3000, step: 0.5 },             // pattern.toMm
   amount: { min: 0, max: 1, step: 0.01 },             // pattern.fade.amount
-  patternDepthMm: { min: 0, max: 8, step: 0.05 },     // pattern.depthMm; the real most is ⅔ bead width
-  spacingMm: { min: 0.1, max: 36, step: 0.1 },        // pattern.density.spacingMm; really ¼ to 3 bead widths
+  patternDepthMm: { min: 0, max: 27, step: 0.05 },    // pattern.depthMm; the real most is ⅔ bead width
+  spacingMm: { min: 0.25, max: 120, step: 0.1 },      // pattern.density.spacingMm; really ½ to 3 bead widths
   points: { min: 1, max: 1600, step: 1 },             // pattern.density.points
-  softenCells: { min: 0, max: 2, step: 0.05 },        // pattern.softenCells
-  beadWidthMm: { min: 0.5, max: 12, step: 0.1 },      // layers.beadWidthMm
-  layerHeightMm: { min: 0.2, max: 8, step: 0.05 },    // layers.layerHeightMm
-  overhangLimitDeg: { min: 5, max: 80, step: 1 },     // rules.overhangLimitDeg
+  softenCells: { min: 0, max: 1, step: 0.05 },        // pattern.softenCells: a cell at most (#15)
+  beadWidthMm: { min: 0.5, max: 40, step: 0.1 },      // layers.beadWidthMm
+  layerHeightMm: { min: 0.2, max: 25, step: 0.05 },   // layers.layerHeightMm
+  restShare: { min: 0.05, max: 0.95, step: 0.05 },    // rules.restShare, of a bead width (#10)
   supportRatio: { min: 0.1, max: 1, step: 0.05 },     // rules.supportRatio, of a bead width
   curveRatio: { min: 0.1, max: 1.5, step: 0.05 },     // rules.curveRatio, the tightest curve's radius, of a bead width
-  rampPoints: { min: 1, max: 40, step: 1 },           // layers.seam.rampPoints (D67)
+  rampPoints: { min: 2, max: 40, step: 1 },           // layers.seam.rampPoints (D67); two at least (#17)
   angleDeg: { min: 0, max: 359, step: 1 },            // layers.seam.angleDeg (wraps)
   baseLayers: { min: 0, max: 20, step: 2 },           // base.layers, in pairs (D76)
   spacingRatio: { min: 0.5, max: 1.5, step: 0.01 },   // base.spacingRatio
-  holeDiameter: { min: 0, max: 500, step: 0.5 },      // base.hole.diameter
-  wallSpacingMm: { min: 0.5, max: 20, step: 0.1 },    // finish.wallSpacingMm
-  morphSoftnessMm: { min: 0, max: 100, step: 0.5 },   // form.morph.softnessMm
-  morphStrengthMm: { min: 0, max: 60, step: 0.5 },    // form.morph.strengthMm
+  holeDiameter: { min: 0, max: 1500, step: 0.5 },     // base.hole.diameter
+  wallSpacingMm: { min: 0.5, max: 60, step: 0.1 },    // finish.wallSpacingMm
+  morphSoftnessMm: { min: 0, max: 300, step: 0.5 },   // form.morph.softnessMm
+  morphStrengthMm: { min: 0, max: 180, step: 0.5 },   // form.morph.strengthMm
   morphRepeats: { min: 1, max: 24, step: 1 },         // form.morph.repeats
   morphBlend: { min: 0, max: 1, step: 0.01 },         // form.morph.blend
   facetRows: { min: 1, max: 8, step: 1 },             // form.morph.facets.rows (D69)
   facetIrregularity: { min: 0, max: 1, step: 0.01 },  // form.morph.facets.irregularity
   facetSeed: { min: 0, max: 999, step: 1 },           // form.morph.facets.seed
-  facetRimMm: { min: 0, max: 100, step: 0.5 },        // form.morph.facets.rimMm
+  facetRimMm: { min: 0, max: 300, step: 0.5 },        // form.morph.facets.rimMm
   slantCells: { min: -8, max: 8, step: 0.25 },        // pattern.slant.cells and toCells (D70, D71)
 });
 
+/** The share of a bead's width that must rest on the bead below, as a new design has it: a quarter (#10). */
+export const DEFAULT_REST_SHARE = 0.25;
+/** Base layers a base starts with when it is turned on (#13): one pair. */
+export const BASE_START_LAYERS = 2;
+
 // The "Classic vase" preset (library/presets.json), named for a new design.
 // Kept here so the core never needs to fetch; a test keeps the two equal.
+// It has no base (#13): base.layers 0, with the rest of the base as it
+// starts when the base is turned on.
 const DEFAULT = {
   schema: DESIGN_SCHEMA,
   version: DESIGN_VERSION,
@@ -106,8 +122,8 @@ const DEFAULT = {
     layerHeightMm: 5,
     seam: { rampPoints: 4, position: 'hidden', angleDeg: 0 },
   },
-  rules: { overhangLimitDeg: 45, supportRatio: 0.7, curveRatio: 0.5 },
-  base: { layers: 2, pattern: 'spiral', spacingRatio: 0.9, outline: true, hole: { diameter: 0 } },
+  rules: { restShare: DEFAULT_REST_SHARE, supportRatio: 0.7, curveRatio: 0.5 },
+  base: { layers: 0, pattern: 'spiral', spacingRatio: 0.9, outline: true, hole: { diameter: 0 } },
   finish: { walls: 1, wallSpacingMm: 7.2, innerWall: 'smooth' },
   assets: {},
 };
@@ -132,6 +148,24 @@ function num(value, fallback, limit, integer = false) {
 }
 
 const pick = (value, options, fallback) => (options.includes(value) ? value : fallback);
+
+/**
+ * How far a layer may move sideways from the one below before it leans too
+ * far (#10): the bead's width less the share of it that must rest.
+ * @param {object} d a normalised design @returns {number} mm
+ */
+export function leanLimitMm(d) {
+  return (1 - d.rules.restShare) * d.layers.beadWidthMm;
+}
+
+/**
+ * The overhang limit that follows from the rest share, the bead width and
+ * the layer height, in degrees from upright: a readout, never a setting.
+ * @param {object} d a normalised design @returns {number} degrees, 0 to 90
+ */
+export function leanLimitDeg(d) {
+  return (datan(leanLimitMm(d) / d.layers.layerHeightMm) * 180) / PI;
+}
 
 /** Smallest radius the wall may have: two bead widths (design §11, V7). */
 export function minRadius(d) {
@@ -254,8 +288,8 @@ function normaliseRange(input, fallback, height, h) {
 }
 
 // design.pattern (D38–D42): null, or a drawing id with every setting clamped.
-// Depth is at most two thirds of a bead and the spacing a quarter bead to three beads,
-// for the bead width the design has now. A drawing that can't be found is
+// Depth is at most two thirds of a bead and the spacing half a bead to three beads,
+// for the bead width the design has now. A Pattern that names no `sits` is Inset (#15). A drawing that can't be found is
 // kept; the toolpath reports it.
 function normalisePattern(input, d) {
   if (!isObject(input) || typeof input.drawing !== 'string' || !input.drawing || input.drawing.length > 80) return null;
@@ -276,7 +310,7 @@ function normalisePattern(input, d) {
     fade: { shape: pick(fade.shape, FADE_SHAPES, 'even'), amount: num(fade.amount, 1, LIMITS.amount) },
     softenCells: num(input.softenCells, 0, LIMITS.softenCells),
     slant: normaliseSlant(input.slant),
-    sits: pick(input.sits, PATTERN_SITS, 'centre'),
+    sits: pick(input.sits, PATTERN_SITS, DEFAULT_SITS),
   };
 }
 
@@ -381,7 +415,7 @@ export function normaliseDesign(json) {
       },
     },
     rules: {
-      overhangLimitDeg: num(rules.overhangLimitDeg, D.rules.overhangLimitDeg, LIMITS.overhangLimitDeg),
+      restShare: num(rules.restShare, D.rules.restShare, LIMITS.restShare),
       supportRatio: num(rules.supportRatio, D.rules.supportRatio, LIMITS.supportRatio),
       curveRatio: num(rules.curveRatio, D.rules.curveRatio, LIMITS.curveRatio),
     },
