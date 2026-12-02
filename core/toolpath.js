@@ -312,12 +312,18 @@ function seamPositions(m) {
       // The seam column (D65, D66): every layer in the range starts on the
       // same column of the drawing, so each lap is whole tiles from seam to
       // seam and the seam is one line that turns with the columns. Hidden
-      // takes the quietest column, the others the drawing's left edge, on
-      // the tile nearest where the seam would be on the range's first layer.
+      // takes the quietest column, on the tile nearest where the seam would
+      // be on the range's first layer; the others take the node nearest it,
+      // on any column, so the seam steps from one printed point to the next
+      // as its angle turns (#17).
       if (Number.isNaN(column)) {
-        const c = position === 'hidden' ? lp.seamColumn(patternRampCells(m)) : 0;
-        const t = Math.round((u * lp.nodes - c) / lp.columns);
-        column = (t * lp.columns + c) / lp.nodes;
+        if (position === 'hidden') {
+          const c = lp.seamColumn(patternRampCells(m));
+          const t = Math.round((u * lp.nodes - c) / lp.columns);
+          column = (t * lp.columns + c) / lp.nodes;
+        } else {
+          column = Math.round(u * lp.nodes) / lp.nodes;
+        }
         column -= Math.floor(column);
       }
       u = column + lp.seamShift(i) / lp.nodes;

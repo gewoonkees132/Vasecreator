@@ -146,6 +146,26 @@ export function readoutOf(design, library) {
   return r;
 }
 
+/**
+ * How far one step of the Seam angle turns it (#17). Inside a Pattern a
+ * fixed or following seam sits on the node nearest its angle, so a step is
+ * the angle between two nodes and every step moves it one printed point;
+ * otherwise, and for a hidden seam, a degree.
+ * @returns {number} degrees, 1 at least
+ */
+export function seamStepDeg(design, library) {
+  if (design.layers.seam.position === 'hidden' || !(design.pattern?.depthMm > 0)) return 1;
+  const r = readoutOf(design, library);
+  if (!r || !(r.layers > 0) || !(r.nodes > 0)) return 1;
+  return Math.max(1, 360 / r.nodes);
+}
+
+/** An angle wrapped into 0–360°, to the hundredth of a degree (a node's angle is seldom whole, #17). */
+export function wrapAngle(v) {
+  const a = Math.round((((v % 360) + 360) % 360) * 100) / 100;
+  return a >= 360 ? 0 : a;
+}
+
 const mm1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
 /** A whole number with thousands separators: 20,160. */
 export const wholeText = (n) => Math.round(n).toLocaleString('en-US');

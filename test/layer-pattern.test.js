@@ -294,8 +294,10 @@ test('every layer in the range starts on the seam column, and the seam moves at 
       const w = design.layers.beadWidthMm;
       const profile = createProfile(design.form.profile);
       const name = `${preset.meta.name}, ${position}`;
-      // Hidden takes the knit's quiet column (1), the others the left edge (0).
-      const column = position === 'hidden' ? 1 : 0;
+      // Hidden takes the knit's quiet column (1); the others the node nearest
+      // their angle, on any column (#17), and keep that column all the way up.
+      const first = Math.round(tp.seams[lp.first] * lp.nodes);
+      const column = position === 'hidden' ? 1 : ((first % lp.columns) + lp.columns) % lp.columns;
       for (let i = lp.first; i <= lp.last; i++) {
         const x = tp.seams[i] * lp.nodes;
         assert.ok(Math.abs(x - Math.round(x)) < 1e-9, `${name}: layer ${i} seam at node ${x}`);
@@ -435,4 +437,29 @@ test('Sits: inset keeps the Pattern at or inside the plain wall, offset at or ou
   assert.equal(normaliseDesign(bare).pattern.sits, 'inset');
   // One saved with its sits keeps it.
   assert.equal(normaliseDesign(withPattern(cylinder(), TILES.zigzag, { sits: 'centre' })).pattern.sits, 'centre');
+});
+
+test('inside a Pattern a fixed seam steps from one printed point to the next as its angle turns (#17)', () => {
+  for (const twist of [0, 90]) {
+    const d = withPattern(cylinder({ height: 60, radius: 40 }), TILES.knit, { fromMm: 10, toMm: 50 });
+    d.form.twist.degrees = twist;
+    d.layers.seam = { rampPoints: 4, position: 'fixed', angleDeg: 0 };
+    const nodeAt = (angleDeg) => {
+      const x = structuredClone(d);
+      x.layers.seam.angleDeg = angleDeg;
+      const { tp } = build(x);
+      const lp = tp.model.pattern;
+      const at = tp.seams[lp.first] * lp.nodes;
+      assert.ok(Math.abs(at - Math.round(at)) < 1e-9, 'the seam sits on a node');
+      for (let i = lp.first; i <= lp.last; i++) assert.equal(tp.seams[i], tp.seams[lp.first], 'every layer keeps the column');
+      return { node: Math.round(at), nodes: lp.nodes };
+    };
+    const { node: start, nodes } = nodeAt(0);
+    const step = 360 / nodes;
+    // Every step of one point's angle moves the seam one node, on any column, all the way round.
+    for (let k = 1; k <= nodes; k++) {
+      const { node } = nodeAt(k * step);
+      assert.equal(((node - start - k) % nodes + nodes) % nodes, 0, `twist ${twist}: step ${k} lands on node ${node}`);
+    }
+  }
 });

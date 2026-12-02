@@ -24,7 +24,7 @@ import { DEPTH_BEADS } from '../core/layer-pattern.js';
 import { footprintAt, depthLocked, TWIST_SNAP, TWIST_TRACK } from './sections/shape.js';
 import { curveType } from './sections/curve.js';
 import morph from './sections/morph.js';
-import { findLayerEntry, readoutOf, densityText, softenText, slantText, densityLimits } from './pattern-actions.js';
+import { findLayerEntry, readoutOf, densityText, softenText, slantText, densityLimits, seamStepDeg, wrapAngle } from './pattern-actions.js';
 import { FACETS_MAP } from '../core/morph.js';
 
 const round1 = (v) => Math.round(v * 10) / 10;
@@ -347,11 +347,12 @@ export const DOCK_TOOLS = {
     {
       id: 'angle', name: 'Angle', kind: 'dial',
       value: (s) => `${Math.round(s.design.layers.seam.angleDeg)}°`,
-      dial: (s) => ({
-        label: 'Seam angle', unit: '°', min: 0, max: 359, step: 1, decimals: 0, wrap: 360, value: s.design.layers.seam.angleDeg,
+      // In a Pattern the dial steps one printed point at a time (#17).
+      dial: (s, env) => ({
+        label: 'Seam angle', unit: '°', min: 0, max: 359, step: seamStepDeg(s.design, env?.library), decimals: 2, wrap: 360, value: s.design.layers.seam.angleDeg,
         note: s.design.layers.seam.position === 'hidden' ? 'Hides in a Pattern’s quietest column, else the corner nearest this' : 'Or drag the grip on the pot',
       }),
-      set: (d, v) => { d.layers.seam.angleDeg = ((Math.round(v) % 360) + 360) % 360; },
+      set: (d, v) => { d.layers.seam.angleDeg = wrapAngle(v); },
     },
     {
       id: 'ramp', name: 'Ramp', kind: 'dial',
