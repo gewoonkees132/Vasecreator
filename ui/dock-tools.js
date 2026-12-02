@@ -478,3 +478,15 @@ export function drawingInfo(state, library) {
   const entry = findLayerEntry(library, id, state.design.assets);
   return { name: entry?.name ?? 'Missing', entry };
 }
+
+/**
+ * The value a tool's chip shows beside its name, for every kind: the
+ * drawing's name for the Pattern's drawings tool, else the tool's own value.
+ * @param {object} tool
+ * @param {object} state
+ * @param {{ library: object }} env
+ * @returns {string}
+ */
+export function chipValue(tool, state, env) {
+  return tool.kind === 'drawings' ? drawingInfo(state, env.library).name : tool.value(state, env);
+}
