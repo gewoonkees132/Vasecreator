@@ -1,42 +1,292 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PICTURE_SIDE, drawingView, sideView } from '../core/picture.js';
+import { PICTURE_KINDS, PICTURE_SIDE, POT_VIEWS, VIEW_SIDE, drawingView, frameOf, lookOf, marksOf, potView, reliefOf, wallView } from '../core/picture.js';
+import { drawText, isGray, newRgb, textWidth } from '../core/pixels.js';
+import { GLYPHS, GLYPH_WIDTH, glyphOf } from '../core/glyphs.js';
 import { computePreview } from '../core/engine.js';
-import { defaultDesign, normaliseDesign, setWidth, widestRadius } from '../core/design.js';
+import { defaultDesign, normaliseDesign } from '../core/design.js';
 import { newPattern } from '../core/layer-pattern.js';
+import { newMorph } from '../core/morph.js';
 import { gridOf, recipeOf } from '../core/bitmap.js';
 import { library, presets } from './support/fixtures.js';
 
+const VIEWS = Object.keys(POT_VIEWS);
+const PAPER = 226;
+const GRID = 208;
+const INK = 28;
 const preview = (d) => computePreview(d, { library });
+const looked = (d) => { const n = normaliseDesign(d); return lookOf(n, preview(n)); };
+const classic = () => normaliseDesign(presets[0]);
 const dark = (g) => g.data.reduce((n, v) => n + (v < 100), 0);
-const widthAtRow = (g, y) => { let a = -1, b = -1; for (let x = 0; x < g.width; x++) if (g.data[y * g.width + x] < 255) { if (a < 0) a = x; b = x; } return b - a; };
+const px = (img, x, y) => img.data[3 * (y * img.width + x)];
 
-test('a side view is a bounded gray image, the same bytes every time', () => {
-  const p = preview(presets[0]);
-  const g = sideView(p);
-  assert.equal(g.width, PICTURE_SIDE);
-  assert.ok(g.height >= 120 && g.height <= PICTURE_SIDE);
-  assert.equal(g.data.length, g.width * g.height);
-  assert.deepEqual(sideView(p).data, g.data);
+/** The Classic vase with a 6 mm Morph, a Pattern 4 mm deep, both or neither. */
+function vase({ morph = false, pattern = false } = {}) {
+  const d = classic();
+  if (morph) d.form.morph = newMorph('lib:lobes@1', null);
+  if (pattern) {
+    d.pattern = newPattern(d, 'lib:knit@1');
+    d.pattern.depthMm = 4;
+  }
+  return normaliseDesign(d);
+}
+
+/** The share of the pot's pixels (in either picture) that differ by more than 24 levels. */
+function changed(a, b) {
+  assert.equal(a.width, b.width);
+  assert.equal(a.height, b.height);
+  let pot = 0, differ = 0;
+  for (let i = 0; i < a.data.length; i += 3) {
+    const pa = a.data[i] !== PAPER && a.data[i] !== GRID, pb = b.data[i] !== PAPER && b.data[i] !== GRID;
+    if (!pa && !pb) continue;
+    pot++;
+    if (Math.abs(a.data[i] - b.data[i]) > 24) differ++;
+  }
+  return differ / pot;
+}
+
+test('every view is a bounded colour picture, the same bytes every time', () => {
+  const look = looked(vase({ morph: true, pattern: true }));
+  for (const view of VIEWS) {
+    const img = potView(look, view);
+    assert.equal(img.channels, 3, view);
+    assert.ok(img.width <= VIEW_SIDE && img.height <= VIEW_SIDE, view);
+    assert.ok(Math.max(img.width, img.height) >= 0.9 * VIEW_SIDE, view);
+    assert.equal(img.data.length, 3 * img.width * img.height);
+    assert.deepEqual(potView(look, view).data, img.data, view);
+  }
+  const wall = wallView(look);
+  assert.equal(wall.width, VIEW_SIDE);
+  assert.ok(wall.height <= VIEW_SIDE);
+  assert.deepEqual(wallView(look).data, wall.data);
+  assert.deepEqual(PICTURE_KINDS, [...VIEWS, 'wall', 'pattern']);
+  assert.throws(() => potView(look, 'photo'), TypeError);
 });
-test('a wider pot is wider in the picture, a Pattern adds dots', () => {
-  const d = normaliseDesign(presets[0]);
-  const w = structuredClone(d); setWidth(w, 2 * widestRadius(d) * 1.5);
-  const mid = (g) => widthAtRow(g, Math.floor(g.height / 2));
-  assert.ok(mid(sideView(preview(w))) > mid(sideView(preview(d))));
-  const k = structuredClone(d); k.pattern = newPattern(d, 'lib:knit@1');
-  assert.notDeepEqual(sideView(preview(normaliseDesign(k))).data, sideView(preview(d)).data);
+
+// Issue #23: with no browser open, a shaded front view shows a Morph of 6 mm and a Pattern 4 mm deep.
+test('the front view shows a 6 mm Morph and a 4 mm Pattern, alone and together', (t) => {
+  // All four at one scale and place, so they compare pixel for pixel.
+  const looks = [{}, { morph: true }, { pattern: true }, { morph: true, pattern: true }].map((o) => looked(vase(o)));
+  const frames = looks.map((l) => frameOf(l, 'front'));
+  const frame = {
+    minX: Math.min(...frames.map((f) => f.minX)), maxX: Math.max(...frames.map((f) => f.maxX)),
+    minY: Math.min(...frames.map((f) => f.minY)), maxY: Math.max(...frames.map((f) => f.maxY)),
+    keyLines: Math.max(...frames.map((f) => f.keyLines)),
+  };
+  const [plain, morph, pattern, both] = looks.map((l) => potView(l, 'front', { frame }));
+  const front = () => potView(looked(vase()), 'front', { frame });
+  // The same pot twice is the same picture: what differs below is the Morph or the Pattern.
+  assert.equal(changed(plain, front()), 0);
+  assert.ok(changed(plain, morph) > 0.15, `morph ${changed(plain, morph)}`);
+  assert.ok(changed(plain, pattern) > 0.15, `pattern ${changed(plain, pattern)}`);
+  // Together, each still shows on top of the other.
+  assert.ok(changed(pattern, both) > 0.15, `morph over the pattern ${changed(pattern, both)}`);
+  assert.ok(changed(morph, both) > 0.15, `pattern over the morph ${changed(morph, both)}`);
+  t.diagnostic(`changed: morph ${changed(plain, morph).toFixed(2)}, pattern ${changed(plain, pattern).toFixed(2)}, both ${changed(pattern, both).toFixed(2)} ${changed(morph, both).toFixed(2)}`);
 });
-test('the heaviest pot of slice 0 still draws quickly', () => {
+
+test('the relief is what the Pattern and the Morph add to the plain wall', () => {
+  const plainPot = classic();
+  assert.equal(reliefOf(plainPot, preview(plainPot)).values, null);
+  // Read against the plain pot itself, the plain wall stands nowhere in or out.
+  const asIf = reliefOf({ ...plainPot, pattern: {} }, preview(plainPot));
+  assert.ok(asIf.most < 1e-3, String(asIf.most));
+  const m = vase({ morph: true });
+  const r = reliefOf(m, preview(m));
+  // A Morph of 6 mm, blended 0.8: 4.8 mm in and out.
+  assert.ok(Math.abs(r.most - 4.8) < 0.05, String(r.most));
+});
+
+/** The vertical ruler of a picture: its column and the rows of its labelled marks, bottom first. */
+function readRuler(img, searchTo) {
+  let x = -1, longest = 0;
+  for (let c = 20; c < searchTo; c++) {
+    let run = 0, best = 0;
+    for (let r = 0; r < img.height; r++) { run = px(img, c, r) === INK ? run + 1 : 0; if (run > best) best = run; }
+    if (best > longest) { longest = best; x = c; }
+  }
+  const rows = [];
+  for (let r = img.height - 1; r >= 0; r--) {
+    if (px(img, x, r) !== INK) continue;
+    let len = 0;
+    while (len < 12 && px(img, x - 1 - len, r) === INK) len++;
+    if (len === 8) rows.push(r);
+  }
+  return { x, rows };
+}
+
+/** The number a ruler's label at row r says, read by matching the font's own drawing of each candidate. */
+function readLabel(img, x, r) {
+  for (const v of [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000]) {
+    const probe = newRgb(img.width, img.height, [PAPER, PAPER, PAPER]);
+    drawText(probe, x - 12, r - 7, String(v), [INK, INK, INK], { scale: 2, align: 'right' });
+    const w = textWidth(String(v), 2);
+    let same = true;
+    for (let yy = r - 7; yy < r + 9 && same; yy++) for (let xx = x - 12 - w - 4; xx < x - 10; xx++) {
+      if ((px(probe, xx, yy) === INK) !== (px(img, xx, yy) === INK)) { same = false; break; }
+    }
+    if (same) return v;
+  }
+  return null;
+}
+
+// Issue #23: a height read off the ruler is within 2 mm of the design's.
+test('a height read off the ruler is within 2 mm of the design\'s', (t) => {
+  for (const preset of [presets[0], presets[3], presets[4]]) {
+    const d = normaliseDesign(preset);
+    for (const view of ['front', 'side']) {
+      const img = potView(lookOf(d, preview(d)), view);
+      const { x, rows } = readRuler(img, img.width / 3);
+      assert.ok(rows.length >= 3, `${preset.meta.name} ${view}`);
+      const step = readLabel(img, x, rows[1]);
+      assert.ok(step, `${preset.meta.name} ${view}: the label`);
+      assert.equal(readLabel(img, x, rows[0]), null, 'the bottom mark reads 0, no step');
+      // The top of the pot: the first row with clay in it, right of the ruler.
+      let top = -1;
+      for (let r = 0; r < img.height && top < 0; r++) {
+        for (let c = x + 4; c < img.width; c++) {
+          const v = px(img, c, r);
+          if (v !== PAPER && v !== GRID && v !== INK) { top = r; break; }
+        }
+      }
+      // As a person reads a ruler: the scale from its whole length, the height from the mark nearest the top.
+      const pxPerMm = (rows[0] - rows.at(-1)) / ((rows.length - 1) * step);
+      const near = rows.reduce((best, r, k) => (Math.abs(r - top) < Math.abs(rows[best] - top) ? k : best), 0);
+      const read = near * step + (rows[near] - top + 0.5) / pxPerMm;
+      assert.ok(Math.abs(read - d.form.height) <= 2, `${preset.meta.name} ${view}: read ${read}, made ${d.form.height}`);
+      t.diagnostic(`${preset.meta.name} ${view}: read ${read.toFixed(2)} mm, made ${d.form.height} mm`);
+    }
+  }
+});
+
+// Issue #23: the rolled-out view of a pot with a slanted Pattern shows the slant and the seam.
+test('the rolled-out wall shows a slanted Pattern\'s slant and the seam', () => {
+  const ribbed = (cells) => {
+    const d = classic();
+    d.pattern = newPattern(d, 'lib:rib-2x2@1');
+    d.pattern.depthMm = 3;
+    d.pattern.slant = { cells, perFacet: false, toCells: 0 };
+    return normaliseDesign(d);
+  };
+  // How far a layer's tones best line up with the layer below, in px along the wall.
+  const shiftOf = (img) => {
+    // The strip's rows: the band between the frame lines, read where the drawing is.
+    const rowAt = (r) => Array.from({ length: 600 }, (_, k) => px(img, 200 + k, r));
+    const mid = Math.round(img.height * 0.55);
+    const layerPx = Math.round((img.height - 140) / 34);
+    const a = rowAt(mid), b = rowAt(mid + layerPx);
+    let best = 0, bestScore = Infinity;
+    for (let s = -40; s <= 40; s++) {
+      let score = 0;
+      for (let k = 50; k < 550; k++) score += Math.abs(a[k] - b[k + s]);
+      if (score < bestScore) { bestScore = score; best = s; }
+    }
+    return best;
+  };
+  const straight = wallView(looked(ribbed(0)));
+  const slanted = wallView(looked(ribbed(1)));
+  assert.ok(Math.abs(shiftOf(straight)) <= 1, `straight ${shiftOf(straight)}`);
+  assert.ok(Math.abs(shiftOf(slanted)) >= 8, `slanted ${shiftOf(slanted)}`);
+  // The seam: dashes of pure black and white, which nothing else in the strip is.
+  for (const img of [straight, slanted]) {
+    let black = 0, white = 0;
+    for (let r = 90; r < img.height - 60; r++) for (let c = 90; c < img.width - 30; c++) {
+      const v = px(img, c, r);
+      if (v === 0) black++;
+      if (v === 255) white++;
+    }
+    assert.ok(black > 50 && white > 50, `seam ${black} ${white}`);
+  }
+});
+
+// Issue #23: a pot that warns shows where, in colour, with the key; a pot that does not has no colour.
+test('a pot that warns shows where in colour, with the key; one that does not has no colour', () => {
+  const calm = looked(classic());
+  assert.deepEqual(calm.marks.list, []);
+  for (const view of VIEWS) assert.ok(isGray(potView(calm, view)), view);
+  assert.ok(isGray(wallView(calm)));
+
+  const leaning = classic();
+  leaning.form.profile.knots = [{ z: 0, r: 40 }, { z: 60, r: 50 }, { z: 110, r: 95 }, { z: 170, r: 30 }];
+  const look = looked(leaning);
+  assert.deepEqual(look.marks.list.map((m) => [m.id, m.severity, m.colour]), [['overhang', 'warning', 'orange']]);
+  const orange = (img) => {
+    let n = 0;
+    for (let i = 0; i < img.data.length; i += 3) if (img.data[i] > img.data[i + 2] + 60) n++;
+    return n;
+  };
+  for (const view of VIEWS) {
+    const img = potView(look, view);
+    assert.ok(orange(img) > 2000, `${view} ${orange(img)}`);
+    // The key's swatch sits at the top left, under the two lines of words.
+    assert.ok(px(img, 18, 12 + 2 * 22 + 8) > 200 && img.data[3 * ((12 + 2 * 22 + 8) * img.width + 18) + 2] < 60, view);
+  }
+  assert.ok(orange(wallView(look)) > 2000);
+});
+
+test('the notes and the warnings take their colours from the preview\'s own checks', () => {
+  const p = { warnings: [
+    { id: 'support', severity: 'info', bit: 16, message: 'Pattern bridges at 20 mm' },
+    { id: 'bed', severity: 'error', bit: 8, message: 'Off the bed' },
+    { id: 'overhang', severity: 'warning', bit: 1, message: 'Leans' },
+    { id: 'layerRatio', severity: 'warning', bit: 0, message: 'No beads' },
+    { id: 'refill', severity: 'ok', bit: 4, message: 'Fine' },
+  ] };
+  const marks = marksOf(p);
+  assert.deepEqual(marks.list.map((m) => m.id), ['bed', 'overhang', 'support']);
+  assert.deepEqual(marks.masks, { error: 8, warning: 1, info: 16 });
+});
+
+test('the heaviest pot draws every view quickly', () => {
   const d = defaultDesign();
   Object.assign(d.form, { height: 1000, profile: { interp: 'linear', tension: 0.5, cornerMm: 0, knots: [{ z: 0, r: 50 }, { z: 1000, r: 50 }] } });
   Object.assign(d.layers, { beadWidthMm: 0.5, layerHeightMm: 0.2 }); d.finish.wallSpacingMm = 0.45;
-  const p = preview(d);
-  const t = performance.now();
-  const g = sideView(p);
-  assert.ok(performance.now() - t < 1000);
-  assert.ok(dark(g) > 0);
+  const look = looked(d);
+  assert.ok(look.preview.pointCount > 1_000_000);
+  for (const view of [...VIEWS, 'wall']) {
+    const t = performance.now();
+    const img = view === 'wall' ? wallView(look) : potView(look, view);
+    const ms = performance.now() - t;
+    // About 100 ms on a laptop; the bound leaves room for a slow machine.
+    assert.ok(ms < 1500, `${view} ${ms} ms`);
+    assert.ok(img.data.length > 0);
+  }
+  // Seen from the front its silhouette is a straight 1000 mm column with no gaps.
+  const front = potView(look, 'front');
+  const mid = Math.floor(front.width / 2);
+  let clay = 0;
+  for (let r = 0; r < front.height; r++) if (px(front, mid, r) !== PAPER && px(front, mid, r) !== GRID) clay++;
+  assert.ok(clay > 0.8 * front.height, String(clay));
 });
+
+test('an empty or odd preview still gets valid pictures', () => {
+  const empty = { positions: new Float32Array(0), kinds: new Uint8Array(0), issues: new Uint8Array(0), bounds: { min: [0, 0, 0], max: [0, 0, 0] }, beadWidthMm: 3, layerHeightMm: 1.5, warnings: [], size: { heightMm: 0, widthMm: 0, depthMm: 0 } };
+  const odd = { ...empty, beadWidthMm: NaN, layerHeightMm: NaN, size: undefined, warnings: undefined };
+  const one = { ...empty, positions: new Float32Array([-20, 0, 1.5, 20, 0, 1.5, 0, 20, 1.5]), kinds: new Uint8Array([0, 1, 1]), issues: new Uint8Array(3) };
+  for (const p of [empty, odd, one]) {
+    const look = lookOf(null, p);
+    for (const view of VIEWS) {
+      const img = potView(look, view);
+      assert.equal(img.data.length, 3 * img.width * img.height);
+    }
+    const wall = wallView(look);
+    assert.equal(wall.data.length, 3 * wall.width * wall.height);
+  }
+});
+
+test('the tiny font draws every glyph it has, and a character it lacks as a space', () => {
+  for (const [ch, rows] of Object.entries(GLYPHS)) {
+    assert.equal(rows.length, 8, ch);
+    for (const bits of rows) assert.ok(bits < 1 << GLYPH_WIDTH, ch);
+  }
+  assert.equal(glyphOf('€'), GLYPHS[' ']);
+  assert.equal(glyphOf('−'), GLYPHS['-']);
+  const img = newRgb(40, 20, [255, 255, 255]);
+  drawText(img, 1, 1, '170', [0, 0, 0]);
+  assert.equal(textWidth('170'), 17);
+  assert.ok(img.data.some((v) => v === 0));
+});
+
 test('a drawing view shows every cell', () => {
   const recipe = library.layerPatterns.find((x) => x.id === 'lib:knit@1').recipe;
   const g = drawingView(recipe, { cell: 16, repeat: 2 });
@@ -66,21 +316,4 @@ test('a very wide tile still shows its drawing', () => {
   assert.equal(g.width, PICTURE_SIDE);
   assert.ok(dark(g) > 0);
   assert.ok(g.data.some((v) => v === 120));
-});
-test('an empty or flat pot still gets a valid picture', () => {
-  const ok = (g, side = PICTURE_SIDE) => {
-    assert.equal(g.width, side);
-    assert.ok(Number.isInteger(g.height) && g.height >= 120 && g.height <= side);
-    assert.equal(g.data.length, g.width * g.height);
-  };
-  const empty = { positions: new Float32Array(0), kinds: new Uint8Array(0), bounds: { min: [0, 0, 0], max: [0, 0, 0] }, beadWidthMm: 3, layerHeightMm: 1.5 };
-  ok(sideView(empty));
-  ok(sideView({ ...empty, bounds: { min: [Infinity, NaN, -Infinity], max: [-Infinity, NaN, NaN] }, beadWidthMm: NaN, layerHeightMm: NaN }));
-  ok(sideView({ ...empty, bounds: undefined }));
-  const one = { ...empty, positions: new Float32Array([-20, 0, 1.5, 20, 0, 1.5, 0, 20, 1.5]), kinds: new Uint8Array([1, 1, 1]), bounds: { min: [-20, 0, 1.5], max: [20, 20, 1.5] } };
-  ok(sideView(one));
-  assert.ok(dark(sideView(one)) > 0);
-  ok(sideView(one, { side: 200 }), 200);
-  const flat = preview(normaliseDesign({ ...presets[0], form: { ...presets[0].form, height: 10, profile: { interp: 'linear', tension: 0.5, cornerMm: 0, knots: [{ z: 0, r: 100 }, { z: 10, r: 100 }] } } }));
-  ok(sideView(flat));
 });

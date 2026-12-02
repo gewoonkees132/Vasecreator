@@ -55,6 +55,12 @@ test('the guide says the link is live, that the person changes the pot too, and 
     assert.doesNotMatch(text, /copy of the pot/);
   }
 });
+// Issue #23: the pictures Vasecreator draws, several at once, and what their rulers measure.
+test('the guide says which pictures there are, how to ask for several, and what the rulers measure', () => {
+  const text = buildGuide({ presets, layerPatterns: library.layerPatterns }).howToWork.join(' ');
+  for (const word of ['front', 'side', 'top', 'three-quarter', 'wall', 'kinds', 'outside of the clay', 'nozzle path', 'colour']) assert.ok(text.includes(word), word);
+  assert.doesNotMatch(text, /side view/);
+});
 test('the guide says how to write a drawing, and its own example is one', () => {
   const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
   const text = g.drawings.how.join(' ');

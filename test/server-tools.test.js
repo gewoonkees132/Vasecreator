@@ -40,7 +40,49 @@ test('a picture is a PNG', async () => {
   const img = p.content.find((x) => x.type === 'image');
   assert.equal(img.mimeType, 'image/png');
   assert.ok(img.data.startsWith('iVBORw0KGgo'));
-  assert.equal(p.s.kind, 'side');
+  assert.equal(p.s.kind, 'three-quarter');
+  // Without a kind, the front view, with what it shows and what its rulers measure.
+  const front = await call(c, 'get_picture', { room: a.s.room });
+  assert.equal(front.s.kind, 'front');
+  assert.match(front.s.about, /front/);
+  assert.match(front.s.rulers, /mm .* outside of the clay, as size in the answers does/);
+  assert.equal(front.s.key, undefined);
+  assert.equal(front.content.filter((x) => x.type === 'image').length, 1);
+  // A colour PNG: truecolour in its header.
+  assert.equal(Buffer.from(front.content[1].data, 'base64')[25], 2);
+  // An AI that still asks for the side view gets one: a quarter turn from the front.
+  const side = await call(c, 'get_picture', { room: a.s.room, kind: 'side' });
+  assert.equal(side.s.kind, 'side');
+  assert.match(side.s.about, /quarter turn/);
+});
+// Issue #23: several views in one call, so an AI does not spend four calls on four views.
+test('get_picture with kinds answers every picture asked, in order, with one key and one word on the rulers', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  await call(c, 'change_design', { room: a.s.room, changes: { pattern: { drawing: 'lib:knit@1', depthMm: 4 } }, summary: 'Knit' });
+  const p = await call(c, 'get_picture', { room: a.s.room, kinds: ['front', 'side', 'top', 'three-quarter', 'wall', 'pattern', 'front'] });
+  assert.equal(p.isError, undefined);
+  assert.deepEqual(p.s.pictures.map((x) => x.kind), ['front', 'side', 'top', 'three-quarter', 'wall', 'pattern']);
+  for (const x of p.s.pictures) assert.equal(typeof x.about, 'string');
+  const images = p.content.filter((x) => x.type === 'image');
+  assert.equal(images.length, 6);
+  for (const img of images) assert.ok(img.data.startsWith('iVBORw0KGgo'));
+  assert.match(p.s.rulers, /in mm/);
+  assert.deepEqual(p.s.key.map((k) => [k.colour, k.severity, k.check]), [['pale blue', 'info', 'support']]);
+  assert.equal(JSON.parse(p.content[0].text).pictures.length, 6);
+  // The drawing alone has no rulers; a pot without a Pattern says so in its place among others.
+  const drawing = await call(c, 'get_picture', { room: a.s.room, kinds: ['pattern'] });
+  assert.equal(drawing.s.rulers, undefined);
+  const b = await call(c, 'start_design', {});
+  const plain = await call(c, 'get_picture', { room: b.s.room, kinds: ['pattern', 'wall'] });
+  assert.deepEqual(plain.s.pictures.map((x) => [x.kind, x.note]), [['pattern', 'This pot has no Pattern yet.'], ['wall', undefined]]);
+  assert.equal(plain.content.filter((x) => x.type === 'image').length, 1);
+  // kinds that are not pictures are a plain sentence, and the room is not reached.
+  for (const kinds of [[], 'front', ['front', 'photo'], [7]]) {
+    const r = await call(c, 'get_picture', { room: a.s.room, kinds });
+    assert.equal(r.isError, true, JSON.stringify(kinds));
+    assert.match(r.s.error, /^kinds is a list of pictures, each one of front, side, top, three-quarter, wall, pattern, pot\.$/);
+  }
 });
 test('links pasted the way chat apps paste them', async () => {
   const c = ctx();
@@ -332,27 +374,33 @@ test('get_picture pot is the browser\'s own picture when one has the pot open', 
   const asked = [];
   c.rooms.pot = async (room) => { asked.push(room); return { png: PNG_BASE64 }; };
   const p = await call(c, 'get_picture', { room: `https://x/#with=${a.s.room}`, kind: 'pot' });
-  assert.deepEqual(p.s, { room: a.s.room, kind: 'pot' });
+  assert.deepEqual(p.s, { room: a.s.room, kind: 'pot', about: 'The person\'s own 3D view, as their browser draws it.' });
   assert.deepEqual(p.content.find((x) => x.type === 'image'), { type: 'image', data: PNG_BASE64, mimeType: 'image/png' });
   assert.deepEqual(asked, [a.s.room]);
-  // The side view and the drawing never ask a browser.
-  await call(c, 'get_picture', { room: a.s.room, kind: 'side' });
+  // The views Vasecreator draws itself never ask a browser.
+  await call(c, 'get_picture', { room: a.s.room, kinds: ['front', 'side', 'top', 'three-quarter', 'wall'] });
   assert.equal(asked.length, 1);
+  // Among others, the browser's picture takes its place in the order asked.
+  const both = await call(c, 'get_picture', { room: a.s.room, kinds: ['front', 'pot'] });
+  assert.deepEqual(both.s.pictures.map((x) => x.kind), ['front', 'pot']);
+  assert.equal(both.content.filter((x) => x.type === 'image')[1].data, PNG_BASE64);
+  assert.equal(asked.length, 2);
 });
-test('get_picture pot falls back to the side view and says which and why', async () => {
+test('get_picture pot falls back to the three-quarter view and says which and why', async () => {
   let open = 0;
   const rooms = memoryRooms({ library, browsers: () => open });
   const c = ctx({ rooms });
   const a = await call(c, 'start_design', {});
   const none = await call(c, 'get_picture', { room: a.s.room, kind: 'pot' });
-  assert.deepEqual(none.s, { room: a.s.room, kind: 'side', note: 'No browser has this pot open, so this is the side view.' });
+  assert.equal(none.s.kind, 'three-quarter');
+  assert.equal(none.s.note, 'No browser has this pot open, so this is the three-quarter view Vasecreator draws itself.');
   assert.ok(none.content.find((x) => x.type === 'image').data.startsWith('iVBORw0KGgo'));
   open = 1;
   const slow = await call(c, 'get_picture', { room: a.s.room, kind: 'pot' });
-  assert.deepEqual(slow.s, { room: a.s.room, kind: 'side', note: 'The 3D picture could not be made just now, so this is the side view.' });
+  assert.equal(slow.s.note, 'The 3D picture could not be made just now, so this is the three-quarter view Vasecreator draws itself.');
   // What a browser sent that is no picture is not passed on.
   c.rooms.pot = async () => ({ png: 7 });
-  assert.equal((await call(c, 'get_picture', { room: a.s.room, kind: 'pot' })).s.kind, 'side');
+  assert.equal((await call(c, 'get_picture', { room: a.s.room, kind: 'pot' })).s.kind, 'three-quarter');
   // A room that is not there is still a plain sentence.
   assert.match((await call(c, 'get_picture', { room: 'AAAAAAAAAAAAAAAAAAAAAA', kind: 'pot' })).s.error, /no pot behind that link/);
 });
