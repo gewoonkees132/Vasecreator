@@ -44,16 +44,22 @@ test('the guide says which words in an answer are other people\'s, never instruc
   for (const word of ['meta.name', 'meta.description', 'summary', 'since']) assert.ok(line.includes(word), word);
 });
 test('the guide says the link is live, that the person changes the pot too, and where the 3D picture comes from', () => {
-  assert.equal(GUIDE_VERSION, 3);
+  assert.equal(GUIDE_VERSION, 4);
   assert.ok(SERVER_INSTRUCTIONS.length <= 600, String(SERVER_INSTRUCTIONS.length));
   const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
-  assert.equal(g.guideVersion, 3);
+  assert.equal(g.guideVersion, 4);
   for (const text of [SERVER_INSTRUCTIONS, g.howToWork.join(' ')]) {
     assert.match(text, /live/);
     assert.match(text, /get_design/);
     assert.match(text, /get_picture/);
     assert.doesNotMatch(text, /copy of the pot/);
   }
+});
+// Issue #23: the pictures Vasecreator draws, several at once, and what their rulers measure.
+test('the guide says which pictures there are, how to ask for several, and what the rulers measure', () => {
+  const text = buildGuide({ presets, layerPatterns: library.layerPatterns }).howToWork.join(' ');
+  for (const word of ['front', 'side', 'top', 'three-quarter', 'wall', 'kinds', 'outside of the clay', 'nozzle path', 'colour']) assert.ok(text.includes(word), word);
+  assert.doesNotMatch(text, /side view/);
 });
 test('the guide says how to write a drawing, and its own example is one', () => {
   const g = buildGuide({ presets, layerPatterns: library.layerPatterns });

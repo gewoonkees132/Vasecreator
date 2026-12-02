@@ -9,6 +9,7 @@ import { DESIGN_SCHEMA, DESIGN_VERSION, looksLikeDesign, normaliseDesign } from 
 import { correctionText } from '../core/corrections.js';
 import { buildGuide } from '../core/guide.js';
 import { readLinkHash } from '../core/link.js';
+import { PICTURE_KINDS as DRAWN_KINDS } from '../core/picture.js';
 import { designLink, unpackDesign } from '../store/link.js';
 import { encodePng, toBase64 } from './png.js';
 import { cleanText } from './room.js';
@@ -28,7 +29,22 @@ const NAME_MAX = 40;
 const DESIGN_NAME_MAX = 80;
 const ECHO_MAX = 40;
 const START_TRIES = 3;
-const PICTURE_KINDS = ['pot', 'side', 'pattern'];
+// The pictures: the ones the room draws, and pot, a browser's own.
+const PICTURE_KINDS = Object.freeze([...DRAWN_KINDS, 'pot']);
+const DEFAULT_PICTURE = 'front';
+// What each picture shows, said with it (a draft for the owner).
+const ABOUT = Object.freeze({
+  front: 'The pot from the front, shaded.',
+  side: 'The pot from its right side, a quarter turn from the front: the front is on the left.',
+  top: 'The pot from above: the front is at the bottom.',
+  'three-quarter': 'The pot from the front right, a little above.',
+  wall: 'The wall rolled out flat: round the pot from left to right as seen from outside (the back at both ends, the front in the middle), the height from bottom to top. Dark is in, light is out of the same pot without its Pattern and Morph, so the whole Pattern and Morph show at once. The dashed line is the seam.',
+  pattern: 'The Pattern\'s drawing, its tile twice across and twice up: darkest is +, middle is -, lightest is 0.',
+  pot: 'The person\'s own 3D view, as their browser draws it.',
+});
+// What the rulers measure, said once with any picture that has them.
+const RULERS = 'The rulers are in mm and measure the outside of the clay, as size in the answers does: the height from the bed, across from the pot\'s axis. The nozzle path (the r of form.profile.knots) is half a bead width inside it. In the three-quarter view the height ruler holds only at the axis.';
+const RULED = new Set(['front', 'side', 'top', 'three-quarter', 'wall']);
 // No design lies deeper than five levels; past this an argument is no design. It is
 // refused here, since a room call clones its arguments and a clone that deep throws.
 const MAX_ARG_DEPTH = 16;
@@ -49,7 +65,8 @@ const SAY = Object.freeze({
   changes: 'changes must be an object in the shape of the design schema (send {} to change only the size). get_guide has the schema.',
   changesHead: 'changes must leave schema and version out.',
   size: 'size takes height_mm, width_mm and depth_mm, each a number in mm.',
-  kind: 'kind is pot, side or pattern.',
+  kind: `kind is one of ${PICTURE_KINDS.join(', ')}.`,
+  kinds: `kinds is a list of pictures, each one of ${PICTURE_KINDS.join(', ')}.`,
   summary: 'summary is required: one line in your words saying what this change does.',
   noLink: 'link is required: the Vasecreator link the person gave you.',
   exists: 'A new room could not be made just now. Try again.',
@@ -150,10 +167,19 @@ export const TOOLS = Object.freeze([
   {
     name: 'get_picture',
     title: 'See the pot',
-    description: 'A picture of the pot: side (the outline and the rows, from the rules), pattern (the Pattern\'s drawing) or pot (the real 3D view when the person has the pot open; else the side view, and the answer says which).',
+    description: 'Pictures of the pot, drawn by Vasecreator, so they need no browser: front, side (a quarter turn), top and three-quarter are the pot shaded, with rulers in mm to the outside of the clay; wall is the wall rolled out flat, dark in and light out, with the seam, so the whole Pattern and Morph show at once; pattern is the Pattern\'s drawing. Places that warn are in a strong colour and notes in a pale one, with a key; a pot with no warning and no note has no colour. pot is the person\'s own 3D view while they have the pot open (else the three-quarter view, and the answer says so). Ask for several at once with kinds.',
     inputSchema: {
       type: 'object',
-      properties: { room: ROOM, kind: { type: 'string', enum: PICTURE_KINDS, description: 'Default: side.' }, your_name: YOUR_NAME },
+      properties: {
+        room: ROOM,
+        kind: { type: 'string', enum: PICTURE_KINDS, description: `One picture. Default: ${DEFAULT_PICTURE}.` },
+        kinds: {
+          type: 'array',
+          items: { type: 'string', enum: PICTURE_KINDS },
+          description: 'Several pictures in one call, instead of kind, for example ["front", "side", "wall"]. They come back in this order.',
+        },
+        your_name: YOUR_NAME,
+      },
       required: ['room'],
     },
     annotations: READ_ONLY,
@@ -418,24 +444,52 @@ async function changeDesign(args, ctx) {
   return onRoom(args, ctx, 'change', { partial: args.changes, size, summary: args.summary, done: args.done === true }, false);
 }
 
+// The pictures asked for, in order and each once, or null when they are not pictures.
+function picturesAsked(args) {
+  if (args.kinds !== undefined) {
+    if (!Array.isArray(args.kinds) || args.kinds.length === 0 || !args.kinds.every((k) => PICTURE_KINDS.includes(k))) return null;
+    return [...new Set(args.kinds)];
+  }
+  const kind = args.kind ?? DEFAULT_PICTURE;
+  return PICTURE_KINDS.includes(kind) ? [kind] : null;
+}
+
 async function getPicture(args, ctx) {
   const { room, problem } = roomFrom(args.room);
   if (problem) return failure(problem);
-  const kind = args.kind ?? 'side';
-  if (!PICTURE_KINDS.includes(kind)) return failure(SAY.kind);
+  const kinds = picturesAsked(args);
+  if (!kinds) return failure(args.kinds !== undefined ? SAY.kinds : SAY.kind);
   if (!(await roomAllowed(ctx, room))) return failure(SAY.busyRoom);
-  if (kind === 'pot') {
-    // The real 3D view, from a browser that has the pot open (C95). Without one, or without an answer in time, the side view below.
-    const png = await browserPicture(ctx, room);
-    if (png) return result({ room, kind: 'pot' }, [{ type: 'image', data: png, mimeType: 'image/png' }]);
+  // The real 3D view, from a browser that has the pot open (C95). Without
+  // one, or without an answer in time, the room draws its own in its place.
+  const browser = kinds.includes('pot') ? await browserPicture(ctx, room) : null;
+  const drawn = kinds.filter((k) => k !== 'pot' || !browser);
+  let answer = { pictures: [], marks: [] };
+  if (drawn.length) {
+    answer = await run(ctx, room, 'picture', { ...who(ctx, args), kinds: drawn });
+    const error = errorOf(answer);
+    if (error) return failure(error);
   }
-  const answer = await run(ctx, room, 'picture', { ...who(ctx, args), kind });
-  const error = errorOf(answer);
-  if (error) return failure(error);
-  const png = await encodePng(answer.gray);
-  const out = { room, kind: answer.kind };
-  if (answer.note) out.note = answer.note;
-  return result(out, [{ type: 'image', data: toBase64(png), mimeType: 'image/png' }]);
+  const fromRoom = new Map(answer.pictures.map((p) => [p.asked ?? p.kind, p]));
+  const entries = [];
+  const images = [];
+  for (const asked of kinds) {
+    if (asked === 'pot' && browser) {
+      entries.push({ kind: 'pot', about: ABOUT.pot });
+      images.push({ type: 'image', data: browser, mimeType: 'image/png' });
+      continue;
+    }
+    const p = fromRoom.get(asked);
+    const entry = { kind: p.kind, about: ABOUT[p.kind] };
+    if (p.note) entry.note = p.note;
+    entries.push(entry);
+    if (p.image) images.push({ type: 'image', data: toBase64(await encodePng(p.image)), mimeType: 'image/png' });
+  }
+  const shared = {};
+  if (entries.some((e) => RULED.has(e.kind))) shared.rulers = RULERS;
+  if (answer.marks.length) shared.key = answer.marks.map(({ colour, severity, id, message }) => ({ colour, severity, check: id, message }));
+  const out = args.kinds !== undefined ? { room, pictures: entries, ...shared } : { room, ...entries[0], ...shared };
+  return result(out, images);
 }
 
 // A browser's picture of the pot as base64, else null. Only what starts as a PNG is passed on.
