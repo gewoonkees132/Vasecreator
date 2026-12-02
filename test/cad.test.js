@@ -3,8 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normaliseDesign } from '../core/design.js';
-import { buildToolpath } from '../core/toolpath.js';
-import { writeDxf, buildSolid, writeStl } from '../core/cad.js';
+import { buildToolpath, createWallModel } from '../core/toolpath.js';
+import { newPattern } from '../core/layer-pattern.js';
+import { writeDxf, buildSolid, writeStl, STL_HEADER } from '../core/cad.js';
 import { exportCad } from '../core/engine.js';
 import { library, presets, cylinder, withPattern, TILES } from './support/fixtures.js';
 
@@ -180,6 +181,152 @@ test('solid: the wall is one bead wide around the toolpath centreline', () => {
   assert.ok(Math.abs(lo - (30 - w / 2)) < 0.01, `inner ${lo}`);
 });
 
+// ---------- The solid against the beads (issue #24) ----------
+
+// A design with a starter Pattern put on as the app does (newPattern).
+const withStarter = (preset, id) => {
+  const d = normaliseDesign(structuredClone(preset));
+  d.pattern = newPattern(d, id);
+  return normaliseDesign(d);
+};
+
+// The skins' rings of a sleeve (no base): ring k's outer skin starts at 2kN, its inner skin at 2kN + N.
+function sleeveRings(mesh) {
+  const N = mesh.ringPoints;
+  const rings = [];
+  for (let k = 0; k <= mesh.layers; k++) {
+    for (const off of [0, N]) rings.push({ k, inner: off > 0, start: 2 * k * N + off });
+  }
+  return rings;
+}
+
+test('solid: with every starter Pattern on every preset, no skin folds over itself', () => {
+  // Each skin point keeps its angle round the axis, so going round a ring the
+  // angle only grows, by less than half a turn a step, one turn in all.
+  for (const preset of presets) {
+    for (const { id } of library.layerPatterns) {
+      const design = withStarter(preset, id);
+      assert.equal(design.base.layers, 0, 'the presets are sleeves');
+      const mesh = buildSolid(design, library);
+      const p = mesh.positions;
+      const N = mesh.ringPoints;
+      for (const { k, inner, start } of sleeveRings(mesh)) {
+        let turned = 0;
+        for (let j = 0; j < N; j++) {
+          const a = start + j;
+          const b = start + ((j + 1) % N);
+          const step = Math.atan2(p[3 * a] * p[3 * b + 1] - p[3 * a + 1] * p[3 * b], p[3 * a] * p[3 * b] + p[3 * a + 1] * p[3 * b + 1]);
+          assert.ok(step > 0 && step < Math.PI, `${preset.meta.name}, ${id}: ring ${k} ${inner ? 'inner' : 'outer'} turns back at point ${j}`);
+          turned += step;
+        }
+        assert.ok(Math.abs(turned - 2 * Math.PI) < 1e-9, `${preset.meta.name}, ${id}: ring ${k} goes round once`);
+      }
+    }
+  }
+});
+
+test('solid: a crisp Pattern keeps its points, and the skins are the bead\'s edge', () => {
+  // Rib 1×1 is a zigzag from point to point with corners tighter than half a bead.
+  const design = withStarter(presets[0], 'lib:rib-1x1@1');
+  const m = createWallModel(design, library);
+  const mesh = buildSolid(design, library);
+  const { beadWidthMm: w, layerHeightMm: h } = design.layers;
+  const N = mesh.ringPoints;
+  assert.equal(N % m.pattern.nodes, 0, `${N} ring points for ${m.pattern.nodes} nodes`);
+
+  // Every skin point is exactly half a bead from the centreline: on the bead's
+  // edge, neither inside it nor past it.
+  const p = mesh.positions;
+  const near = (x, y, c) => {
+    let best = Infinity;
+    for (let s = 0; s < N; s++) {
+      const [ax, ay] = c[s];
+      const [bx, by] = c[(s + 1) % N];
+      const dx = bx - ax, dy = by - ay;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+      best = Math.min(best, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+    }
+    return best;
+  };
+  for (const k of [2, 10, 20, 30]) {
+    const c = [];
+    for (let j = 0; j < N; j++) {
+      const q = m.centrePoint(j / N, k * h);
+      c.push([q.x, q.y]);
+    }
+    for (const { start } of sleeveRings(mesh).filter((r) => r.k === k)) {
+      for (let j = 0; j < N; j++) {
+        const v = start + j;
+        assert.ok(Math.abs(near(p[3 * v], p[3 * v + 1], c) - w / 2) < 1e-9, `ring ${k}, point ${j}`);
+      }
+    }
+  }
+
+  // The toolpath's nodes are ring points: each outermost node of a layer has
+  // the outer skin exactly half a bead further out, on its own ray.
+  const tp = buildToolpath(design, library);
+  const i = 20;
+  const zTop = (i + 1) * h;
+  const outer = 2 * (i + 1) * N;
+  // The nodes on the level part of the layer (the seam ramp climbs to it).
+  const nodes = [];
+  for (let q = tp.layerStarts[i]; q < tp.layerStarts[i + 1]; q++) {
+    if (tp.nodes[q] && Math.abs(tp.path[3 * q + 2] - zTop) < 1e-9) nodes.push(q);
+  }
+  assert.ok(nodes.length > m.pattern.nodes / 2);
+  const rMax = Math.max(...nodes.map((q) => Math.hypot(tp.path[3 * q], tp.path[3 * q + 1])));
+  let peaks = 0;
+  for (const q of nodes) {
+    const [x, y] = [tp.path[3 * q], tp.path[3 * q + 1]];
+    const r = Math.hypot(x, y);
+    // The ring point on this node's ray.
+    let found = -1;
+    for (let j = 0; j < N; j++) {
+      const sx = p[3 * (outer + j)], sy = p[3 * (outer + j) + 1];
+      if (Math.abs(x * sy - y * sx) < 1e-6 * r * r && x * sx + y * sy > 0) found = j;
+    }
+    assert.ok(found >= 0, `node at ${x.toFixed(2)}, ${y.toFixed(2)} is a ring point`);
+    const s = Math.hypot(p[3 * (outer + found)], p[3 * (outer + found) + 1]);
+    assert.ok(s - r >= w / 2 - 1e-9, 'the skin is at least half a bead out');
+    if (r > rMax - 1e-9) {
+      assert.ok(Math.abs(s - r - w / 2) < 1e-9, 'a peak has its round end half a bead out');
+      peaks += 1;
+    }
+  }
+  assert.ok(peaks > 0);
+});
+
+test('solid: a sleeve is a closed tube, its bottom a flat ring the width of the wall', () => {
+  // Euler characteristic V − E + F: 0 for a tube (one hole through it), 2 for a closed pot.
+  const euler = (mesh) => mesh.vertexCount - (3 * mesh.triangleCount) / 2 + mesh.triangleCount;
+  const sleeve = buildSolid(normaliseDesign(cylinder({ baseLayers: 0 })), library);
+  assertClosed(sleeve, 'sleeve');
+  assert.equal(euler(sleeve), 0, 'a tube');
+  const based = buildSolid(normaliseDesign(cylinder({ baseLayers: 2 })), library);
+  assert.equal(euler(based), 2, 'a pot with a floor');
+  const holed = normaliseDesign(cylinder({ baseLayers: 2 }));
+  holed.base.hole = { diameter: 20 };
+  assert.equal(euler(buildSolid(holed, library)), 0, 'a floor with a hole is a tube again');
+
+  // Every triangle at the sleeve's bottom lies between the skins: no floor.
+  const d = normaliseDesign(cylinder({ baseLayers: 0 }));
+  const { beadWidthMm: w } = d.layers;
+  const p = sleeve.positions;
+  const t = sleeve.triangles;
+  let bottom = 0;
+  for (let f = 0; f < t.length; f += 3) {
+    const zs = [0, 1, 2].map((e) => p[3 * t[f + e] + 2]);
+    if (zs.some((z) => z !== 0)) continue;
+    bottom += 1;
+    for (let e = 0; e < 3; e++) {
+      const r = Math.hypot(p[3 * t[f + e]], p[3 * t[f + e] + 1]);
+      // Within the bead round the ring's straight sides.
+      assert.ok(r > 30 - w / 2 - 0.01 && r < 30 + w / 2 + 0.01, `bottom point at r ${r}`);
+    }
+  }
+  assert.equal(bottom, 2 * sleeve.ringPoints, 'one flat ring of quads');
+});
+
 test('solid: the triangle budget lowers the points per ring', () => {
   const d = normaliseDesign(presets[2]);
   const full = buildSolid(d, library);
@@ -196,8 +343,13 @@ test('STL: binary layout, one record per triangle, outward normals', () => {
   const view = new DataView(buf);
   assert.equal(buf.byteLength, 84 + 50 * mesh.triangleCount);
   assert.equal(view.getUint32(80, true), mesh.triangleCount);
-  const header = String.fromCharCode(...new Uint8Array(buf, 0, 5));
-  assert.notEqual(header, 'solid', 'a binary STL must not look like ASCII');
+  const header = String.fromCharCode(...new Uint8Array(buf, 0, 80)).replace(/\0+$/, '');
+  assert.ok(!header.startsWith('solid'), 'a binary STL must not look like ASCII');
+  // It says what it is: the pot's shape in mm for CAD and renders, not the
+  // path this app prints (issue #24); then the name, as far as 80 bytes go.
+  assert.equal(header, `${STL_HEADER}: Classic vase`.slice(0, 80));
+  assert.match(STL_HEADER, /^Vasecreator .*\bmm\b.*CAD and renders.*not a print path$/);
+  assert.ok(STL_HEADER.length <= 66, 'room for at least a short name');
   // The first triangle is on the outer skin at the bottom: its normal points away from the axis.
   const nx = view.getFloat32(84, true), ny = view.getFloat32(88, true);
   const cx = view.getFloat32(96, true), cy = view.getFloat32(100, true);
