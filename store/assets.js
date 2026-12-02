@@ -107,7 +107,7 @@ export function imageHashes(design) {
 //   { id: 'saved:…', kind: 'pattern', name, drawing, settings, created, updated }
 // `drawing` is a crisp `bitmap` recipe. `settings` is what applying it sets
 // besides the drawing: { depthMm, density: { by, spacingMm, points },
-// fade: { shape, amount }, softenCells, slant: { cells, perFacet, toCells }, sits } (never From / To, which depend on
+// fade: { shape, amount }, softenCells, slant: { degrees, perFacet, toDegrees } (or cells from before #19), sits } (never From / To, which depend on
 // the pot's height). A design that uses one keeps its own copy of the drawing
 // in design.assets. Records of any other shape (the old { id, name, recipe },
 // or a Detailed morph swatch, kind 'detail', D63) are ignored (D50).
@@ -129,6 +129,19 @@ function num(v, fallback, { min, max }, whole = false) {
   return Math.min(Math.max(x, min), max);
 }
 const oneOf = (v, list, fallback) => (list.includes(v) ? v : fallback);
+
+// A saved setup's slant: degrees a layer (#19), or, saved before #19, cells
+// a layer, kept as they were: degrees follow from them only on a pot
+// (slantDegreesOfCells), when the setup is applied.
+function savedSlant(s) {
+  const perFacet = s.perFacet === true;
+  const finite = (v) => typeof v === 'number' && Number.isFinite(v);
+  if (finite(s.degrees) || !finite(s.cells)) {
+    return { degrees: num(s.degrees, 0, LIMITS.slantDeg), perFacet, toDegrees: num(s.toDegrees, 0, LIMITS.slantDeg) };
+  }
+  const cells = (v) => Math.round(Math.min(Math.max(finite(v) ? v : 0, -8), 8) * 4) / 4;
+  return { cells: cells(s.cells), perFacet, toCells: cells(s.toCells) };
+}
 
 /**
  * One of My patterns as it comes back from storage, checked and clamped, or
@@ -163,11 +176,7 @@ export function normaliseSavedPattern(raw) {
     },
     fade: { shape: oneOf(fade.shape, FADE_SHAPES, 'even'), amount: num(fade.amount, 1, LIMITS.amount) },
     softenCells: num(s.softenCells, 0, LIMITS.softenCells),
-    slant: {
-      cells: Math.round(num(slant.cells, 0, LIMITS.slantCells) * 4) / 4,
-      perFacet: slant.perFacet === true,
-      toCells: Math.round(num(slant.toCells, 0, LIMITS.slantCells) * 4) / 4,
-    },
+    slant: savedSlant(slant),
     sits: oneOf(s.sits, PATTERN_SITS, 'centre'),
   };
   const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 80) : SAVED_NAMES[kind];

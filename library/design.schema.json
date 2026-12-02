@@ -362,16 +362,18 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "cells": {
+            "degrees": {
               "title": "Slant",
-              "description": "How many cells the Pattern leans sideways over its range.",
+              "description": "How far each layer of the Pattern turns round the pot past the one below, so its points lean.",
               "type": "number",
+              "x-unit": "°",
               "x-part": "pattern"
             },
-            "toCells": {
+            "toDegrees": {
               "title": "Slant to",
-              "description": "How many cells the slant reaches at the end of the range.",
+              "description": "With a slant per facet: the turn a layer the facets reach at the other end.",
               "type": "number",
+              "x-unit": "°",
               "x-part": "pattern"
             },
             "perFacet": {

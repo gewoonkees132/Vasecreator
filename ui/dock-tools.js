@@ -103,7 +103,8 @@ const pat = (s) => s.design.pattern;
 const deepest = (d) => Math.floor(DEPTH_BEADS.max * d.layers.beadWidthMm * 100) / 100;
 const facetsOn = (s) => s.design.form.morph?.map === FACETS_MAP;
 const eachFacet = (s) => facetsOn(s) && !!pat(s).slant?.perFacet;
-const quarter = (v) => Math.round(Math.min(Math.max(v, LIMITS.slantCells.min), LIMITS.slantCells.max) * 4) / 4;
+// A turn a layer (#19), to a tenth of a degree.
+const slantDeg = (v) => Math.round(Math.min(Math.max(v, LIMITS.slantDeg.min), LIMITS.slantDeg.max) * 10) / 10;
 
 const PATTERN_TOOLS = [
   { id: 'drawing', name: 'Pattern', kind: 'drawings' },
@@ -220,12 +221,12 @@ const PATTERN_TOOLS = [
   {
     id: 'slant', name: 'Slant', kind: 'dial',
     applies: hasPattern,
-    value: (s) => (eachFacet(s) ? `${fmt(pat(s).slant.cells, 2)} to ${fmt(pat(s).slant.toCells, 2)}` : pat(s).slant.cells ? fmt(pat(s).slant.cells, 2) : 'None'),
+    value: (s) => (eachFacet(s) ? `${fmt(pat(s).slant.degrees, 1)}° to ${fmt(pat(s).slant.toDegrees, 1)}°` : pat(s).slant.degrees ? `${fmt(pat(s).slant.degrees, 1)}°` : 'None'),
     dial: (s, env) => ({
-      label: eachFacet(s) ? 'Slant from' : 'Slant', unit: 'cells', ...L('slantCells', {}), step: 0.25, decimals: 2, value: pat(s).slant.cells,
+      label: eachFacet(s) ? 'Slant from' : 'Slant', unit: '°', ...L('slantDeg', {}), step: 0.5, decimals: 1, value: pat(s).slant.degrees,
       note: slantText(s.design, readoutOf(s.design, env?.library), { perFacet: eachFacet(s), compact: true }),
     }),
-    set: (d, v) => { if (d.pattern) d.pattern.slant.cells = quarter(v); },
+    set: (d, v) => { if (d.pattern) d.pattern.slant.degrees = slantDeg(v); },
   },
   {
     id: 'slantFacets', name: 'Slant on', kind: 'options',
@@ -240,12 +241,12 @@ const PATTERN_TOOLS = [
   {
     id: 'slantTo', name: 'Slant to', kind: 'dial',
     applies: (s) => hasPattern(s) && eachFacet(s),
-    value: (s) => fmt(pat(s).slant.toCells, 2),
+    value: (s) => `${fmt(pat(s).slant.toDegrees, 1)}°`,
     dial: (s, env) => ({
-      label: 'Slant to', unit: 'cells', ...L('slantCells', {}), step: 0.25, decimals: 2, value: pat(s).slant.toCells,
+      label: 'Slant to', unit: '°', ...L('slantDeg', {}), step: 0.5, decimals: 1, value: pat(s).slant.toDegrees,
       note: slantText(s.design, readoutOf(s.design, env?.library), { perFacet: true, compact: true }),
     }),
-    set: (d, v) => { if (d.pattern) d.pattern.slant.toCells = quarter(v); },
+    set: (d, v) => { if (d.pattern) d.pattern.slant.toDegrees = slantDeg(v); },
   },
 ];
 

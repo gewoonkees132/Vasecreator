@@ -72,8 +72,8 @@ export const FIELDS = Object.freeze([
   }),
   f('pattern.fade.amount', 'Fade amount', 'number', 'pattern', 'How much of the Pattern the fade takes away.', { limit: 'amount', ...PAT }),
   f('pattern.softenCells', 'Soften', 'number', 'pattern', 'How many cells wide the Pattern\'s edges are softened, one at most; 0 is crisp.', { limit: 'softenCells', ...PAT }),
-  f('pattern.slant.cells', 'Slant', 'number', 'pattern', 'How many cells the Pattern leans sideways over its range.', { limit: 'slantCells', ...PAT }),
-  f('pattern.slant.toCells', 'Slant to', 'number', 'pattern', 'How many cells the slant reaches at the end of the range.', { limit: 'slantCells', ...PAT }),
+  f('pattern.slant.degrees', 'Slant', 'number', 'pattern', 'How far each layer of the Pattern turns round the pot past the one below, so its points lean.', { unit: '°', limit: 'slantDeg', ...PAT }),
+  f('pattern.slant.toDegrees', 'Slant to', 'number', 'pattern', 'With a slant per facet: the turn a layer the facets reach at the other end.', { unit: '°', limit: 'slantDeg', ...PAT }),
   f('pattern.slant.perFacet', 'Slant per facet', 'boolean', 'pattern', 'Whether each Facets facet slants the Pattern on its own.', PAT),
   f('pattern.sits', 'Pattern sits', 'option', 'pattern', 'Whether the Pattern is cut into the plain wall (inset, the standard), centred on it or stands out of it.', {
     options: PATTERN_SITS, optionLabels: { centre: 'Centred', inset: 'Inset', offset: 'Offset' }, ...PAT,

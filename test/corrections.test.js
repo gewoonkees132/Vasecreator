@@ -64,8 +64,8 @@ test('the rest of the reasons', () => {
   assert.equal(one(pattern({ density: { spacingMm: 30 } }), 'pattern.density.spacingMm').reason, 'between half a bead width and three');
   assert.equal(one({ form: { height: 170 }, ...pattern({ toLayer: 300 }) }, 'pattern.toLayer').reason, 'on the wall: from layer 1 to 34, From no higher than To');
   assert.equal(one(pattern({ fromLayer: 2.5 }), 'pattern.fromLayer').reason, 'a whole number');
-  assert.equal(one(pattern({ slant: { cells: 1.3 } }), 'pattern.slant.cells').reason, 'whole quarter cells');
-  assert.equal(one(pattern({ slant: { cells: 9 } }), 'pattern.slant.cells').reason, 'at most 8');
+  assert.equal(one(pattern({ slant: { degrees: 9 } }), 'pattern.slant.degrees').reason, 'at most 8°');
+  assert.equal(one(pattern({ slant: { degrees: 1, cells: 2 } }), 'pattern.slant.cells').reason, 'not part of a design');
   assert.equal(one({ layers: { seam: { rampPoints: 4.4 } } }, 'layers.seam.rampPoints').reason, 'a whole number');
   assert.equal(one({ rules: { restShare: 2 } }, 'rules.restShare').reason, 'at most 0.95');
   // The overhang limit in degrees went with the rest share (#10): it is no field any more.

@@ -362,7 +362,7 @@ test('normalising a Pattern clamps it to the bead and the pot', () => {
     // The standard 8 mm bead (D62): two thirds of it deep at most (D61), half of it apart at least (#14), inset (#15).
     drawing: 'lib:knit@1', depthMm: (2 / 3) * 8, density: { by: 'spacing', spacingMm: 4, points: 1600 },
     // The range is whole wall layers, on the wall, From no higher than To (#20).
-    fromLayer: 1, toLayer: 34, fade: { shape: 'even', amount: 1 }, softenCells: 0, slant: { cells: 0, perFacet: false, toCells: 0 }, sits: 'inset',
+    fromLayer: 1, toLayer: 34, fade: { shape: 'even', amount: 1 }, softenCells: 0, slant: { degrees: 0, perFacet: false, toDegrees: 0 }, sits: 'inset',
   });
   // Soften stops at a cell (#15).
   assert.equal(normaliseDesign({ ...d, pattern: { drawing: 'lib:knit@1', softenCells: 1.5 } }).pattern.softenCells, 1);
@@ -371,7 +371,7 @@ test('normalising a Pattern clamps it to the bead and the pot', () => {
   const bare = normaliseDesign({ ...d, pattern: { drawing: 'lib:knit@1' } }).pattern;
   assert.deepEqual(bare, {
     drawing: 'lib:knit@1', depthMm: (2 / 3) * 8, density: { by: 'spacing', spacingMm: 8, points: 96 },
-    fromLayer: 3, toLayer: 32, fade: { shape: 'even', amount: 1 }, softenCells: 0, slant: { cells: 0, perFacet: false, toCells: 0 }, sits: 'inset',
+    fromLayer: 3, toLayer: 32, fade: { shape: 'even', amount: 1 }, softenCells: 0, slant: { degrees: 0, perFacet: false, toDegrees: 0 }, sits: 'inset',
   });
   const plain = normaliseDesign(cylinder({ height: 80 }));
   // 1.5 mm layers over a base of two: 8 mm is wall layer 4, 70 mm wall layer 45.

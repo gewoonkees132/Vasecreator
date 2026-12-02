@@ -78,7 +78,6 @@ function reasonFor(path, field, asked, made, d) {
   const limit = LIMITS[field.limit];
   if (limit && made === limit.max && asked > made) return `at most ${withUnit(limit.max, field.unit)}`;
   if (limit && made === limit.min && asked < made) return `at least ${withUnit(limit.min, field.unit)}`;
-  if (path.startsWith('pattern.slant.')) return 'whole quarter cells';
   if (field.type === 'integer' && made === Math.round(asked)) return 'a whole number';
   if (path === 'base.layers') return 'base layers come in pairs';
   return 'not allowed here';
@@ -160,6 +159,9 @@ export function normaliseDesignReport(json) {
     }
     // A range in mm from before version 7 is now the layers it printed on (#20): nothing to correct.
     if ((path === 'pattern.fromMm' || path === 'pattern.toMm') && design.pattern && rangeInMm(json)) continue;
+    // A slant in cells is now the degrees that lean as far (#19), unless degrees were asked too.
+    if (design.pattern && (path === 'pattern.slant.cells' || path === 'pattern.slant.toCells')
+      && !finite(json.pattern?.slant?.[path.endsWith('toCells') ? 'toDegrees' : 'degrees'])) continue;
     // A key holding a dot only looks like a field's path: normaliseDesign reads nested keys.
     const field = keys.some((k) => k.includes('.')) ? null : fieldAt(path);
     const made = field ? valueAt(design, keys) : undefined;

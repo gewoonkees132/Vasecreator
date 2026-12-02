@@ -19,7 +19,7 @@
 // is gone (D63).
 
 import { makeBitmap } from '../core/patterns.js';
-import { DEPTH_BEADS, MAX_NODES, NO_SLANT, SPACING_BEADS, defaultPatternRange, defaultSpacingMm, drawingDefaults, layerCounts, newPattern, patternReadout } from '../core/layer-pattern.js';
+import { DEPTH_BEADS, MAX_NODES, NO_SLANT, SPACING_BEADS, defaultPatternRange, defaultSpacingMm, drawingDefaults, layerCounts, newPattern, patternReadout, slantDegreesOfCells } from '../core/layer-pattern.js';
 import { formatNumber } from '../core/fields.js';
 import { drawingId } from '../core/bitmap.js';
 import { drawBitmapSwatch } from './swatch.js';
@@ -223,28 +223,49 @@ export function softenText(softenCells, r, { compact = false } = {}) {
 }
 
 /**
- * The angle a slant gives lines that stand straight in the drawing (D70),
- * from the horizontal: a layer up for |cells| × the cell spacing across.
- * @param {number} cells @param {number} layerMm @param {number} spacingMm
- * @returns {number} degrees, 90 without slant
+ * A saved setup's slant on this design (#19): degrees as they are, or a
+ * slant saved in cells before #19 as the degrees that lean as far here.
+ * @param {object} d a draft design with its new Pattern
+ * @param {object} [slant]
  */
-export function slantAngle(cells, layerMm, spacingMm) {
-  if (!cells) return 90;
-  return (Math.atan(layerMm / (Math.abs(cells) * spacingMm)) * 180) / Math.PI;
-}
-
-const deg = (v) => `${Math.round(v)}°`;
-const lean = (cells) => (cells > 0 ? 'right' : 'left');
-/** The angle over the range, narrowest layer to widest: "51°" or "48–55°". */
-function angleText(cells, h, r) {
-  const a = slantAngle(cells, h, r.spacingMinMm);
-  const b = slantAngle(cells, h, r.spacingMaxMm);
-  return Math.round(a) === Math.round(b) ? deg(a) : `${deg(Math.min(a, b))}–${deg(Math.max(a, b))}`;
+function slantOfSetup(d, slant) {
+  if (!slant) return { ...NO_SLANT };
+  const fin = (v) => typeof v === 'number' && Number.isFinite(v);
+  if (fin(slant.degrees) || !fin(slant.cells)) {
+    return { degrees: slant.degrees ?? 0, perFacet: slant.perFacet === true, toDegrees: slant.toDegrees ?? 0 };
+  }
+  return {
+    degrees: slantDegreesOfCells(d, slant.cells),
+    perFacet: slant.perFacet === true,
+    toDegrees: slantDegreesOfCells(d, slant.toCells ?? 0),
+  };
 }
 
 /**
- * What the slant does (D70, D71): "Lines lean right at 51° · 2 cells a layer",
- * or, per facet, the range of angles the faces take.
+ * The angle a slant gives lines that stand straight in the drawing (#19),
+ * from the horizontal: a layer up for the turn's length across, on a layer
+ * of this perimeter.
+ * @param {number} degrees a layer @param {number} layerMm @param {number} perimeterMm
+ * @returns {number} degrees, 90 without slant
+ */
+export function slantAngle(degrees, layerMm, perimeterMm) {
+  if (!degrees) return 90;
+  return (Math.atan(layerMm / ((Math.abs(degrees) / 360) * perimeterMm)) * 180) / Math.PI;
+}
+
+const deg = (v) => `${Math.round(v)}°`;
+const lean = (d) => (d > 0 ? 'right' : 'left');
+/** The angle over the range, narrowest layer to widest: "51°" or "48–55°". */
+function angleText(degrees, h, r) {
+  const a = slantAngle(degrees, h, r.spacingMinMm * r.nodes);
+  const b = slantAngle(degrees, h, r.spacingMaxMm * r.nodes);
+  return Math.round(a) === Math.round(b) ? deg(a) : `${deg(Math.min(a, b))}–${deg(Math.max(a, b))}`;
+}
+const turnText = (v) => `${formatNumber(Math.abs(v))}° a layer`;
+
+/**
+ * What the slant does (#19, D71): "Lines lean right at 51° · 2° a layer",
+ * or, per facet, the range of turns the faces take.
  * @param {object} design normalised, with a Pattern
  * @param {ReturnType<typeof patternReadout>} r
  * @param {{ perFacet?: boolean, compact?: boolean }} [options]
@@ -253,15 +274,15 @@ export function slantText(design, r, { perFacet = false, compact = false } = {})
   const s = design.pattern?.slant;
   if (!s || !r) return '';
   const h = design.layers.layerHeightMm;
-  const cells = (v) => `${Math.abs(v)} ${Math.abs(v) === 1 ? 'cell' : 'cells'} a layer`;
   if (perFacet) {
-    const lo = Math.min(s.cells, s.toCells);
-    const hi = Math.max(s.cells, s.toCells);
+    const lo = Math.min(s.degrees, s.toDegrees);
+    const hi = Math.max(s.degrees, s.toDegrees);
     if (lo === hi) return slantText({ ...design, pattern: { ...design.pattern, slant: { ...s, perFacet: false } } }, r, { compact });
-    return compact ? `Each facet ${lo} to ${hi} cells a layer` : `Each facet takes its own slant, ${lo} to ${hi} cells a layer`;
+    const range = `${formatNumber(lo)}° to ${formatNumber(hi)}° a layer`;
+    return compact ? `Each facet ${range}` : `Each facet takes its own slant, ${range}`;
   }
-  if (!s.cells) return compact ? 'Straight up' : 'Straight up: the columns stand one above the other';
-  return `${compact ? 'Leans' : 'Lines lean'} ${lean(s.cells)} at ${angleText(s.cells, h, r)} · ${cells(s.cells)}`;
+  if (!s.degrees) return compact ? 'Straight up' : 'Straight up: the columns stand one above the other';
+  return `${compact ? 'Leans' : 'Lines lean'} ${lean(s.degrees)} at ${angleText(s.degrees, h, r)} · ${turnText(s.degrees)}`;
 }
 
 /**
@@ -513,9 +534,10 @@ export function applyPatternEntry(d, entry) {
     toLayer: range.toLayer,
     fade: { shape: s.fade.shape, amount: s.fade.amount },
     softenCells: s.softenCells,
-    slant: { ...(s.slant ?? NO_SLANT) },
+    slant: { ...NO_SLANT },
     sits: s.sits ?? 'centre',
   };
+  d.pattern.slant = slantOfSetup(d, s.slant);
   if (old !== id) dropUnusedDrawing(d, old);
 }
 

@@ -35,11 +35,16 @@
 // spacing shown is recomputed from them) or as points per layer (a whole
 // number of tiles). The one set last is kept when the pot changes size.
 //
-// Slant (D70) moves the drawing round(slant × k) whole cells on the k-th
-// layer from From, so the nodes stay nodes and vertical stripes become
-// diagonal lines. With the Facets morph and *Different on each facet* (D71),
-// each face takes its own slant between Slant and To, fixed by the Facets
-// layout: a node finds its face at the layer's middle height.
+// Slant (#19; D70 had whole cells) turns the k-th layer from From by
+// slant × k degrees round the pot's axis: the nodes of each layer sit that
+// much further round than the one below, so they lean instead of standing one
+// above the other, and vertical stripes become straight sloping lines. A turn
+// is a share of the outline (degrees / 360 of a lap), which on a round pot is
+// the angle itself. With the Facets morph and *Different on each facet*
+// (D71), each face takes its own slant between Slant and To, fixed by the
+// Facets layout: there the nodes stay put and a node reads the column its
+// face's turn brings over it, in whole cells (a node finds its face at the
+// layer's middle height).
 
 import { bitmapValues } from './patterns.js';
 import { BLEND_SHAPES, blendShape } from './surface.js';
@@ -75,8 +80,48 @@ export const DEPTH_BEADS = Object.freeze({ max: 2 / 3, default: 2 / 3 });
 export const DEFAULT_POINTS = 96;
 /** The most nodes a layer may have: the toolpath's MAX_POINTS_PER_LAYER (a test keeps them equal). */
 export const MAX_NODES = 1600;
-/** A Pattern without slant (D70). */
-export const NO_SLANT = Object.freeze({ cells: 0, perFacet: false, toCells: 0 });
+/** A Pattern without slant (D70, #19). */
+export const NO_SLANT = Object.freeze({ degrees: 0, perFacet: false, toDegrees: 0 });
+/** The most a layer turns past the one below, either way (#19). */
+export const MAX_SLANT_DEG = 8;
+
+/**
+ * The degrees a layer that give the same lean, on the Pattern's average
+ * layer, as a slant saved in cells a layer before #19: a cell is 360° / N of
+ * a lap. N is exact when the drawing is in the design or the library given;
+ * otherwise it is what the density asks for (spacing on the average layer, or
+ * points). Held to ±8° and to hundredths.
+ * @param {object} design normalised, with a Pattern (any slant)
+ * @param {number} cells
+ * @param {object} [library]
+ */
+export function slantDegreesOfCells(design, cells, library = {}) {
+  if (!cells) return 0;
+  let nodes = 0;
+  try { nodes = patternReadout(design, library)?.nodes ?? 0; } catch { nodes = 0; }
+  if (!nodes) {
+    const p = design.pattern;
+    if (p.density.by === 'points') nodes = p.density.points;
+    else {
+      const { first, last } = wallRange(design);
+      const profile = createProfile(design.form.profile);
+      const unit = createPlan(design.form.plan).unitPerimeter;
+      let sum = 0;
+      for (let i = first; i <= last; i++) sum += profile.at((i + 1) * design.layers.layerHeightMm) * unit;
+      nodes = Math.round(sum / Math.max(last - first + 1, 1) / p.density.spacingMm);
+    }
+  }
+  const deg = (cells * 360) / Math.max(nodes, 1);
+  return Math.round(Math.min(Math.max(deg, -MAX_SLANT_DEG), MAX_SLANT_DEG) * 100) / 100;
+}
+
+// The Pattern's layers, first to last, as layer indices from the bottom.
+function wallRange(design) {
+  const { layers, base } = layerCounts(design);
+  const p = design.pattern;
+  const first = base + p.fromLayer - 1;
+  return { first, last: Math.max(first, Math.min(layers - 1, base + p.toLayer - 1)) };
+}
 
 /**
  * Whether a Pattern's slant changes from face to face (D71): asked for, and
@@ -316,13 +361,14 @@ export function createLayerPattern(design, library, wall) {
   const inRange = (i) => active && i >= first && i <= last;
   const rowOf = (i) => (inRange(i) ? (i - first) % rows : -1);
 
-  // Slant (D70, D71): the cells layer i is moved by, evenly or on each face.
+  // Slant (#19, D71): an even slant turns layer i's nodes round by turn(i),
+  // a share of a lap; per facet, each face's turn in whole cells.
   const slant = p.slant ?? NO_SLANT;
   const perFacet = slantPerFacet(design) && typeof wall.facetAt === 'function';
   const seed = design.form.morph?.facets?.seed ?? 0;
-  const faceSlant = (face) => (face < 0 ? slant.cells : slant.cells + (slant.toCells - slant.cells) * facetShare(face, seed));
-  const evenShift = (i) => (inRange(i) ? Math.round(slant.cells * (i - first)) : 0);
-  const slanted = perFacet ? slant.cells !== 0 || slant.toCells !== 0 : slant.cells !== 0;
+  const faceDegrees = (face) => (face < 0 ? slant.degrees : slant.degrees + (slant.toDegrees - slant.degrees) * facetShare(face, seed));
+  const turn = (i) => (!perFacet && inRange(i) ? (slant.degrees * (i - first)) / 360 : 0);
+  const slanted = perFacet && (slant.degrees !== 0 || slant.toDegrees !== 0);
   const h = design.layers.layerHeightMm;
   const mod = (a, b) => ((a % b) + b) % b;
 
@@ -342,17 +388,15 @@ export function createLayerPattern(design, library, wall) {
     const strength = uniform ? fadeAt(p.fade, t, 0) : 1;
     const k = i - first;
     const zMid = (i + 0.5) * h;
-    const shift = evenShift(i);
     const v = entry.values;
-    const faceOf = perFacet && slanted ? faceRow : null;
+    const faceOf = slanted ? faceRow : null;
+    const lap = turn(i);
     for (let j = 0; j < N; j++) {
-      const f = uniform ? strength : fadeAt(p.fade, t, j / N);
+      const f = uniform ? strength : fadeAt(p.fade, t, j / N + lap);
       let column = j % columns;
       if (faceOf) {
         faceOf[j] = wall.facetAt(zMid, j / N);
-        column = mod(j - Math.round(faceSlant(faceOf[j]) * k), columns);
-      } else if (slanted) {
-        column = mod(j - shift, columns);
+        column = mod(j - Math.round((faceDegrees(faceOf[j]) * N * k) / 360), columns);
       }
       v[j] = p.depthMm * (grid[offset + column] + sit) * f;
     }
@@ -377,7 +421,8 @@ export function createLayerPattern(design, library, wall) {
   function own(i, u) {
     if (!inRange(i)) return 0;
     const v = nodesOf(i);
-    const x = (u - Math.floor(u)) * N;
+    const w = u - turn(i);
+    const x = (w - Math.floor(w)) * N;
     let j = Math.floor(x);
     let f = x - j;
     // A point on a node takes the node's own value, not a hair of the next.
@@ -448,8 +493,12 @@ export function createLayerPattern(design, library, wall) {
     columns, rows, repeats, nodes: N, clamped, first, last, depthMm: p.depthMm,
     extra, pointsPerLayer, spacingMm, spacingMinMm, spacingMaxMm,
     inRange, rowOf, at, seamColumn,
-    // The seam column follows an even slant; per facet it holds (D72).
-    seamShift: (i) => (perFacet ? 0 : evenShift(i)),
+    // How far layer i's nodes are turned round, a share of a lap (#19): node j is at j / N + turn(i).
+    turn,
+    // The cells one layer turns past the one below, either way (0 per facet).
+    turnCells: perFacet || !active ? 0 : (Math.abs(slant.degrees) * N) / 360,
+    // The seam column turns with an even slant, in cells (#19); per facet it holds (D72).
+    seamShift: (i) => turn(i) * N,
   };
 }
 

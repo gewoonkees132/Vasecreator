@@ -346,10 +346,14 @@ function seamPositions(m) {
 
 /**
  * Cells the seam ramp runs over in the Pattern's range (D67): the ramp's
- * points, at most half a lap, at least one.
+ * points, at most half a lap, at least one. A slanted Pattern turns the seam
+ * round with it (#19), so each layer's ramp starts that much further on than
+ * the one below; a ramp at least four times as long as that turn keeps the
+ * gap to the bead below within a quarter of a layer of one layer (D68).
  */
 function patternRampCells(m) {
-  return Math.max(1, Math.min(m.design.layers.seam.rampPoints, Math.floor(m.pattern.nodes / 2)));
+  const turn = Math.ceil(4 * m.pattern.turnCells - 1e-9);
+  return Math.max(1, Math.min(Math.max(m.design.layers.seam.rampPoints, turn), Math.floor(m.pattern.nodes / 2)));
 }
 
 // The deepest groove of layer i near u = centre, over one tile of the Pattern.
@@ -434,10 +438,11 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   const around = Math.min(Math.max((profile.at(design.form.height / 2) * plan.unitPerimeter) / (w / 2), MIN_POINTS_PER_LAYER), layerCap);
   const estimate = Math.ceil((L - nb) * walls * 1.1 * around + Math.min(basePoints, 0.25 * maxPoints) + nb * 2 * layerCap);
   const buf = new PathBuffer(estimate, !!lp);
-  // Whether outline position u is a node of the Pattern on layer i.
+  // Whether outline position u is a node of the Pattern on layer i, whose
+  // nodes are turned round by the slant (#19).
   const isNode = (i, u) => {
     if (!lp || !lp.inRange(i)) return 0;
-    const x = u * lp.nodes;
+    const x = (u - lp.turn(i)) * lp.nodes;
     return Math.abs(x - Math.round(x)) < 1e-6 ? 1 : 0;
   };
   const layerStarts = new Uint32Array(L + 1);
@@ -485,11 +490,12 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   // `grid`: u0, every grid point after it, then u1. In the Pattern's range
   // the grid holds the nodes, so they print exactly where they are drawn,
   // also when the layer starts off the grid (where the seam moved back).
+  // `off` turns the grid round with the slant (#19): its points are g / n + off.
   const grid = new Float64Array(MAX_POINTS_PER_LAYER + 3);
-  function gridPoints(u0, u1, n) {
+  function gridPoints(u0, u1, n, off = 0) {
     let c = 0;
     grid[c++] = u0;
-    for (let g = Math.floor(u0 * n + 1e-7) + 1; g < u1 * n - 1e-7; g++) grid[c++] = g / n;
+    for (let g = Math.floor((u0 - off) * n + 1e-7) + 1; g < (u1 - off) * n - 1e-7; g++) grid[c++] = g / n + off;
     grid[c++] = u1;
     return c - 1;
   }
@@ -505,7 +511,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     const zLow = zTop - rise;
     const span = u1 - u0;
     const onGrid = !!lp && lp.inRange(i) && n <= MAX_POINTS_PER_LAYER;
-    const count = onGrid ? gridPoints(u0, u1, n) : Math.max(1, Math.round(n * span));
+    const count = onGrid ? gridPoints(u0, u1, n, lp.turn(i)) : Math.max(1, Math.round(n * span));
     // The ramp is a number of points (D67), at most half a lap: in the
     // Pattern's range whole cells, so the climb ends on a node and Soften's
     // points between them come along; elsewhere the layer's own points.

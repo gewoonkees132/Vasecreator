@@ -21,7 +21,7 @@
 // normalised design: knots sorted, a layer height apart, radii above the
 // minimum, every field present and in range.
 
-import { DENSITY_FACES, DEFAULT_POINTS, DEFAULT_SITS, DEPTH_BEADS, FADE_SHAPES, PATTERN_SITS, SPACING_BEADS, defaultPatternRange, defaultSpacingMm, layerCounts, layersOfRange } from './layer-pattern.js';
+import { DENSITY_FACES, DEFAULT_POINTS, DEFAULT_SITS, DEPTH_BEADS, FADE_SHAPES, NO_SLANT, PATTERN_SITS, SPACING_BEADS, defaultPatternRange, defaultSpacingMm, layerCounts, layersOfRange, slantDegreesOfCells } from './layer-pattern.js';
 
 export { layerCounts, layersOfRange };
 import { createProfile } from './profile.js';
@@ -88,7 +88,7 @@ export const LIMITS = Object.freeze({
   facetIrregularity: { min: 0, max: 1, step: 0.01 },  // form.morph.facets.irregularity
   facetSeed: { min: 0, max: 999, step: 1 },           // form.morph.facets.seed
   facetRimMm: { min: 0, max: 300, step: 0.5 },        // form.morph.facets.rimMm
-  slantCells: { min: -8, max: 8, step: 0.25 },        // pattern.slant.cells and toCells (D70, D71)
+  slantDeg: { min: -8, max: 8, step: 0.1 },           // pattern.slant.degrees and toDegrees: a turn a layer (#19; D70 had cells)
 });
 
 /** The share of a bead's width that must rest on the bead below, as a new design has it: a quarter (#10). */
@@ -299,16 +299,18 @@ function normaliseMorph(input) {
   return out;
 }
 
-const quarter = (v) => Math.round(v * 4) / 4;
 
-// pattern.slant (D70, D71): whole quarter cells a layer, per facet or even.
-function normaliseSlant(input) {
+// pattern.slant (#19, D71): degrees a layer turns past the one below, even
+// or per facet. A slant saved in cells a layer (D70, before #19) gets the
+// degrees that lean as far on the Pattern's average layer; `pattern` is the
+// rest of the Pattern, normalised, which that needs.
+function normaliseSlant(input, d, pattern) {
   const s = isObject(input) ? input : {};
-  return {
-    cells: quarter(num(s.cells, 0, LIMITS.slantCells)),
-    perFacet: s.perFacet === true,
-    toCells: quarter(num(s.toCells, 0, LIMITS.slantCells)),
+  const of = (deg, cells) => {
+    if (finite(deg) || !finite(cells)) return num(deg, 0, LIMITS.slantDeg);
+    return slantDegreesOfCells({ ...d, pattern: { ...pattern, slant: { ...NO_SLANT } } }, cells);
   };
+  return { degrees: of(s.degrees, s.cells), perFacet: s.perFacet === true, toDegrees: of(s.toDegrees, s.toCells) };
 }
 
 // The Pattern's range in wall layers: whole, From no higher than To, both
@@ -338,7 +340,7 @@ function normalisePattern(input, d, old) {
   const density = isObject(input.density) ? input.density : {};
   const fade = isObject(input.fade) ? input.fade : {};
   const range = normaliseRange(input, d, defaultPatternRange(d), old);
-  return {
+  const out = {
     drawing: input.drawing,
     depthMm: num(input.depthMm, DEPTH_BEADS.default * w, { min: 0, max: DEPTH_BEADS.max * w }),
     density: {
@@ -350,9 +352,11 @@ function normalisePattern(input, d, old) {
     toLayer: range.toLayer,
     fade: { shape: pick(fade.shape, FADE_SHAPES, 'even'), amount: num(fade.amount, 1, LIMITS.amount) },
     softenCells: num(input.softenCells, 0, LIMITS.softenCells),
-    slant: normaliseSlant(input.slant),
+    slant: { ...NO_SLANT },
     sits: pick(input.sits, PATTERN_SITS, DEFAULT_SITS),
   };
+  out.slant = normaliseSlant(input.slant, d, out);
+  return out;
 }
 
 /**
