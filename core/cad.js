@@ -249,9 +249,12 @@ export function buildSolid(design, library, { images, maxTriangles = MAX_SOLID_T
   const floor = Math.max(rMin - spacing, w / 2);
   for (let k = 0; k <= L; k++) {
     const z = k * h;
+    // A slanted Pattern turns each layer's points round (#19): ring k, the
+    // top of layer k − 1, turns with that layer so its points stay on the nodes.
+    const t = m.pattern ? m.pattern.turn(Math.max(k - 1, 0)) : 0;
     let minD = Infinity;
     for (let j = 0; j < N; j++) {
-      const c = m.centrePoint(j / N, z);
+      const c = m.centrePoint(j / N + t, z);
       centreRing[2 * j] = c.x;
       centreRing[2 * j + 1] = c.y;
       if (c.D < minD) minD = c.D;
@@ -264,7 +267,7 @@ export function buildSolid(design, library, { images, maxTriangles = MAX_SOLID_T
     // that is the inner wall, placed as in buildToolpath's innerLoop.
     if (walls === 2) {
       for (let j = 0; j < N; j++) {
-        const c = m.centrePoint(j / N, z);
+        const c = m.centrePoint(j / N + t, z);
         // Moved in along the same direction from the axis: smooth sits behind
         // the ring's deepest groove, follow keeps the pattern (D27).
         let radius = c.radius - c.D + (smoothInner ? minD : c.D) - spacing;

@@ -296,6 +296,36 @@ test('solid: a crisp Pattern keeps its points, and the skins are the bead\'s edg
   assert.ok(peaks > 0);
 });
 
+test('solid: a slanted Pattern keeps its points too, its rings turned with the layers (#19)', () => {
+  for (const degrees of [6, -3]) {
+    const design = withStarter(presets[0], 'lib:rib-1x1@1');
+    design.pattern.slant = { degrees, perFacet: false, toDegrees: 0 };
+    const mesh = buildSolid(design, library);
+    assertClosed(mesh, `${degrees}°`);
+    assert.ok(volume(mesh) > 0);
+    const N = mesh.ringPoints;
+    const p = mesh.positions;
+    const tp = buildToolpath(design, library);
+    const { layerHeightMm: h } = design.layers;
+    const i = 20;
+    const outer = 2 * (i + 1) * N;
+    let checked = 0;
+    for (let q = tp.layerStarts[i]; q < tp.layerStarts[i + 1]; q++) {
+      if (!tp.nodes[q] || Math.abs(tp.path[3 * q + 2] - (i + 1) * h) > 1e-9) continue;
+      const [x, y] = [tp.path[3 * q], tp.path[3 * q + 1]];
+      const r = Math.hypot(x, y);
+      let found = false;
+      for (let j = 0; j < N && !found; j++) {
+        const sx = p[3 * (outer + j)], sy = p[3 * (outer + j) + 1];
+        found = Math.abs(x * sy - y * sx) < 1e-6 * r * r && x * sx + y * sy > 0;
+      }
+      assert.ok(found, `${degrees}°: the node at ${x.toFixed(2)}, ${y.toFixed(2)} is a ring point`);
+      checked += 1;
+    }
+    assert.ok(checked > 10);
+  }
+});
+
 test('solid: a sleeve is a closed tube, its bottom a flat ring the width of the wall', () => {
   // Euler characteristic V − E + F: 0 for a tube (one hole through it), 2 for a closed pot.
   const euler = (mesh) => mesh.vertexCount - (3 * mesh.triangleCount) / 2 + mesh.triangleCount;
