@@ -13,7 +13,8 @@ import { computePreview } from '../core/engine.js';
 import { PARTS, PART_NAMES, fieldAt, partOf } from '../core/fields.js';
 import { findDrawing } from '../core/layer-pattern.js';
 import { applyPatch, leafDiff, setAt, valueAt } from '../core/patch.js';
-import { drawingView, sideView } from '../core/picture.js';
+import { potNumbers } from '../core/numbers.js';
+import { PICTURE_KINDS, drawingView, lookOf, potView, wallView } from '../core/picture.js';
 import { PROTOCOL_VERSION, QUIET_MS, applyFields, cleanFields, fieldsBetween } from '../core/wire.js';
 
 /** @typedef {import('../core/fields.js').Part} Part */
@@ -22,7 +23,7 @@ import { PROTOCOL_VERSION, QUIET_MS, applyFields, cleanFields, fieldsBetween } f
 /**
  * @typedef {{ id: number, hand: string, by: By, kind: 'start' | 'burst' | 'undo', summary: string,
  *   firstSeq: number, lastSeq: number, startedAt: number, lastAt: number, open: boolean, undone: boolean,
- *   undoneParts?: Part[], refit?: { fromMm: number, toMm: number }, parts: Part[], lines: { part: Part, lines: string[] }[], corrections: KeptCorrection[],
+ *   undoneParts?: Part[], refit?: { fromLayer: number, toLayer: number }, parts: Part[], lines: { part: Part, lines: string[] }[], corrections: KeptCorrection[],
  *   before?: object, after?: object }} Step
  */
 /**
@@ -84,9 +85,14 @@ const SUMMARY_MAX = 80;
 const NAME_MAX = 40;
 const HAND_MAX = 120;
 const BY_KINDS = ['ai', 'person', 'guest'];
-const PICTURES = ['pot', 'side', 'pattern'];
-const POT_NOTE = 'No browser has this pot open, so this is the side view.';
-const POT_NOTE_OPEN = 'The 3D picture could not be made just now, so this is the side view.';
+// The pictures a room draws (core/picture.js), and `pot`, which is a
+// browser's own when one has the pot open (the room object asks one first).
+const PICTURES = ['pot', ...PICTURE_KINDS];
+// What stands in for a browser's picture when it has none to give.
+const POT_STAND_IN = 'three-quarter';
+const POT_NOTE = 'No browser has this pot open, so this is the three-quarter view Vasecreator draws itself.';
+const POT_NOTE_OPEN = 'The 3D picture could not be made just now, so this is the three-quarter view Vasecreator draws itself.';
+const NO_PATTERN_NOTE = 'This pot has no Pattern yet.';
 const HEIGHT = 'form.height';
 // The parents that are null when off have no field of their own in the catalogue.
 const PARENT_LABELS = { pattern: 'Pattern', 'form.morph': 'Morph' };
@@ -211,6 +217,8 @@ function pot(s, env) {
     // Warnings are to fix; notes (severity 'info': the Pattern bridges, #11) are to know.
     warnings: preview.warnings.filter((w) => w.severity !== 'ok' && w.severity !== 'info').map(({ id, severity, message }) => ({ id, severity, message })),
     notes: preview.warnings.filter((w) => w.severity === 'info').map(({ id, message }) => ({ id, message })),
+    // The pot's own limits and grid (#8, #9), so an AI draws to size and stays inside them.
+    numbers: potNumbers(s.design, env.library),
     seq: s.seq,
     protocol: PROTOCOL_VERSION,
   };
@@ -482,23 +490,35 @@ function set(state, args, env) {
 }
 
 function picture(state, args, env) {
-  if (!PICTURES.includes(args.kind)) throw new TypeError('kind must be pot, side or pattern');
-  let answer;
-  if (args.kind === 'pattern') {
-    const recipe = findDrawing(state.design, env.library);
-    if (!recipe) return { state, answer: { error: 'no-pattern' }, events: [] };
-    answer = { kind: 'pattern', gray: drawingView(recipe) };
-  } else {
-    // The 3D view is a browser's own (the room object asks one first); when it has none to give, `pot` is the side view and says why.
-    const gray = sideView(computePreview(state.design, { library: env.library }));
-    const note = (env.browsers ?? 0) > 0 ? POT_NOTE_OPEN : POT_NOTE;
-    answer = args.kind === 'pot' ? { kind: 'side', gray, note } : { kind: 'side', gray };
+  const kinds = [...new Set(Array.isArray(args.kinds) ? args.kinds : [args.kind])];
+  if (!kinds.length || !kinds.every((k) => PICTURES.includes(k))) throw new TypeError(`kind must be one of ${PICTURES.join(', ')}`);
+  // One preview for every view asked, made only when one is.
+  let look = null;
+  const lookAt = () => (look ??= lookOf(state.design, computePreview(state.design, { library: env.library })));
+  const pictures = [];
+  for (const kind of kinds) {
+    if (kind === 'pattern') {
+      const recipe = findDrawing(state.design, env.library);
+      // Asked alone, a pot without a drawing is an error; among others, a note in its place.
+      if (!recipe && kinds.length === 1) return { state, answer: { error: 'no-pattern' }, events: [] };
+      pictures.push(recipe ? { kind, image: drawingView(recipe) } : { kind, note: NO_PATTERN_NOTE });
+    } else if (kind === 'pot') {
+      // The 3D view is a browser's own; when it has none to give, the room's own three-quarter view stands in and says why.
+      const note = (env.browsers ?? 0) > 0 ? POT_NOTE_OPEN : POT_NOTE;
+      pictures.push({ kind: POT_STAND_IN, asked: 'pot', image: potView(lookAt(), POT_STAND_IN), note });
+    } else if (kind === 'wall') {
+      pictures.push({ kind, image: wallView(lookAt()) });
+    } else {
+      pictures.push({ kind, image: potView(lookAt(), kind) });
+    }
   }
+  // The colours on the pictures, with the warnings they stand for.
+  const marks = look ? look.marks.list.map(({ id, severity, colour, message }) => ({ id, severity, colour, message })) : [];
   // A picture changes nothing but the hand's name, when one is given.
   const s = structuredClone(state);
   const events = [];
   const { changed } = register(s, args, events);
-  return { state: changed ? { ...s, touched: env.now } : state, answer, events };
+  return { state: changed ? { ...s, touched: env.now } : state, answer: { pictures, marks }, events };
 }
 
 function labelOf(path) {
@@ -526,7 +546,7 @@ function takeBack(current, target, wants, refit) {
   if (refitted) setHeight(back, height.was);
   for (const { path, was } of going) setAt(back, path, structuredClone(was));
   const design = normaliseDesign(back);
-  if (refitted && design.pattern) target.refit = { fromMm: design.pattern.fromMm, toMm: design.pattern.toMm };
+  if (refitted && design.pattern) target.refit = { fromLayer: design.pattern.fromLayer, toLayer: design.pattern.toLayer };
   return { design, kept };
 }
 

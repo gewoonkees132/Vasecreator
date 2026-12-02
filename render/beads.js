@@ -528,6 +528,9 @@ export class BeadRenderer {
     // Let any orbit still damping out finish at once, so it can't carry on
     // past the new view.
     const c = this._controls;
+    // A pot up to 3 m tall (#12) fits further away than the standing
+    // 4000 mm: zoom out to twice the fitted view, never less than that.
+    c.maxDistance = Math.max(4000, 2 * fit.position.distanceTo(fit.target));
     c.enableDamping = false;
     c.update();
     c.target.copy(fit.target);

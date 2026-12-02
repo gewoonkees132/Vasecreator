@@ -8,14 +8,19 @@
 //                  would need rhino3dm.js, several MB of WebAssembly.)
 //   buildSolid()   a closed triangle mesh of the finished pot: the outer and
 //                  inner skin of the wall, the rim, and the base with its
-//                  hole. writeStl() writes it as binary STL.
+//                  hole. writeStl() writes it as binary STL. It is a picture
+//                  of the pot for CAD and renders, not a print path: a slicer
+//                  would lay its own beads in it (issue #24).
 //
 // The solid is built on the same centreline as the toolpath
-// (createWallModel().centrePoint), sampled once per layer height and offset by
-// half a bead to each side along the outline's normal in plan, the way a bead
-// is wide sideways. Layer lines are not modelled: the skins are smooth. Where
-// the fine-pattern warning shows (a curve tighter than half a bead), the
-// offset skin can fold over itself.
+// (createWallModel().centrePoint), sampled once per layer height. In plan
+// each skin is where the bead ends, half a bead to each side of that line:
+// every point moves out (or in) along its own ray from the axis to where the
+// ray leaves the bead round the nearby centreline. The points keep their
+// angles, so a skin can't fold over itself, even on a crisp Pattern whose
+// corners are tighter than half a bead. In the Pattern's range the rings put
+// a point on every node, so the drawing's points are in the solid as drawn.
+// Layer lines and the seam ramp are not modelled: the skins are smooth.
 
 import { TAU, dcos, dsin, datan2 } from './math.js';
 import { createWallModel, pointsAround } from './toolpath.js';
@@ -86,18 +91,110 @@ export const MAX_SOLID_TRIANGLES = 600_000;
 const MIN_RING = 64;
 const MAX_RING = 1024;
 
-// Offsets a closed ring (x, y pairs, counter-clockwise) by `by` mm along its
-// outward normal in plan, the normal taken from the neighbours on both sides.
-function offsetRing(ring, by, out) {
+// How far along the ring a skin point looks for beads its ray runs through,
+// either way, in half beads.
+const SKIN_REACH = 6;
+
+// Where a ray from (ox, oy) along the unit direction (dx, dy) runs inside the
+// bead of half-width r laid along the segment a–b (a band with round ends):
+// span[0] … span[1], or false when the ray misses it.
+const span = new Float64Array(2);
+function beadSpan(ox, oy, dx, dy, ax, ay, bx, by, r) {
+  let lo = Infinity;
+  let hi = -Infinity;
+  // The round ends.
+  for (let e = 0; e < 2; e++) {
+    const px = ox - (e ? bx : ax);
+    const py = oy - (e ? by : ay);
+    const b = dx * px + dy * py;
+    const disc = b * b - (px * px + py * py - r * r);
+    if (disc < 0) continue;
+    const q = Math.sqrt(disc);
+    if (-b - q < lo) lo = -b - q;
+    if (-b + q > hi) hi = -b + q;
+  }
+  // The band: along the segment from 0 to its length, across it within r.
+  const len = Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
+  if (len > 1e-12) {
+    const tx = (bx - ax) / len;
+    const ty = (by - ay) / len;
+    slab[0] = -Infinity;
+    slab[1] = Infinity;
+    clip((ox - ax) * tx + (oy - ay) * ty, dx * tx + dy * ty, 0, len);
+    clip((ox - ax) * ty - (oy - ay) * tx, dx * ty - dy * tx, -r, r);
+    if (slab[0] <= slab[1]) {
+      if (slab[0] < lo) lo = slab[0];
+      if (slab[1] > hi) hi = slab[1];
+    }
+  }
+  if (lo > hi || hi < 0) return false;
+  span[0] = lo;
+  span[1] = hi;
+  return true;
+}
+
+// Narrows slab to where p0 + s·dp lies between min and max.
+const slab = new Float64Array(2);
+function clip(p0, dp, min, max) {
+  if (Math.abs(dp) < 1e-15) {
+    if (p0 < min || p0 > max) slab[0] = Infinity;
+    return;
+  }
+  let a = (min - p0) / dp;
+  let b = (max - p0) / dp;
+  if (a > b) { const t = a; a = b; b = t; }
+  if (a > slab[0]) slab[0] = a;
+  if (b < slab[1]) slab[1] = b;
+}
+
+// One skin of the wall in plan: each point of a closed centreline ring (x, y
+// pairs, counter-clockwise round the axis) moved along its own ray from the
+// axis, out (side 1) or in (side -1), to where the ray leaves the bead of
+// half-width r laid along the nearby centreline. That is the bead's edge: half
+// a bead off a smooth curve, the tip of the miter in a tight corner, the round
+// end at a sharp point. The points keep their angles, so the skin can't fold
+// over itself where a corner is tighter than half a bead (issue #24).
+function skinRing(ring, r, side, out) {
   const n = ring.length / 2;
+  const spans = new Float64Array(2 * n);
+  const reach = SKIN_REACH * r;
   for (let j = 0; j < n; j++) {
-    const a = ((j + n - 1) % n) * 2;
-    const b = ((j + 1) % n) * 2;
-    const tx = ring[b] - ring[a];
-    const ty = ring[b + 1] - ring[a + 1];
-    const len = Math.sqrt(tx * tx + ty * ty) || 1;
-    out[2 * j] = ring[2 * j] + (ty / len) * by;
-    out[2 * j + 1] = ring[2 * j + 1] - (tx / len) * by;
+    const ox = ring[2 * j];
+    const oy = ring[2 * j + 1];
+    const radius = Math.sqrt(ox * ox + oy * oy);
+    const dx = (side * ox) / radius;
+    const dy = (side * oy) / radius;
+    // The beads either way along the ring, as far as the reach.
+    let count = 0;
+    for (let way = -1; way <= 1; way += 2) {
+      let walked = 0;
+      for (let k = 0; k < n / 2 && walked < reach; k++) {
+        const a = (((j + (way < 0 ? -1 - k : k)) % n) + n) % n;
+        const b = (a + 1) % n;
+        const ax = ring[2 * a], ay = ring[2 * a + 1], bx = ring[2 * b], by = ring[2 * b + 1];
+        walked += Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
+        if (beadSpan(ox, oy, dx, dy, ax, ay, bx, by, r)) {
+          spans[2 * count] = span[0];
+          spans[2 * count + 1] = span[1];
+          count += 1;
+        }
+      }
+    }
+    // Out from the point through every bead that overlaps the way so far.
+    let end = r;
+    for (let grown = true; grown;) {
+      grown = false;
+      for (let q = 0; q < count; q++) {
+        if (spans[2 * q] <= end + 1e-9 && spans[2 * q + 1] > end) {
+          end = spans[2 * q + 1];
+          grown = true;
+        }
+      }
+    }
+    // An inner skin stays off the axis, so it is still a ring round it.
+    if (side < 0 && end > radius - r / 2) end = radius - r / 2;
+    out[2 * j] = ox + dx * end;
+    out[2 * j + 1] = oy + dy * end;
   }
   return out;
 }
@@ -124,7 +221,14 @@ export function buildSolid(design, library, { images, maxTriangles = MAX_SOLID_T
   let N = MIN_RING;
   for (let i = 0; i < L; i++) N = Math.max(N, pointsAround(m, i * h, (i + 1) * h, MAX_RING).n);
   const rows = (L + 1) + (L + 1 - k0);
-  N = Math.max(MIN_RING, Math.min(N, Math.floor(maxTriangles / (2 * rows + 6))));
+  const most = Math.max(MIN_RING, Math.floor(maxTriangles / (2 * rows + 6)));
+  N = Math.min(N, most);
+  // In the Pattern's range the toolpath's points sit at u = j / patternPoints
+  // on every layer: the nodes, and Soften's points between them. A whole
+  // multiple of that (or of the nodes, under a tight budget) puts a ring
+  // point on each, so a crisp drawing keeps its points (issue #24).
+  const unit = m.pattern ? [m.patternPoints, m.pattern.nodes].find((u) => u > 0 && u <= most) : 0;
+  if (unit) N = Math.max(unit * Math.ceil(MIN_RING / unit), Math.min(unit * Math.ceil(N / unit), unit * Math.floor(most / unit)));
   const holeN = holeR > 0 ? Math.max(32, Math.min(256, Math.ceil((TAU * holeR) / (w / 2)))) : 0;
 
   const vertexCount = rows * N + (holeR > 0 ? 2 * holeN : nb > 0 ? 2 : 0);
@@ -145,22 +249,25 @@ export function buildSolid(design, library, { images, maxTriangles = MAX_SOLID_T
   const floor = Math.max(rMin - spacing, w / 2);
   for (let k = 0; k <= L; k++) {
     const z = k * h;
+    // A slanted Pattern turns each layer's points round (#19): ring k, the
+    // top of layer k − 1, turns with that layer so its points stay on the nodes.
+    const t = m.pattern ? m.pattern.turn(Math.max(k - 1, 0)) : 0;
     let minD = Infinity;
     for (let j = 0; j < N; j++) {
-      const c = m.centrePoint(j / N, z);
+      const c = m.centrePoint(j / N + t, z);
       centreRing[2 * j] = c.x;
       centreRing[2 * j + 1] = c.y;
       if (c.D < minD) minD = c.D;
     }
     outerStart.push(vi);
-    offsetRing(centreRing, w / 2, skin);
+    skinRing(centreRing, w / 2, 1, skin);
     for (let j = 0; j < N; j++) addVertex(skin[2 * j], skin[2 * j + 1], z);
     if (k < k0) continue;
     // The inner skin: half a bead inside the innermost wall. With two walls
     // that is the inner wall, placed as in buildToolpath's innerLoop.
     if (walls === 2) {
       for (let j = 0; j < N; j++) {
-        const c = m.centrePoint(j / N, z);
+        const c = m.centrePoint(j / N + t, z);
         // Moved in along the same direction from the axis: smooth sits behind
         // the ring's deepest groove, follow keeps the pattern (D27).
         let radius = c.radius - c.D + (smoothInner ? minD : c.D) - spacing;
@@ -169,9 +276,9 @@ export function buildSolid(design, library, { images, maxTriangles = MAX_SOLID_T
         innerCentre[2 * j] = c.x * s;
         innerCentre[2 * j + 1] = c.y * s;
       }
-      offsetRing(innerCentre, -w / 2, skin);
+      skinRing(innerCentre, w / 2, -1, skin);
     } else {
-      offsetRing(centreRing, -w / 2, skin);
+      skinRing(centreRing, w / 2, -1, skin);
     }
     innerStart.push(vi);
     for (let j = 0; j < N; j++) addVertex(skin[2 * j], skin[2 * j + 1], z);
@@ -278,8 +385,16 @@ function zipRings(pos, a, nA, b, nB, up, tri) {
 }
 
 /**
+ * What the STL says it is, in its header: the shape of the finished pot, for
+ * CAD and renders. A slicer would make its own path in it, a different print
+ * from the app's G-code (issue #24).
+ */
+export const STL_HEADER = 'Vasecreator solid in mm, for CAD and renders, not a print path';
+
+/**
  * Binary STL of a mesh from buildSolid. Units are millimetres (STL has none;
- * mm is the usual reading).
+ * mm is the usual reading). The header says what the file is (STL_HEADER),
+ * then the design's name, as far as 80 bytes go.
  * @param {{ positions: Float64Array, triangles: Uint32Array }} mesh
  * @param {{ name?: string }} [options]
  * @returns {ArrayBuffer}
@@ -290,7 +405,7 @@ export function writeStl(mesh, { name = 'Vasecreator' } = {}) {
   const buffer = new ArrayBuffer(84 + 50 * count);
   const view = new DataView(buffer);
   // The header must not start with "solid", or some readers take it for ASCII STL.
-  const header = `Vasecreator binary STL, mm: ${String(name)}`.replace(/[^\x20-\x7e]/g, '?').slice(0, 80);
+  const header = `${STL_HEADER}: ${String(name)}`.replace(/[^\x20-\x7e]/g, '?').slice(0, 80);
   for (let i = 0; i < header.length; i++) view.setUint8(i, header.charCodeAt(i));
   view.setUint32(80, count, true);
   let o = 84;

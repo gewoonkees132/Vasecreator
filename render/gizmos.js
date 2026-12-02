@@ -12,6 +12,7 @@
 // the empty canvas still turns the pot: only the handles take pointer events.
 
 import * as THREE from 'three';
+import { layerCounts } from '../core/layer-pattern.js';
 
 const STYLE_ID = 'vc-gizmos-style';
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -108,9 +109,9 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
   const seamEl = makeHandle('vc-gz-seam', 'Seam', ARROWS_H, 'Seam angle');
   for (const el of [fromEl, toEl]) {
     el.setAttribute('aria-orientation', 'vertical');
-    el.setAttribute('aria-description', 'Arrow keys move it by 1 mm, with Shift by 10 mm.');
+    el.setAttribute('aria-description', 'Arrow keys move it by a layer, with Shift by 10 layers.');
   }
-  seamEl.setAttribute('aria-description', 'Arrow keys turn it by 1°, with Shift by 15°.');
+  seamEl.setAttribute('aria-description', 'Arrow keys turn it by 1°, or a point inside a Pattern; with Shift further.');
 
   function updatePlane() {
     const cam = renderer.camera;
@@ -174,16 +175,29 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
   }
 
   const isRange = () => mode === 'pattern';
-  /** The range the bracket edits: the Pattern's. */
+  /** The range the bracket edits: the Pattern's, in wall layers (#20). */
   const rangeOf = () => design.pattern;
 
   function rangeValues() {
     const r = rangeOf();
-    return { from: live.from ?? r.fromMm, to: live.to ?? r.toMm };
+    return { from: live.from ?? r.fromLayer, to: live.to ?? r.toLayer };
+  }
+
+  // A wall layer's place on the pot: the bracket runs from the bottom of the
+  // first layer to the top of the last, so it covers what prints.
+  function zOfLayer(kind, layer) {
+    const { base } = layerCounts(design);
+    return (base + layer - (kind === 'from' ? 1 : 0)) * design.layers.layerHeightMm;
+  }
+  function layerOfZ(kind, z) {
+    const { base } = layerCounts(design);
+    return Math.round(z / design.layers.layerHeightMm) - base + (kind === 'from' ? 1 : 0);
   }
 
   function layoutRange() {
-    const { from, to } = rangeValues();
+    const layers = rangeValues();
+    const from = zOfLayer('from', layers.from);
+    const to = zOfLayer('to', layers.to);
     const k = silhouetteFactor();
     const outward = (design.form.morph?.map ? (design.form.morph.strengthMm ?? 0) : 0)
       + (design.pattern?.depthMm ?? 0) + design.layers.beadWidthMm / 2 + GAP_MM;
@@ -208,8 +222,18 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
     const how = side > 0 ? 'right' : 'left';
     place(fromEl, pf, how);
     place(toEl, pt, how);
-    label(fromEl, from, 'mm');
-    label(toEl, to, 'mm');
+    rangeLabel(fromEl, 'From', layers.from);
+    rangeLabel(toEl, 'To', layers.to);
+  }
+
+  // "From · layer 3 (15 mm)": the layer, and the height of its top (#20).
+  function rangeLabel(el, word, layer) {
+    const mm = Math.round((layerCounts(design).base + layer) * design.layers.layerHeightMm * 10) / 10;
+    const text = `layer ${layer} (${mm} mm)`;
+    if (el.getAttribute('aria-valuetext') === text) return;
+    el.setAttribute('aria-valuenow', String(layer));
+    el.setAttribute('aria-valuetext', text);
+    el.lastChild.textContent = `${word} · ${text}`;
   }
 
   // ---------- The seam grip ----------
@@ -292,10 +316,22 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
       drag = { kind, el, id: e.pointerId, z: top?.z ?? 0, reach, start: angleAt(e.clientX, e.clientY, top?.z ?? 0, reach), angle: design.layers.seam.angleDeg, moved: false };
     } else {
       const z = zAt(e.clientX, e.clientY);
-      const value = rangeValues()[kind];
+      const value = zOfLayer(kind, rangeValues()[kind]);
       drag = { kind, el, id: e.pointerId, dz: z == null ? 0 : value - z, moved: false };
     }
   }
+
+  // One step of the seam's angle: inside a Pattern that prints, a fixed or
+  // following seam sits on a node, so a step is one node's angle (#17).
+  function seamStep() {
+    const nodes = result?.pattern?.nodes;
+    if (design.layers.seam.position === 'hidden' || !(nodes > 0)) return 1;
+    return Math.max(1, 360 / nodes);
+  }
+  const wrapDeg = (v) => {
+    const a = Math.round((((v % 360) + 360) % 360) * 100) / 100;
+    return a >= 360 ? 0 : a;
+  };
 
   function moveDrag(e) {
     if (!drag || e.pointerId !== drag.id) return;
@@ -309,13 +345,15 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
       drag.angle += delta;
       drag.start = a;
       drag.moved = true;
-      const v = ((Math.round(drag.angle) % 360) + 360) % 360;
+      // Whole degrees, or inside a Pattern whole points (#17).
+      const step = seamStep();
+      const v = wrapDeg(Math.round(drag.angle / step) * step);
       live.seam = v;
       onSeam?.(v);
     } else {
       const z = zAt(e.clientX, e.clientY);
       if (z == null) return;
-      const v = z + drag.dz;
+      const v = layerOfZ(drag.kind, z + drag.dz);
       drag.moved = true;
       live[drag.kind] = clampRange(drag.kind, v);
       onRange?.(mode, drag.kind, live[drag.kind]);
@@ -323,12 +361,12 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
     layout();
   }
 
+  // A whole wall layer, From no higher than To (#20).
   function clampRange(kind, v) {
     const sf = rangeOf();
-    const step = design.layers.layerHeightMm;
-    const lo = kind === 'from' ? 0 : (live.from ?? sf.fromMm) + step;
-    const hi = kind === 'from' ? (live.to ?? sf.toMm) - step : design.form.height;
-    return Math.round(Math.min(hi, Math.max(lo, v)) * 2) / 2;
+    const lo = kind === 'from' ? 1 : (live.from ?? sf.fromLayer);
+    const hi = kind === 'from' ? (live.to ?? sf.toLayer) : Math.max(layerCounts(design).wall, 1);
+    return Math.round(Math.min(hi, Math.max(lo, v)));
   }
 
   function endDrag(e) {
@@ -356,7 +394,9 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
         const n = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
         if (!n) return;
         e.preventDefault();
-        const v = (((Math.round(design.layers.seam.angleDeg + n * (big ? 15 : 1))) % 360) + 360) % 360;
+        // A point at a time inside a Pattern (#17), else a degree; Shift goes 15° (or ten points).
+        const step = seamStep();
+        const v = wrapDeg(design.layers.seam.angleDeg + n * (big ? (step > 1 ? 10 * step : 15) : step));
         onSeam?.(v);
         onCommit?.();
         return;

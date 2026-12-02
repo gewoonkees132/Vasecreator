@@ -64,16 +64,16 @@ export const FIELDS = Object.freeze([
   }),
   f('pattern.density.spacingMm', 'Density', 'number', 'pattern', 'How far apart the Pattern\'s cells are around the pot, on its average layer: half a bead width to three, one to start.', { unit: 'mm', limit: 'spacingMm', ...PAT }),
   f('pattern.density.points', 'Density', 'integer', 'pattern', 'How many points a layer has in the Pattern\'s range.', { limit: 'points', ...PAT }),
-  f('pattern.fromMm', 'From', 'number', 'pattern', 'The height where the Pattern starts.', { unit: 'mm', limit: 'fromMm', ask: 'patternRange', ...PAT }),
-  f('pattern.toMm', 'To', 'number', 'pattern', 'The height where the Pattern ends.', { unit: 'mm', limit: 'toMm', ask: 'patternRange', ...PAT }),
+  f('pattern.fromLayer', 'From', 'integer', 'pattern', 'The first wall layer the Pattern prints on, counting from 1 at the bottom of the wall (above a base).', { limit: 'fromLayer', ask: 'patternRange', ...PAT }),
+  f('pattern.toLayer', 'To', 'integer', 'pattern', 'The last wall layer the Pattern prints on; numbers.wallLayers in an answer is the top one.', { limit: 'toLayer', ask: 'patternRange', ...PAT }),
   f('pattern.fade.shape', 'Fade', 'option', 'pattern', 'Where along its range the Pattern is at full strength.', {
     options: FADE_SHAPES, ...PAT,
     optionLabels: { even: 'Even', fadesUp: 'Fades up', fadesDown: 'Fades down', middle: 'Middle', diagonal: 'Diagonal' },
   }),
   f('pattern.fade.amount', 'Fade amount', 'number', 'pattern', 'How much of the Pattern the fade takes away.', { limit: 'amount', ...PAT }),
   f('pattern.softenCells', 'Soften', 'number', 'pattern', 'How many cells wide the Pattern\'s edges are softened, one at most; 0 is crisp.', { limit: 'softenCells', ...PAT }),
-  f('pattern.slant.cells', 'Slant', 'number', 'pattern', 'How many cells the Pattern leans sideways over its range.', { limit: 'slantCells', ...PAT }),
-  f('pattern.slant.toCells', 'Slant to', 'number', 'pattern', 'How many cells the slant reaches at the end of the range.', { limit: 'slantCells', ...PAT }),
+  f('pattern.slant.degrees', 'Slant', 'number', 'pattern', 'How far each layer of the Pattern turns round the pot past the one below, so its points lean.', { unit: '°', limit: 'slantDeg', ...PAT }),
+  f('pattern.slant.toDegrees', 'Slant to', 'number', 'pattern', 'With a slant per facet: the turn a layer the facets reach at the other end.', { unit: '°', limit: 'slantDeg', ...PAT }),
   f('pattern.slant.perFacet', 'Slant per facet', 'boolean', 'pattern', 'Whether each Facets facet slants the Pattern on its own.', PAT),
   f('pattern.sits', 'Pattern sits', 'option', 'pattern', 'Whether the Pattern is cut into the plain wall (inset, the standard), centred on it or stands out of it.', {
     options: PATTERN_SITS, optionLabels: { centre: 'Centred', inset: 'Inset', offset: 'Offset' }, ...PAT,
@@ -106,7 +106,7 @@ export const FIELDS = Object.freeze([
     options: INNER_WALLS, optionLabels: { smooth: 'Smooth', followPattern: 'Follows pattern' },
   }),
 
-  f('assets', 'Drawings and images', 'assets', null, 'Your own drawings (user:...) and images (img:...), each under its own id.'),
+  f('assets', 'Drawings and images', 'assets', null, 'Your own drawings (user:...) and images (img:...), each under its own id. A drawing is { "kind": "recipe", "name": ..., "recipe": { "kind": "bitmap", "rows": [...] } }, its rows top row first (get_guide, drawings).'),
 ]);
 
 const BY_PATH = new Map(FIELDS.map((x) => [x.path, x]));

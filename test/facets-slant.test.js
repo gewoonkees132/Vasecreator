@@ -4,10 +4,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultDesign, normaliseDesign } from '../core/design.js';
+import { normaliseDesignReport } from '../core/corrections.js';
 import { FACETS_DEFAULTS, createFacets, createMorph } from '../core/morph.js';
 import { buildToolpath, createWallModel, KIND } from '../core/toolpath.js';
 import { computePreview } from '../core/engine.js';
-import { cylinder, library } from './support/fixtures.js';
+import { cylinder, library, presets } from './support/fixtures.js';
 
 const TAU = 2 * Math.PI;
 
@@ -100,51 +101,106 @@ function slanted(slant, extra = {}) {
   const d = cylinder({ height: 30, radius: 30, baseLayers: 0 });
   d.assets = { 'user:stripes': { kind: 'recipe', name: 'Stripes', recipe: { kind: 'bitmap', columns: 4, rows: 1, cells: '++--' } } };
   d.pattern = {
-    drawing: 'user:stripes', depthMm: 1, density: { by: 'points', points: 64, spacingMm: 3 }, fromMm: 0, toMm: 30,
+    drawing: 'user:stripes', depthMm: 1, density: { by: 'points', points: 64, spacingMm: 3 }, fromLayer: 1, toLayer: 20,
     fade: { shape: 'even', amount: 1 }, softenCells: 0, slant,
   };
   return normaliseDesign(Object.assign(d, extra));
 }
 
-test('Slant moves the drawing whole cells a layer, rounded', () => {
-  const d = slanted({ cells: 1.5 });
-  assert.deepEqual(d.pattern.slant, { cells: 1.5, perFacet: false, toCells: 0 });
+test('Slant turns each layer round by its degrees, smoothly, and the drawing stays itself (#19)', () => {
+  const d = slanted({ degrees: 3 });
+  assert.deepEqual(d.pattern.slant, { degrees: 3, perFacet: false, toDegrees: 0 });
   const lp = createWallModel(d, library).pattern;
   const N = lp.nodes;
   for (const k of [0, 1, 2, 3, 5]) {
     const i = lp.first + k;
-    const shift = Math.round(1.5 * k);
-    for (let j = 0; j < N; j++) {
-      assert.equal(lp.at(i, j / N), lp.at(lp.first, (((j - shift) % N) + N) % N / N), `layer +${k}, node ${j}`);
-    }
+    assert.ok(Math.abs(lp.turn(i) - (3 * k) / 360) < 1e-12, `layer +${k} turns ${3 * k}°`);
+    // Node j of a layer is node j of the first, turned round.
+    for (let j = 0; j < N; j++) assert.ok(Math.abs(lp.at(i, j / N + lp.turn(i)) - lp.at(lp.first, j / N)) < 1e-12, `layer +${k}, node ${j}`);
   }
-  // Quarter cells, within ±8.
-  assert.deepEqual(slanted({ cells: 30.13, toCells: -0.3 }).pattern.slant, { cells: 8, perFacet: false, toCells: -0.25 });
+  // Within ±8° a layer.
+  assert.deepEqual(slanted({ degrees: 30.13, toDegrees: -0.33 }).pattern.slant, { degrees: 8, perFacet: false, toDegrees: -0.33 });
 });
 
-test('an even slant takes the seam along: every layer starts on the same column (D72)', () => {
-  const d = slanted({ cells: 1 });
-  const tp = buildToolpath(d, library);
-  const lp = createWallModel(d, library).pattern;
-  const startU = (i) => {
-    const p = tp.layerStarts[i];
-    let u = Math.atan2(tp.path[3 * p + 1], tp.path[3 * p]) / TAU;
-    return u < 0 ? u + 1 : u;
-  };
-  const u0 = startU(lp.first + 1);
-  for (const k of [2, 3, 4]) {
-    let du = startU(lp.first + k) - u0 - (k - 1) / lp.nodes;
-    du -= Math.round(du);
-    assert.ok(Math.abs(du) < 1e-6, `layer +${k} starts ${du} off`);
+test('the toolpath prints the turned nodes: stripes are straight lines, not stairs (#19)', () => {
+  for (const deg of [1, -2.5, 8]) {
+    const d = slanted({ degrees: deg });
+    const tp = buildToolpath(d, library);
+    const lp = tp.model.pattern;
+    const N = lp.nodes;
+    for (let i = lp.first + 1; i <= lp.last; i += 3) {
+      // Every node of the layer stands deg × k further round than the first layer's: no rounding to cells.
+      let nodes = 0;
+      for (let p = tp.layerStarts[i]; p < tp.layerStarts[i + 1]; p++) {
+        if (!tp.nodes[p] || tp.kinds[p] !== KIND.outer) continue;
+        let u = Math.atan2(tp.path[3 * p + 1], tp.path[3 * p]) / TAU - (deg * (i - lp.first)) / 360;
+        const x = u * N;
+        assert.ok(Math.abs(x - Math.round(x)) < 1e-6, `${deg}°, layer ${i}: a node ${x - Math.round(x)} cells off`);
+        nodes++;
+      }
+      assert.ok(nodes >= N - 1, `${deg}°, layer ${i}: ${nodes} nodes`);
+    }
   }
+});
+
+test('every slant from −8° to 8° leans differently, the 2-cell rib too (#19)', () => {
+  const rib = library.layerPatterns.find((p) => p.recipe.columns === 2);
+  assert.ok(rib, 'a starter two cells wide');
+  const seen = [];
+  for (let deg = -8; deg <= 8; deg += 0.5) {
+    const d = normaliseDesign({ ...structuredClone(presets[0]), pattern: { drawing: rib.id, slant: { degrees: deg } } });
+    const tp = buildToolpath(d, library);
+    const lp = tp.model.pattern;
+    const i = lp.first + 6;
+    // The angle of the layer's first node past its seam column.
+    seen.push(tp.seams[i] - tp.seams[lp.first]);
+  }
+  for (let a = 0; a < seen.length; a++) {
+    for (let b = a + 1; b < seen.length; b++) {
+      let du = seen[a] - seen[b];
+      du -= Math.round(du);
+      assert.ok(Math.abs(du) > 1e-3, `${-8 + a / 2}° and ${-8 + b / 2}° lean alike`);
+    }
+  }
+});
+
+test('the seam turns with the drawing: one line along it, no sideways step (#19, D72)', () => {
+  for (const deg of [3, -3, 8]) {
+    const d = slanted({ degrees: deg });
+    const tp = buildToolpath(d, library);
+    const lp = tp.model.pattern;
+    for (let i = lp.first; i <= lp.last; i++) {
+      let du = tp.seams[i] - tp.seams[lp.first] - (deg * (i - lp.first)) / 360;
+      du -= Math.round(du);
+      assert.ok(Math.abs(du) < 1e-9, `${deg}°, layer ${i}: the seam is ${du} off the line`);
+      // Every layer starts on the same column of the drawing, turned.
+      const x = (tp.seams[i] - lp.turn(i)) * lp.nodes;
+      assert.ok(Math.abs(x - Math.round(x)) < 1e-6, `${deg}°, layer ${i}: the seam is on a node`);
+    }
+  }
+});
+
+test('a slant saved in cells opens as the degrees that lean as far (#19)', () => {
+  // 64 nodes round: one cell a layer is 5.625°, a quarter cell 1.41°; two cells would be 11.25°, held to 8°.
+  for (const [cells, deg] of [[1, 5.63], [-0.25, -1.41], [2, 8]]) {
+    const old = slanted({ cells, perFacet: false, toCells: 0 });
+    assert.equal(old.pattern.slant.degrees, deg, `${cells} cells`);
+    assert.equal(old.pattern.slant.toDegrees, 0);
+  }
+  // From a file of version 6, with no correction for the cells.
+  const v6 = { ...slanted({ degrees: 0 }), version: 6 };
+  v6.pattern = { ...v6.pattern, slant: { cells: 1, perFacet: false, toCells: 0 } };
+  const { design, corrections } = normaliseDesignReport(v6);
+  assert.equal(design.pattern.slant.degrees, 5.63);
+  assert.deepEqual(corrections.filter((c) => c.path.startsWith('pattern.slant')), []);
 });
 
 test('Slant per facet gives each face its own slant, only with Facets', () => {
   const pot = faceted({ irregularity: 0.4 });
   pot.assets = { 'user:stripes': { kind: 'recipe', name: 'Stripes', recipe: { kind: 'bitmap', columns: 4, rows: 1, cells: '++--' } } };
   pot.pattern = {
-    drawing: 'user:stripes', depthMm: 2, density: { by: 'spacing', points: 96, spacingMm: 3 }, fromMm: 0, toMm: 280,
-    fade: { shape: 'even', amount: 1 }, softenCells: 0, slant: { cells: -2, perFacet: true, toCells: 2 },
+    drawing: 'user:stripes', depthMm: 2, density: { by: 'spacing', points: 96, spacingMm: 3 }, fromLayer: 1, toLayer: 60,
+    fade: { shape: 'even', amount: 1 }, softenCells: 0, slant: { degrees: -4, perFacet: true, toDegrees: 4 },
   };
   const d = normaliseDesign(pot);
   const model = createWallModel(d, library);
@@ -159,12 +215,12 @@ test('Slant per facet gives each face its own slant, only with Facets', () => {
     shifts.add(face);
   }
   assert.ok(shifts.size >= 4, 'the layer crosses several faces');
-  const even = normaliseDesign({ ...pot, pattern: { ...pot.pattern, slant: { cells: -2, perFacet: false, toCells: 2 } } });
+  const even = normaliseDesign({ ...pot, pattern: { ...pot.pattern, slant: { degrees: -4, perFacet: false, toDegrees: 4 } } });
   const evenNodes = (dd) => { const l = createWallModel(dd, library).pattern; return Array.from({ length: N }, (_, j) => l.at(i, j / N)); };
   assert.notDeepEqual(evenNodes(d), evenNodes(even), 'per facet differs from even');
   // Without Facets the toggle does nothing: the even slant applies.
   const lobes = normaliseDesign({ ...pot, form: { ...pot.form, morph: { map: 'lib:lobes@1', softnessMm: 24, strengthMm: 4, repeats: 4, blend: 1 } } });
-  const lobesEven = normaliseDesign({ ...lobes, pattern: { ...lobes.pattern, slant: { cells: -2, perFacet: false, toCells: 2 } } });
+  const lobesEven = normaliseDesign({ ...lobes, pattern: { ...lobes.pattern, slant: { degrees: -4, perFacet: false, toDegrees: 4 } } });
   assert.deepEqual(evenNodes(lobes), evenNodes(lobesEven));
 });
 
@@ -172,8 +228,8 @@ test('a faceted, slanted pot previews the same twice and has no lone spikes at f
   const pot = faceted({ irregularity: 0.5 });
   pot.assets = { 'user:hatch': { kind: 'recipe', name: 'Hatch', recipe: { kind: 'bitmap', columns: 8, rows: 1, cells: '+++++---' } } };
   pot.pattern = {
-    drawing: 'user:hatch', depthMm: 4, density: { by: 'spacing', points: 96, spacingMm: 2 }, fromMm: 0, toMm: 280,
-    fade: { shape: 'even', amount: 1 }, softenCells: 0, slant: { cells: -2.5, perFacet: true, toCells: 2.5 },
+    drawing: 'user:hatch', depthMm: 4, density: { by: 'spacing', points: 96, spacingMm: 2 }, fromLayer: 1, toLayer: 60,
+    fade: { shape: 'even', amount: 1 }, softenCells: 0, slant: { degrees: -5, perFacet: true, toDegrees: 5 },
   };
   const d = normaliseDesign(pot);
   const a = computePreview(d, { library });

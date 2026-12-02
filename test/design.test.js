@@ -98,7 +98,7 @@ test('designsEqual ignores meta', () => {
 
 test('LIMITS give min, max and step for every edited field', () => {
   for (const key of ['height', 'width', 'depth', 'depthRatio', 'cornerRounding', 'twist', 'knotZ', 'knotR', 'tension', 'cornerMm',
-    'fromMm', 'toMm', 'amount', 'beadWidthMm', 'layerHeightMm', 'restShare',
+    'fromLayer', 'toLayer', 'amount', 'beadWidthMm', 'layerHeightMm', 'restShare',
     'rampPoints', 'angleDeg', 'baseLayers', 'spacingRatio', 'holeDiameter', 'wallSpacingMm',
     'patternDepthMm', 'spacingMm', 'points', 'softenCells', 'supportRatio', 'curveRatio']) {
     const l = LIMITS[key];

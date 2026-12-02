@@ -3,7 +3,7 @@
 - **Date:** 2026-11-23
 - **Status:** Approved by the owner on 2026-11-23. This is the input for implementation planning.
 - **Builds on:** [`docs/research/toolpath-foundation.md`](../research/toolpath-foundation.md), the "research" below. Section numbers such as §5.2 refer to it. This document doesn't repeat the research; it says what to build on top of it and where it departs from it.
-- **Decisions:** D0–D5 are in research §11.1. New decisions start at D6 (§3). Calls I made without an explicit owner decision are listed separately (§17), so they can be checked.
+- **Decisions:** D0–D5 are in research §11.1. New decisions start at D6 (§3). D101–D112 come from the owner's review of 2026-11-30 (§3), and the open questions it left are listed there. Calls I made without an explicit owner decision are listed separately (§17), so they can be checked.
 
 **How to read this document**
 
@@ -44,14 +44,14 @@ D0–D5 stand as recorded in research §11.1. These were added in the brainstorm
 |---|---|---|
 | D6 | **Clay only for now.** FDM output is out of this round. This narrows D1, and the FDM half of D2, until a later release. | Owner |
 | D7 | **Design in bead terms, never in "clay" terms.** Bead width and layer height are plain design settings (under *Layers & seam*). They drive the bead preview and the checks. The design view never mentions clay. | Owner (the setting itself: accepted) |
-| D8 | **Overhang limit: 45° from vertical by default.** Going past it shows a warning and colours the affected beads. It never blocks designing, and the limit can be changed. | Owner (45°); accepted (how it shows) |
+| D8 | **Overhang limit: 45° from vertical by default.** Going past it shows a warning and colours the affected beads. It never blocks designing, and the limit can be changed. **The limit in degrees is revised by D101** (issue #10): the setting is now the share of a bead that rests on the bead below, and the angle is a readout. The rest stands. | Owner (45°); accepted (how it shows) |
 | D9 | **One generic gantry printer.** Output targets a Cartesian gantry printer with editable bed, origin and extrusion settings. Named printer profiles, robots and other output compatibility come later. | Owner |
 | D10 | **Planar layers with a seam, plus a bottom infill.** The nozzle steps up at a seam ramp. There is no continuous-spiral mode. Non-planarity is out for now. | Owner |
 | D11 | **Footprints: circle and rectangle.** Polygons and custom 2D outlines come later, under Advanced. | Owner |
 | D12 | **Design in the 3D view, as today.** Profile points are dragged on the pot. The left sidebar is where everything is fine-tuned, and every number can be dragged or typed. | Owner |
 | D13 | **A Designs screen of rectangular tiles:** your last design first, then three presets, then your saved designs. *Save design* adds a tile. | Owner |
 | D14 | **History:** every change is kept and shown as a vertical column of thumbnails on the right, newest on top. Click one to go back. Undo and redo also work. | Owner |
-| D15 | **Beads only.** No lines view, no layer-by-layer playback, and no layer count or material amount in the design view. | Owner |
+| D15 | **Beads only.** No lines view, no layer-by-layer playback, and no layer count or material amount in the design view. **One exception, D111** (issue #20): the Pattern's From and To are wall layers, shown with their height in mm. | Owner |
 | D16 | **Patterns start as small seamless swatches you click.** They come from a bitmap pattern generator (motifs such as out-in-out, arranged as stripes, brick and so on), and they always wrap round the pot a whole number of times. | Owner |
 | D17 | **Two patterns, A and B, that blend.** *Even*, *Fades up* or *Middle* sets where B takes over, and an amount works as the multiplier. Transitions are always gradual. This replaces the research's curves over height and rules list. B can be *Plain*, which gives a fade to a smooth surface. | Owner |
 | D18 | **No height rail.** Where the pattern starts and stops is two numbers. | Owner |
@@ -76,11 +76,11 @@ D0–D5 stand as recorded in research §11.1. These were added in the brainstorm
 | D37 | **One bitmap row is one layer, always; one cell is one node (a single toolpath point),** with straight lines between nodes | Owner |
 | D38 | **Cells are in, flat or out;** one Depth in mm, from 0 to ½ bead width | Accepted |
 | D39 | **Pattern columns are aligned:** the same nodes on every layer in range, whole repeats, no seam | Accepted |
-| D40 | **Density is one slider for the node spacing around** (½ to 3 bead widths, snapped to whole repeats), shown as mm spacing or points per layer; the face set last stays fixed. Rows never scale | Owner (slider, point count); accepted (details) |
-| D41 | **The Pattern has its own From / To** (a second bracket); one Pattern, no A/B; it starts and stops sharply | Accepted |
-| D42 | **Pattern filters that never change the drawing:** Fade (Even, Fades up, Fades down, Middle, Diagonal, plus an amount) and Soften (blur, 0–2 cells, default 0). Detailed morph's blend gains *Fades down* (extends D17) | Owner (idea); accepted (set) |
-| D43 | **Bead-support rule:** warn where a node sits more than ½ bead width off the node below. The Pattern's own steps are exempt from the 45° and fineness rules. Warns, never blocks | Accepted |
-| D44 | **The warnings card is the one place to set each rule** (overhang limit moved there, bead support, fineness) | Owner (idea); accepted (placement) |
+| D40 | **Density is one slider for the node spacing around** (½ to 3 bead widths, snapped to whole repeats), shown as mm spacing or points per layer; the face set last stays fixed. Rows never scale. **Where it is measured is revised by D105** (issue #14): on the average layer, not the narrowest | Owner (slider, point count); accepted (details) |
+| D41 | **The Pattern has its own From / To** (a second bracket); one Pattern, no A/B; it starts and stops sharply. **In layers since D111** (issue #20) | Accepted |
+| D42 | **Pattern filters that never change the drawing:** Fade (Even, Fades up, Fades down, Middle, Diagonal, plus an amount) and Soften (blur, 0–2 cells, default 0). Detailed morph's blend gains *Fades down* (extends D17). **Soften is at most 1 cell since D106** (issue #15) | Owner (idea); accepted (set) |
+| D43 | **Bead-support rule:** warn where a node sits more than ½ bead width off the node below. The Pattern's own steps are exempt from the 45° and fineness rules. Warns, never blocks. **Revised by D102** (issue #11): it is a note, not a warning, since clay bridges; the 45° rule is D101's rest share now | Accepted |
+| D44 | **The warnings card is the one place to set each rule** (overhang limit moved there, bead support, fineness). The overhang limit is *Bead resting* since D101 | Owner (idea); accepted (placement) |
 | D45 | **One 2D editor for Pattern and Detailed morph:** node scale and crisp, or a coarse grid drawn soft. Motif layouts become quick fills, and the `motif` recipe kind goes (replaces D24) | Accepted |
 | D46 | **The editor edits one tile** with cell, row, column and diagonal operations (Set, Invert). It never covers the pot: the lower half on phones, a wide panel on desktop, with repeats shown dimmed | Owner (operations); accepted (layout) |
 | D47 | **A starter library of about 8 Patterns** (Knit, Rib 1×1, Rib 2×2, Brick bond, Seed, Herringbone, Basket, Diamond) | Accepted |
@@ -91,7 +91,38 @@ D0–D5 stand as recorded in research §11.1. These were added in the brainstorm
 | D52 | **Presets open with their Detailed morph** (narrows D30); only the Pattern is left off | Owner |
 | D53 | **Detailed morph grids keep *Sharp, Soft, Round*** | Owner |
 | D54 | **The Detailed morph's A/B blend gains *Diagonal*,** the Pattern Fade's winding band | Owner |
-| D88–D100 | **Co-design with an AI** (details: [the co-design design](v2-co-design.md)) | Owner |
+| D55–D68 | **The pattern studio after its slices:** the editor (D55–D57), a layer of cell points and Soften's points (D58, D59), the seam (D60, D65–D68), the standard depth, layer and spacing (D61, D62, D64), and the Detailed morph removed (D63) (details: [the pattern studio](v2-pattern-studio.md) §2). **Revised by the review of 2026-11-30:** D64 by D105, D66's left edge and D67's single point by D108, D65's range in mm by D111. D61's starting depth is open again (#26) | Owner; D66 and D68 are the builder's, agreed by the owner |
+| D69–D72 | **Facets and Slant,** from recreating two vases (details: [recreating vases](v2-recreate-vases.md) §3). **D70 and D72 are revised by D112:** Slant is a turn in degrees | Owner |
+| D73–D77 | **The base infill:** Spiral and Lines, the sealing rules, base flow, base layers in pairs (details: [the base infill](v2-base-infill.md) §5) | Owner |
+| D78 | **Sits:** the Pattern centred on, cut into or standing out of the plain wall (details: [the pattern studio](v2-pattern-studio.md) §2). **Inset is the default since D106** | Owner |
+| D79–D87 | **The paint brush,** removed the same day at the owner's request (details: [the paint brush](v2-paint-brush.md)) | Owner (D79–D82); the builder's (D83–D87) |
+| D88–D100 | **Co-design with an AI** (details: [the co-design design](v2-co-design.md)). **D90 is revised in part by D110:** the AI is told the limits up front | Owner |
+| D101 | **The overhang rule is the share of a bead that rests on the bead below** (issue #10). At least a quarter of a bead's width must lie on the bead below, so a layer may move sideways up to three quarters of a bead: 6 mm on an 8 mm bead. The share is the setting (*Bead resting*, in the warnings card); the angle is a readout from the bead width and the layer height, about 50° at 8 × 5 mm, and the warning names it: "Leans past 50°". The check stays before the Pattern: the profile, the footprint and the Morph. Revises D8 | Owner, 2026-11-30: "a quarter of the next layer supported by the previous layer". Built 2026-12-01 (`952d524`). A saved angle is dropped, not converted, and the design stayed version 6: the builder's |
+| D102 | **The Pattern's bead support is a note, not a warning** (issue #11). Clay bridges. The note reads "Pattern bridges at …". It is listed in the warnings card and can be picked to colour its beads in a quiet colour, but the chip does not count it, Print never blocks on it, and an AI gets it under `notes`, as something to know, not to fix. Its setting stays in the warnings card. Revises D43 | Owner, 2026-11-30: "an overhang caused by a Pattern should not directly result in a warning, as bridging could work". Built 2026-12-01. Measuring the bridge itself is for later, not decided |
+| D103 | **Higher size caps** (issue #12). Height, width and depth up to 3000 mm (a point's radius and a hole up to 1500 mm), bead width up to 40 mm, layer height up to 25 mm, and what scales with them. A slider keeps a range that suits the pot; typing goes to the cap. "Layer height is unusual for this bead" stays, and so does the toolpath's point budget | Owner, 2026-11-30: "a robotic printer could print 2 m high". Built 2026-12-01. A 3 m pot on a phone is not checked yet (#27) |
+| D104 | **No base to start; a Base switch turns one on** (issue #13). A new design, every preset and a pot an AI starts are open at the bottom. The Base step shows one switch, *Base*, off. On, it starts two layers of spiral and shows the layers, the infill and the hole; off, it hides them. The AI asks "No base, a closed base, or a base with a hole?". A saved design keeps the base it has; a file without a `base` gets none. Revises §9.4 and the base in C2 | Owner, 2026-11-30: "a base is an option; then you should be able to select one". Built 2026-12-01, on desktop and in the phone dock |
+| D105 | **The Pattern's spacing is measured on the average layer, half a bead at least, one bead to start** (issue #14). Measured on the average length round the pot over the Pattern's layers. Half a bead width to three. A new Pattern starts one bead width apart, so its points follow the pot: about 43 a layer on a pot 110 mm across with an 8 mm bead. The readout still shows the narrowest and the widest layer. A saved Pattern with a finer spacing gets half a bead. Revises D40 and D64 | Owner, 2026-11-30: "based on the average curve length around the pot". Built 2026-12-01. Some starters still warn on some presets (#26) |
+| D106 | **A new Pattern starts Inset; Soften is at most one cell** (issue #15). Inset for a person and for an AI that names no `sits`. A saved Pattern keeps its `sits`; one with more Soften gets 1. Revises D42 and D78 | Owner, 2026-11-30: "the default pattern should be inset", "maximum soften should be one cell". Built 2026-12-01. A setup in My patterns saved without a `sits` stays Centred: the builder's |
+| D107 | **Twist is a slider that snaps** (issue #16): −180° to 180° in steps of 5°. Typing takes any whole degree up to 720° either way, as before. The phone dock's dial steps by 5° | Owner, 2026-11-30: "twist should snap and should be a slider". Built 2026-12-01 |
+| D108 | **The seam ramp is 2 points at least, and inside a Pattern the seam steps point by point** (issue #17). A saved design with 1 point gets 2. Inside a Pattern a fixed or following seam takes the point nearest its angle, on any column of the drawing, not the drawing's left edge. Every layer in the range keeps that column, so a lap is still whole tiles (D65 stands); Hidden keeps the quietest column (D66). The Seam angle control steps by one point's angle there, so every step moves the seam. Revises D67 and the left edge in D66 | Owner, 2026-11-30: "the minimum ramp should be 2 points, with the angle snapping to the individual points". The ramp built 2026-12-01, the seam 2026-12-02 (`119395d`) |
+| D109 | **An AI can draw a Pattern of its own** (issue #8). The guide explains the drawing (one row a layer, one cell a printed point, `+ 0 -`, at most 64 a side) with a worked example, and says what prints: a tile meets itself on every side, no cell goes straight from out to in between two rows, start coarse. A drawing may be written as rows, top row first, one string a row; the app keeps it in its one format. A drawing that is refused says why ("only + 0 - are cells", "at most 64 cells a side") | Owner, 2026-11-30: "pattern generation by an AI often goes wrong". The guide built 2026-12-01; rows and the reasons 2026-12-02 (`958dbe8`, guide version 4) |
+| D110 | **The AI is told the limits up front, and each pot's own numbers** (issue #9). `get_guide` lists the least and the most of every setting, read from the code. Every answer with a pot carries `numbers`: how far it may lean, the deepest Pattern, the spacing range and the smallest radius for its bead and layer height, its layers, its grid (points round × layers, and a cell's size in mm) and, with a Pattern, the Pattern's own grid and its tiles round and up. A value outside a limit is still corrected and said, never refused. Revises D90 in part: the published schema still names no limits | Owner, 2026-11-30: "max limits should be taken into account, and should not be restrictive". The limits built 2026-12-01, the numbers 2026-12-02 (`958dbe8`) |
+| D111 | **The Pattern's From and To are wall layers, with mm beside** (issue #20). The design keeps the first and the last layer the Pattern prints on, counted from 1 at the first wall layer, above a base if there is one. The controls and the blue bracket step one layer and show both: "layer 3 (15 mm)". The layer height and the base keep the same layers, so the drawing's rows stay where they were. The height keeps the first layer, and a Pattern that ran to the top still does. The AI sets the range in layers. A saved Pattern gets the layers its heights printed on (design version 7). An exception to the rule that the design view speaks in mm, not in layers (D7, D15): in the Pattern a row is a layer | Owner, 2026-11-30: "from pattern to no pattern should be layer based, not height based". Built 2026-12-02 (`b62a20d`). A To in the wall's upper half keeping its distance under the rim, in place of a "to the top" value of its own, is the builder's |
+| D112 | **Slant is a turn round the pot in degrees a layer, from −8° to 8°, and the seam turns along** (issue #19). Each layer's points turn that much further than the layer below, so they lean: stripes are straight lines, not stairs, and every value shows, on a 2-cell rib too. The seam stays on one column of the drawing, one slanted line; above and below the Pattern it walks back to its own place, a bead width a layer at most. Per facet (D71) each face takes its own slant between Slant and To, in degrees, moved in whole cells, and the seam holds (D72). A slant saved in cells gets the degrees that lean as far on the Pattern's average layer. Revises D70, and D72 for an even slant | Owner, 2026-11-30: "slant should be a rotation in degrees, with a maximum of 8 degrees per layer. The seam should be corrected for it". Built 2026-12-02 (`8dac91f`). A slanted ramp of at least four times the turn a layer is the builder's |
+
+**The review of 2026-11-30.** Decided with the owner in a review session on 2026-11-30 and written into GitHub issues #8 to #26. D101–D112 are the ones built: #10 to #16 and part of #8, #9 and #17 on 2026-12-01 (`952d524`, merged into `main` the same day, pull request #29), and the rest of #8, #9 and #17, with #19 and #20, on 2026-12-02 (`958dbe8`, `119395d`, `b62a20d`, `8dac91f`, not merged yet). The contracts are in `ARCHITECTURE.md`.
+
+**Still to decide, from the review.** Open by decision and not built. Each issue holds the candidates.
+- **#18, the seam on the first and last wall layers.** There the climb grows and shrinks (D68), and the rest is a straight step up at the seam of up to a layer, whatever the ramp. Candidates: a bead that grows in height, a ramp as long as the lap on those layers, or fewer, larger steps.
+- **#21, a Morph of your own.** Decided: a bitmap the size of the pot's grid, a level 0–9 a cell, written by an AI as rows. To work out: the bitmap when the grid changes, the largest one, where level 0 lies, where its first column lies, how a person makes one, and the size of a room or a link with one in it.
+- **#22, a Morph generator** and more general Morph settings. A brainstorm, not a build spec yet.
+- **#23, pictures for the AI:** shaded views with a ruler, the wall rolled out flat, warnings in colour, drawn by the server. To work out: drawing without WebGL in a Worker, colour PNG, the views' names, what the ruler measures, and whether `pot` stays.
+- **#24, the solid export (STL), and STEP.** A review with a short report; STEP only if someone needs it.
+- **#25, separate history tracks** for Shape, Pattern and the rest. Decided: three tracks. To work out: a step that touches two parts, the history column, storage and co-design. It needs a design of its own first.
+- **#26, the starters under the new standards.** Inset, one bead apart and two thirds of a bead deep, some starters warn on some presets ("Pattern finer than the bead can print", "Too narrow for the bead"), and every one bridges somewhere. To decide: the starting depth, the bridging rule's 70 %, and whether a starter holds back on narrow layers.
+- **#8, #9 and #17** are built in full. What is left is the owner's check (#27): an AI drawing a Pattern from the guide alone, and the words.
+- **#19 and #20** are built; their "To work out" items were answered by the builder (D111, D112 and [recreating vases](v2-recreate-vases.md) §6.4), for the owner to check.
+- **#27** lists the checks not done before the first build was merged: a phone, saved pots, a 3 m pot, the solid without a base, the AI's address, an AI for real, and the words.
 
 ---
 
@@ -305,7 +336,8 @@ The tools were already settled: three.js on WebGL 2 (D3), plain JavaScript with 
 - **Width** (mm) is the widest diameter of the profile. Changing it scales all point radii in proportion, so the curve keeps its character. My call.
 - **Depth** (mm) defaults to the same value as width, with a lock. Unlocking it makes the footprint an ellipse or a rectangle that is longer in one direction. Internally depth is a ratio applied in plan, as in research §5.1 (A = diag(sx, sy)). The bead width never stretches (research §2.7).
 - **Footprint:** *Circle* or *Rectangle*. The rectangle has a **corner rounding** from 0 to 100 %, shown in mm at the widest point. Because it is a fraction, the corners stay valid where the pot narrows. My call.
-- **Twist** (degrees): the total rotation from bottom to top, spread evenly up the pot. The footprint, the patterns and the seam all follow the twist (research §6.3: twist only shifts u).
+- **Twist** (degrees): the total rotation from bottom to top, spread evenly up the pot. The footprint, the patterns and the seam all follow the twist (research §6.3: twist only shifts u). Since D107 it is a slider from −180° to 180° that snaps every 5°; typing takes up to 720° either way.
+- **Size caps** (D103): height, width and depth up to 3000 mm. A slider keeps a range that suits the pot, and typing goes further.
 
 ### 9.2 Detailed morph (was Surface: patterns)
 
@@ -360,26 +392,31 @@ The core evaluates f exactly at every toolpath point (research §6.3 mapping, wi
 
 ### 9.3 Layers & seam
 
+The standards as they are since the review of 2026-11-30. Phase 1's values are in brackets.
+
 | Setting | Default | Notes |
 |---|---|---|
-| **Bead width** | 3.0 mm | The width of one bead. It drives the bead preview, the point spacing and the checks (D7). |
-| **Layer height** | 1.5 mm | Advice for clay is 0.33–0.55 × the nozzle (research §3.4). Outside 0.3–0.6 × bead width, a warning appears. |
-| **Overhang limit** | 45° | The per-clay warning threshold (D8). |
-| **Seam ramp length** | 15 mm | The nozzle climbs one layer height over this length (research §5.2). |
-| **Seam position** | Fixed angle (0°) | *Fixed angle*, *Follows twist*, or *Hidden*. *Hidden* places the seam in a rectangle corner, or else in the pattern groove nearest the chosen angle (research §3.6, item 4). |
+| **Bead width** | 8 mm (3.0 mm) | The width of one bead. It drives the bead preview, the point spacing and the checks (D7). 8 mm since D62. Up to 40 mm (D103). |
+| **Layer height** | 5 mm (1.5 mm) | 5 mm since D62. Advice for clay is 0.33–0.55 × the nozzle (research §3.4). Outside 0.3–0.65 × bead width, a warning appears (0.6 until D62). Up to 25 mm (D103). |
+| **Bead resting** (was *Overhang limit*) | 25 % of a bead (45°) | Set in the warnings card (D44), not here. At least this share of a bead's width rests on the bead below. The angle that follows is shown beside it: about 50° at 8 × 5 mm (D101, which revises D8). |
+| **Seam ramp** | 4 points (15 mm) | 2 to 40 points (D67, D108). The nozzle climbs one layer height over them. In a Pattern a point is a cell. |
+| **Seam position** | Hidden (Fixed angle, 0°) | *Fixed angle*, *Follows twist*, or *Hidden*. *Hidden* takes a Pattern's quietest column in the Pattern's range (D66), else the rectangle corner nearest the chosen angle (research §3.6, item 4); on a plain round wall it holds its place. In a Pattern a fixed seam steps from one point to the next (D108). |
 
 - **While this section is open,** a faint vertical marker shows where the seam runs on the pot. My call.
 - **No continuous spiral (D10).**
 
 ### 9.4 Base
 
+The standards since the review of 2026-11-30: no base to start (D104). Phase 1's values (C2) are in brackets.
+
 | Setting | Default | Notes |
 |---|---|---|
-| **Base layers** | 3 | 0 makes a sleeve with no floor (research §3.6, item 5). |
+| **Base** | Off (on) | One switch (D104). Off, the pot is open at the bottom, a sleeve (research §3.6, item 5), and the rows below are hidden. On, it starts with two layers of spiral. |
+| **Base layers** | 2 once the base is on (3) | In pairs, 2 to 20 (D76). |
 | **Infill** | Spiral | Spiral or Lines, in pairs of layers (D73–D77, [`v2-base-infill.md`](v2-base-infill.md)). Phase 1 had the spiral only. |
-| **Hole** | 0 mm (none) | A drainage hole diameter. A warning appears if it is under 2 × bead width (research §7, V13). |
+| **Hole** | 0 mm (none) | A drainage hole diameter, up to 1500 mm (D103). A warning appears if it is under 2 × bead width (research §7, V13). |
 
-Fixed behaviour, from research §5.4 stage 6: the infill alternates direction per layer, adds an outline ring, and **finishes at the seam**, so the wall starts cleanly. Line spacing is 0.9 × bead width. Patterns never apply to the base (research §11.3, Q5, option a).
+Fixed behaviour, from research §5.4 stage 6: the infill alternates direction per layer, adds an outline ring, and **finishes at the seam**, so the wall starts cleanly. Line spacing is 0.9 × bead width. Patterns never apply to the base (research §11.3, Q5, option a): with a base, the Pattern's layers count from the first wall layer above it (D111).
 
 ### 9.5 Advanced sections (phase 1)
 
@@ -408,7 +445,7 @@ Blend           ──●── [0.80]      how much of the morph to apply
 - **Map coordinates.** u runs around the pot, in whole repeats, and v runs over the **full height** (0 at the base, 1 at the rim), without repeating.
 - **Softness** is a Gaussian blur in mm, converted to texels per axis as in research §6.3. Built-in maps are smooth already. Softness matters most for uploaded images, turning sharp pictures into gentle form changes.
 - **Radial push:** morph = strength × blend × (map value from −1 to 1). It is added to the profile radius before the Detailed morph and the Pattern, so it changes the surface they are mapped on. The radius at a point is profile + Morph + Detailed morph + Pattern (pattern studio §1).
-- **Checks apply to the morphed form.** The 45° overhang check and the minimum-radius check use it (§11); the overhang limit is set in the warnings card (D44). The size chip includes it.
+- **Checks apply to the morphed form.** The overhang check (45° until D101, the rest share since) and the minimum-radius check use it (§11); the overhang rule is set in the warnings card (D44). The size chip includes it.
 - **In the data model,** morph is a form-level term in research §5.1. It goes inside B(z, θ), before D(z, θ). Forms stay single-valued per angle and height (research assumption A6).
 - **Saving:** a Morph is part of the shape and is not saved to My patterns; the Detailed morph's swatches and the Pattern are (D48, §9.2).
 
@@ -477,13 +514,14 @@ The checks run on the centreline during design (research §7 says which). They s
 
 | Shown as | Check | Default threshold | Research |
 |---|---|---|---|
-| "Leans past 45° between 96 and 110 mm" | Overhang per layer, on the final points including morph and patterns | 45° (D8), editable in *Layers & seam* | V2 |
+| "Leans past 50° between 96 and 110 mm" | Overhang per layer, on the wall before the Pattern: the profile, the footprint and the morph | A quarter of the bead rests on the bead below (D101; 45° until then, D8), set in the warnings card (D44). The angle in the words follows from the bead width and the layer height | V2 |
+| "Pattern bridges at 40–60 mm" (a note, not a warning) | A bead of the Pattern, or of the layer on top of it, sits off the bead below | more than 70 % of a bead width (D43, D61), set in the warnings card; a note since D102 | — |
 | "Pattern finer than the bead can print" | Sampling and bead-scale curvature | λ < 4 × point spacing; curvature radius < w/2 | V5, V6 |
 | "Too narrow for the bead at 142 mm" | Minimum radius | r ≥ 2 × bead width; clamped and reported | V7 |
 | "Doesn't fit the printer bed" | Bed fit, against the current printer profile | outside the bed | V1 |
-| "Layer height is unusual for this bead" | Layer height ÷ bead width | outside 0.3–0.6 | research §3.4 |
+| "Layer height is unusual for this bead" | Layer height ÷ bead width | outside 0.3–0.65 (0.6 until D62) | research §3.4 |
 
-- **Clicking a warning** colours the affected beads amber, or red for errors, until the warning is closed or the problem is fixed.
+- **Clicking a warning** colours the affected beads amber, or red for errors, until the warning is closed or the problem is fixed. A note can colour its beads too, in a quiet colour, and the chip does not count it (D102).
 - **Wording is plain** and gives a height in mm, never a layer number (D15).
 - **Later:** in-layer slope (V3), turning angle (V4) and slenderness (V14), as issues after launch.
 
@@ -638,7 +676,7 @@ These were not explicitly decided by the owner. A builder should treat them as t
 | # | Call | Why |
 |---|---|---|
 | C1 | With 2 walls, the default **wall spacing is 0.9 × bead width**, so the walls fuse where they meet. The inner-wall behaviour is the owner's (D27) | A thick wall is the usual reason to choose 2 walls |
-| C2 | Defaults: **bead 3.0 mm, layer 1.5 mm, seam ramp 15 mm, base 3 layers** | Mid-range values from research §3.4 and §5.2 |
+| C2 | Defaults: **bead 3.0 mm, layer 1.5 mm, seam ramp 15 mm, base 3 layers**. **Revised:** 8 × 5 mm (D62), a ramp of 4 points (D67), no base to start (D104); see §9.3 and §9.4 | Mid-range values from research §3.4 and §5.2 |
 | C3 | **Clicking a history step restores it as a new step;** about 200 steps; history survives reloads; opening a design adds a step | Nothing is ever lost, which matters when going back is the point |
 | C4 | Presets **Classic vase, Twisted column, Square planter** (confirmed 2026-11-24, `v2/library/presets.json`; Twisted column became a rounded square in issue #1, D34) | Covers a smooth profile with a blend, a twist, and a rectangle with a drainage hole |
 | C5 | **12 in-house pattern recipes** (confirmed 2026-11-24, `v2/library/patterns.json`) | No licence risk; swatches stay exact at any bead size |

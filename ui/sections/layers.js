@@ -5,6 +5,7 @@
 
 import { numberField, segmented } from '../controls.js';
 import { limit } from './shape.js';
+import { seamStepDeg, wrapAngle } from '../pattern-actions.js';
 
 const SEAM_LABELS = { fixed: 'fixed angle', followTwist: 'follows twist', hidden: 'hidden' };
 
@@ -53,9 +54,10 @@ const section = {
     });
     const angle = numberField({
       // The angle wraps (0–359°), so scrubbing past either end carries on round.
-      label: 'Seam angle', unit: '°', min: -359, max: 718, step: 1, decimals: 0,
+      // In a Pattern a step is one printed point's angle (#17), so it keeps hundredths.
+      label: 'Seam angle', unit: '°', min: -359, max: 718, step: seamStepDeg(store.state.design, ctx.library), decimals: 2,
       value: l0.seam.angleDeg, info: '',
-      onInput: (v) => store.change('Seam angle', (d) => { d.layers.seam.angleDeg = ((Math.round(v) % 360) + 360) % 360; }),
+      onInput: (v) => store.change('Seam angle', (d) => { d.layers.seam.angleDeg = wrapAngle(v); }),
       onCommit: commit,
     });
 
@@ -70,6 +72,7 @@ const section = {
       layer.setInfo(layerInfo(l));
       ramp.set(l.seam.rampPoints);
       position.set(l.seam.position);
+      angle.setLimits({ step: seamStepDeg(state.design, ctx.library) });
       angle.set(l.seam.angleDeg);
       angle.setInfo(l.seam.position === 'hidden' ? 'Hidden takes a Pattern’s quietest column, else the corner nearest this angle' : '');
     };

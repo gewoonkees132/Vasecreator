@@ -71,17 +71,104 @@ export function fillBitmap(row, layout) {
   return makeBitmap(n, 1, row);
 }
 
+const isRecipeObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const quoted = (ch) => JSON.stringify(ch);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 /**
- * Throws if a recipe isn't a bitmap that can be drawn.
+ * Why a drawing in the rows form (#8) can't be read, in words an AI can act
+ * on, or null. `rows` is a list of strings, top row first, as the drawing
+ * looks on the pot; row numbers count from the top, as written.
+ * @param {object} recipe with `rows` an array
+ * @returns {string | null}
+ */
+function rowsFault(recipe) {
+  const list = recipe.rows;
+  if (list.length === 0) return 'rows is an empty list: write one string per row, top row first';
+  if (list.length > MAX_BITMAP_CELLS) return `at most ${MAX_BITMAP_CELLS} cells a side: rows has ${list.length} rows`;
+  for (let i = 0; i < list.length; i++) {
+    if (typeof list[i] !== 'string') return `row ${i + 1} is not a string of + 0 -`;
+  }
+  // The length most rows share is the drawing's; the first row off it is named.
+  const counts = new Map();
+  for (const row of list) counts.set(row.length, (counts.get(row.length) ?? 0) + 1);
+  let width = list[0].length;
+  for (const [length, n] of counts) if (n > counts.get(width)) width = length;
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].length !== width) {
+      return list.length === 2
+        ? `row 1 has ${plural(list[0].length, 'cell')}, row 2 has ${list[1].length}: every row needs the same number`
+        : `row ${i + 1} has ${plural(list[i].length, 'cell')}, the others have ${width}`;
+    }
+  }
+  if (width === 0) return 'the rows are empty strings: write one character per cell';
+  if (width > MAX_BITMAP_CELLS) return `at most ${MAX_BITMAP_CELLS} cells a side: the rows have ${width} cells`;
+  for (let i = 0; i < list.length; i++) {
+    const bad = list[i].match(/[^+0-]/);
+    if (bad) return `only + 0 - are cells: row ${i + 1} has ${quoted(bad[0])}`;
+  }
+  if (recipe.columns !== undefined && recipe.columns !== width) {
+    return `columns is ${recipe.columns}, but the rows have ${plural(width, 'cell')}: leave columns out`;
+  }
+  if (recipe.cells !== undefined && recipe.cells !== cellsOfRows(list)) {
+    return 'rows and cells say different things: send rows alone';
+  }
+  return null;
+}
+
+// The rows form's cells in the one form a recipe keeps: bottom row first.
+const cellsOfRows = (list) => [...list].reverse().join('');
+
+/**
+ * Why a recipe isn't a drawing Vasecreator can read, in words an AI can act
+ * on (#8: "row 3 has 5 cells, the others have 6"), or null when it is one.
+ * Both forms count: `cells` as one string, bottom row first, with `columns`
+ * and `rows` as numbers; or `rows` as a list of strings, top row first.
+ * @param {unknown} recipe
+ * @returns {string | null}
+ */
+export function recipeFault(recipe) {
+  if (!isRecipeObject(recipe)) return 'recipe must be an object: { "kind": "bitmap", "rows": [...] }';
+  if (recipe.kind !== 'bitmap') return 'recipe.kind must be "bitmap"';
+  if (Array.isArray(recipe.rows)) return rowsFault(recipe);
+  const { columns, rows, cells } = recipe;
+  for (const [name, n] of [['columns', columns], ['rows', rows]]) {
+    if (n === undefined) return `${name} is missing: a whole number from 1 to ${MAX_BITMAP_CELLS}`;
+    if (!Number.isInteger(n) || n < 1) return `${name} must be a whole number from 1 to ${MAX_BITMAP_CELLS}`;
+    if (n > MAX_BITMAP_CELLS) return `at most ${MAX_BITMAP_CELLS} cells a side: ${name} is ${n}`;
+  }
+  if (typeof cells !== 'string') return 'cells must be one string of + 0 -, bottom row first (or send rows, a list of strings, top row first)';
+  if (cells.length !== columns * rows) {
+    return `cells has ${plural(cells.length, 'character')}, but columns × rows is ${columns} × ${rows} = ${columns * rows}`;
+  }
+  const bad = cells.match(/[^+0-]/);
+  if (bad) return `only + 0 - are cells: cells has ${quoted(bad[0])} at character ${bad.index + 1}`;
+  return null;
+}
+
+/**
+ * A drawing in the one form the app keeps (columns, rows, cells bottom row
+ * first). The rows form (#8) is turned into it, so the rows print the way
+ * they were written; a recipe already in that form comes back as it is.
+ * @param {unknown} recipe
+ * @returns {{ recipe: object | null, fault: string | null }} recipe is null when fault says why
+ */
+export function readRecipe(recipe) {
+  const fault = recipeFault(recipe);
+  if (fault) return { recipe: null, fault };
+  if (!Array.isArray(recipe.rows)) return { recipe, fault: null };
+  const { rows: list, cells: _cells, ...rest } = recipe;
+  return { recipe: { ...rest, kind: 'bitmap', columns: list[0].length, rows: list.length, cells: cellsOfRows(list) }, fault: null };
+}
+
+/**
+ * Throws if a recipe isn't a bitmap that can be drawn in the kept form, with
+ * the reason recipeFault gives.
  * @param {object} recipe
  */
 export function validateRecipe(recipe) {
-  if (!recipe || typeof recipe !== 'object') throw new TypeError('Pattern recipe must be an object');
-  if (recipe.kind !== 'bitmap') throw new RangeError(`Unknown pattern kind: ${recipe.kind}`);
-  const { columns, rows, cells } = recipe;
-  const size = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_BITMAP_CELLS;
-  if (!size(columns) || !size(rows)) throw new RangeError(`A bitmap has 1 to ${MAX_BITMAP_CELLS} cells a side`);
-  if (typeof cells !== 'string' || cells.length !== columns * rows || /[^+0-]/.test(cells)) {
-    throw new RangeError('Bitmap cells must be one of + 0 - per cell');
-  }
+  if (!isRecipeObject(recipe)) throw new TypeError('Pattern recipe must be an object');
+  // The rows form is read by readRecipe first; a kept recipe has rows as a number.
+  const fault = Array.isArray(recipe.rows) ? 'rows must be a number here: readRecipe turns a list of rows into cells' : recipeFault(recipe);
+  if (fault) throw new RangeError(fault);
 }

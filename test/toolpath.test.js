@@ -102,9 +102,11 @@ test('the top layer is flat, so the rim is level (D68)', () => {
 });
 
 // Height of each outer bead (wall or base ring) above the outer bead it sits
-// on: the highest outer point of the two layers below within a third of a
-// bead width. Beads within a bead width of their layer's start are skipped:
-// there the end of the layer below lies beside the bead, not under it.
+// on: the highest outer bead of the two layers below within a third of a
+// bead width, at the place on it nearest this point in plan (a slanted
+// layer's points lie between the points of the one below, #19). Beads within
+// a bead width of their layer's start are skipped: there the end of the
+// layer below lies beside the bead, not under it.
 function outerGaps(tp, w) {
   const gaps = [];
   const L = tp.layerStarts.length - 1;
@@ -121,6 +123,12 @@ function outerGaps(tp, w) {
       for (let q = tp.layerStarts[Math.max(k - 2, 0)]; q < first; q++) {
         if (tp.kinds[q] !== KIND.outer) continue;
         if (Math.hypot(tp.path[3 * q] - x, tp.path[3 * q + 1] - y) < w / 3) support = Math.max(support, tp.path[3 * q + 2]);
+        if (q === 0 || tp.kinds[q - 1] === KIND.none) continue;
+        // The bead from q − 1 to q, at its nearest place to this point.
+        const ax = tp.path[3 * (q - 1)], ay = tp.path[3 * (q - 1) + 1], az = tp.path[3 * (q - 1) + 2];
+        const dx = tp.path[3 * q] - ax, dy = tp.path[3 * q + 1] - ay, dz = tp.path[3 * q + 2] - az;
+        const t = Math.min(Math.max(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0), 1);
+        if (Math.hypot(ax + t * dx - x, ay + t * dy - y) < w / 3) support = Math.max(support, az + t * dz);
       }
       if (support > -Infinity) gaps.push({ gap: tp.path[3 * p + 2] - support, layer: k, p });
     }
@@ -135,6 +143,23 @@ const gapCases = [
   ['a fixed seam on a full twist', twistedFixed(360)],
   ['a fixed seam twisting the other way', twistedFixed(-360)],
 ];
+// The seam turns with a slanted Pattern, up to 8° a layer either way (#19):
+// on this 3 mm bead 8° is nearly two beads a layer. The ramp is long enough
+// for the band on the wall's body; on the first and last RAMP_IN_LAYERS wall
+// layers, where the climb also grows and shrinks, the seam's turn takes it a
+// little past the band (measured: 0.59–1.75 h here, 0.62–1.39 h on the
+// presets at the standard bead), held here to 0.5–2 h.
+const slantCases = [
+  ['a Pattern slanting 8° a layer', slantedCylinder(8)],
+  ['a Pattern slanting −8° a layer', slantedCylinder(-8)],
+  ['a Pattern slanting 2° a layer', slantedCylinder(2)],
+];
+// A plain cylinder with a shallow Pattern that leans, its seam fixed.
+function slantedCylinder(degrees) {
+  const d = withPattern(cylinder({ height: 60, radius: 40 }), TILES.knit, { depthMm: 0.5, fromMm: 0, toMm: 60, slant: { degrees, perFacet: false, toDegrees: 0 } });
+  d.layers.seam = { rampPoints: 4, position: 'fixed', angleDeg: 30 };
+  return d;
+}
 // A plain cylinder, so the wall below is where the bead is; only the seam moves.
 function twistedFixed(degrees) {
   const d = cylinder({ height: 60, radius: 40 });
@@ -150,6 +175,21 @@ for (const [name, d] of gapCases) {
     assert.ok(gaps.length > 100);
     for (const { gap, layer, p } of gaps) {
       assert.ok(gap > (1 - 1 / RAMP_IN_LAYERS) * h - 0.05 && gap < 1.25 * h, `layer ${layer}, point ${p}: ${(gap / h).toFixed(2)} h`);
+    }
+  });
+}
+for (const [name, d] of slantCases) {
+  test(`${name}: every outer bead sits about one layer height on the bead below, the ramp's ends a little looser`, () => {
+    const { design, tp } = build(d);
+    const h = design.layers.layerHeightMm;
+    const L = tp.layerStarts.length - 1;
+    const firstWall = design.base.layers;
+    const gaps = outerGaps(tp, design.layers.beadWidthMm);
+    assert.ok(gaps.length > 100);
+    for (const { gap, layer, p } of gaps) {
+      const ends = layer < firstWall + RAMP_IN_LAYERS + 1 || layer >= L - RAMP_IN_LAYERS - 1;
+      const [lo, hi] = ends ? [0.5, 2] : [1 - 1 / RAMP_IN_LAYERS, 1.25];
+      assert.ok(gap > lo * h - 0.05 && gap < hi * h, `layer ${layer}, point ${p}: ${(gap / h).toFixed(2)} h`);
     }
   });
 }

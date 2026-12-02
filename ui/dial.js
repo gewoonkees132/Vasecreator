@@ -70,7 +70,7 @@ function format(v, decimals) {
  * @param {object} o
  * @param {(v: number) => void} o.onInput
  * @param {(v: number) => void} o.onCommit
- * @returns {{ el: HTMLElement, configure(spec: DialSpec): void, set(v: number): void, setNote(text: string): void,
+ * @returns {{ el: HTMLElement, configure(spec: DialSpec): void, setRange(min: number, max: number): void, set(v: number): void, setNote(text: string): void,
  *   setDisabled(disabled: boolean): void, setExtra(node: HTMLElement | null): void, destroy(): void }}
  *
  * @typedef {{ label: string, unit?: string, min: number, max: number, step: number, decimals?: number,
@@ -381,6 +381,19 @@ export function createDial({ onInput, onCommit }) {
       el.classList.toggle('is-disabled', disabled);
       ruler.setAttribute('aria-disabled', String(disabled));
       note.textContent = spec.note || '';
+      show();
+      redraw();
+    },
+    /**
+     * A new range from the store between gestures (a twist past half a turn
+     * that came in by redo, the sheet or an AI widens the Twist dial), so
+     * set() does not clamp the value to the old one. Ignored while busy.
+     */
+    setRange(min, max) {
+      if (busy() || !Number.isFinite(min) || !Number.isFinite(max) || (min === spec.min && max === spec.max)) return;
+      spec = { ...spec, min, max };
+      px = pxPerStep(spec.min, spec.max, spec.step, !!spec.wrap);
+      if (!period()) value = pos = clamp(value);
       show();
       redraw();
     },

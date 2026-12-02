@@ -3,7 +3,7 @@
 // that corrects; this compares what was asked with what normaliseDesign made,
 // leaf by leaf, and names the rule in design.js behind each difference.
 
-import { LIMITS, MAX_KNOTS, MIN_KNOTS, normaliseDesign } from './design.js';
+import { LIMITS, MAX_ASSETS, MAX_KNOTS, MIN_KNOTS, assetFault, layerCounts, normaliseDesign, rangeInMm, readAsset } from './design.js';
 import { fieldAt, formatNumber, withUnit } from './fields.js';
 import { FACETS_MAP, FACETS_MIN_AROUND } from './morph.js';
 
@@ -68,14 +68,16 @@ function reasonFor(path, field, asked, made, d) {
   if (path === 'layers.seam.angleDeg') return 'angles wrap at 360°';
   if (path === 'pattern.depthMm' && made < asked) return `at most two thirds of the bead width (${formatNumber(made)} mm)`;
   if (path === 'pattern.density.spacingMm') return 'between half a bead width and three';
-  if (path === 'pattern.fromMm' || path === 'pattern.toMm') return 'inside the height, at least a layer apart';
+  if (path === 'pattern.fromLayer' || path === 'pattern.toLayer') {
+    if (!Number.isInteger(asked)) return 'a whole number';
+    return `on the wall: from layer 1 to ${layerCounts(d).wall}, From no higher than To`;
+  }
   if (path === 'form.morph.repeats' && d.form.morph?.map === FACETS_MAP && made === FACETS_MIN_AROUND && asked < made) {
     return `facets need at least ${FACETS_MIN_AROUND} around`;
   }
   const limit = LIMITS[field.limit];
   if (limit && made === limit.max && asked > made) return `at most ${withUnit(limit.max, field.unit)}`;
   if (limit && made === limit.min && asked < made) return `at least ${withUnit(limit.min, field.unit)}`;
-  if (path.startsWith('pattern.slant.')) return 'whole quarter cells';
   if (field.type === 'integer' && made === Math.round(asked)) return 'a whole number';
   if (path === 'base.layers') return 'base layers come in pairs';
   return 'not allowed here';
@@ -148,11 +150,18 @@ export function normaliseDesignReport(json) {
     }
     if (keys.length === 2 && keys[0] === 'assets') {
       const made = design.assets[keys[1]];
-      if (!same(asked, made)) {
-        corrections.push({ path, asked, made, reason: made === undefined ? 'not a drawing or image Vasecreator can read' : 'not allowed here' });
-      }
+      // A drawing sent as rows (#8) is kept as cells: what it was read as is what was asked.
+      if (same(asked, made) || (made !== undefined && same(readAsset(keys[1], asked), made))) continue;
+      const reason = made !== undefined ? 'not allowed here'
+        : assetFault(keys[1], asked) ?? `at most ${MAX_ASSETS} drawings and images`;
+      corrections.push({ path, asked, made, reason });
       continue;
     }
+    // A range in mm from before version 7 is now the layers it printed on (#20): nothing to correct.
+    if ((path === 'pattern.fromMm' || path === 'pattern.toMm') && design.pattern && rangeInMm(json)) continue;
+    // A slant in cells is now the degrees that lean as far (#19), unless degrees were asked too.
+    if (design.pattern && (path === 'pattern.slant.cells' || path === 'pattern.slant.toCells')
+      && !finite(json.pattern?.slant?.[path.endsWith('toCells') ? 'toDegrees' : 'degrees'])) continue;
     // A key holding a dot only looks like a field's path: normaliseDesign reads nested keys.
     const field = keys.some((k) => k.includes('.')) ? null : fieldAt(path);
     const made = field ? valueAt(design, keys) : undefined;

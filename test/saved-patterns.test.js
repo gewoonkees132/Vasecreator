@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { LIMITS, normaliseDesign, designsEqual, compactDesign } from '../core/design.js';
 import { computePreview } from '../core/engine.js';
 import { drawingId, gridOf, paintCell, recipeOf } from '../core/bitmap.js';
-import { defaultPatternRange, DEPTH_BEADS, SPACING_BEADS } from '../core/layer-pattern.js';
+import { defaultPatternRange, DEPTH_BEADS, SPACING_BEADS, patternReadout } from '../core/layer-pattern.js';
 import { normaliseSavedPattern, listPatterns, savePattern, deletePattern, useDb, SAVED_NAMES } from '../store/assets.js';
 import {
   savableEntry, applyPatternEntry, drawingKey, targetKey, layerMineEntries,
@@ -32,8 +32,8 @@ function withOwnPattern() {
   d.pattern.density = { by: 'points', spacingMm: 3.1, points: 120 };
   d.pattern.fade = { shape: 'middle', amount: 0.6 };
   d.pattern.softenCells = 0.75;
-  d.pattern.fromMm = 30;
-  d.pattern.toMm = 90;
+  d.pattern.fromLayer = 6;
+  d.pattern.toLayer = 18;
   return normaliseDesign(d);
 }
 
@@ -63,9 +63,9 @@ test('Save pattern writes the drawing, depth, density, Fade and Soften, never Fr
   assert.deepEqual(e.drawing, { kind: 'bitmap', columns: 4, rows: 2, cells: ZIGZAG.cells });
   assert.deepEqual(e.settings, {
     // The spacing is held to half the 8 mm bead (#14); a Pattern made new is Inset (#15).
-    depthMm: 0.5, density: { by: 'points', spacingMm: 4, points: 120 }, fade: { shape: 'middle', amount: 0.6 }, softenCells: 0.75, slant: { cells: 0, perFacet: false, toCells: 0 }, sits: 'inset',
+    depthMm: 0.5, density: { by: 'points', spacingMm: 4, points: 120 }, fade: { shape: 'middle', amount: 0.6 }, softenCells: 0.75, slant: { degrees: 0, perFacet: false, toDegrees: 0 }, sits: 'inset',
   });
-  assert.ok(!('fromMm' in e.settings) && !('toMm' in e.settings));
+  assert.ok(!('fromLayer' in e.settings) && !('toLayer' in e.settings) && !('fromMm' in e.settings));
   // A starter saves too, as a drawing of its own; no Pattern, nothing to save.
   const k = classic();
   setLayerPattern(k, findLayerEntry(library, 'lib:knit@1'));
@@ -145,7 +145,7 @@ test('a saved Pattern applies to every preset in one go, with the default range'
     const id = drawingId(ZIGZAG);
     assert.equal(d.pattern.drawing, id, preset.meta.name);
     assert.deepEqual(patternSettings(d.pattern), entry.settings);
-    assert.deepEqual([d.pattern.fromMm, d.pattern.toMm], [want.fromMm, want.toMm]);
+    assert.deepEqual([d.pattern.fromLayer, d.pattern.toLayer], [want.fromLayer, want.toLayer]);
     // The design keeps its own copy, named as the entry.
     assert.deepEqual(d.assets[id], { kind: 'recipe', name: 'Zigzag', recipe: ZIGZAG });
     // It is already what normaliseDesign would make of it.
@@ -158,10 +158,10 @@ test('applying keeps the design\'s own From / To, and the drawing it replaces go
   const d = classic();
   const start = editorStart(d, library, PATTERN, 'make');
   const other = writeEditorDrawing(d, start, { kind: 'bitmap', columns: 2, rows: 1, cells: '+-' });
-  d.pattern.fromMm = 40;
-  d.pattern.toMm = 100;
+  d.pattern.fromLayer = 8;
+  d.pattern.toLayer = 20;
   applyPatternEntry(d, entry);
-  assert.deepEqual([d.pattern.fromMm, d.pattern.toMm], [40, 100]);
+  assert.deepEqual([d.pattern.fromLayer, d.pattern.toLayer], [8, 20]);
   assert.equal(d.assets[other], undefined);
   // Applying it again changes nothing.
   const once = structuredClone(d);
@@ -263,4 +263,15 @@ test('a drawing edited from a saved one is a new drawing; the entry keeps its ow
   assert.equal(d.assets[drawingId(ZIGZAG)], undefined);
   assert.deepEqual(entry.drawing, ZIGZAG);
   assert.deepEqual(layerMineEntries(library, d, [entry]).map((e) => e.id), [entry.id, d.pattern.drawing]);
+});
+
+test('a setup saved with a slant in cells, before #19, applies as the degrees that lean as far on this pot', () => {
+  const entry = stored(savableEntry(withOwnPattern(), library, PATTERN), 'Zigzag');
+  const old = normaliseSavedPattern({ ...entry, settings: { ...entry.settings, slant: { cells: 1, perFacet: false, toCells: 0 } } });
+  assert.deepEqual(old.settings.slant, { cells: 1, perFacet: false, toCells: 0 }, 'kept as saved: degrees need a pot');
+  const d = classic();
+  applyPatternEntry(d, old);
+  const n = patternReadout(normaliseDesign(d), library).nodes;
+  assert.ok(Math.abs(d.pattern.slant.degrees - Math.min(360 / n, 8)) < 0.01, `${d.pattern.slant.degrees}° on ${n} nodes`);
+  assert.ok(designsEqual(normaliseDesign(d), d), 'already what normaliseDesign makes of it');
 });

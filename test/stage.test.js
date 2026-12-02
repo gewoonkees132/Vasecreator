@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normaliseDesign, cloneDesign } from '../core/design.js';
 import { pxPerStep, dragPosition, snapToStep, wrapNear, wrap } from '../ui/dial.js';
-import { DOCK_TOOLS, toolsFor, currentTool, drawingInfo, openGroup } from '../ui/dock-tools.js';
+import { DOCK_TOOLS, toolsFor, currentTool, drawingInfo, chipValue, openGroup } from '../ui/dock-tools.js';
 import { findLayerEntry, setLayerPattern } from '../ui/pattern-actions.js';
 import { shapeOnly } from '../ui/steps.js';
 import { library, presets } from './support/fixtures.js';
@@ -94,6 +94,23 @@ test('dock: the Pattern step shows the drawings, and every tool once there is a 
   assert.equal(spec.value % 4, 0);
 });
 
+test('dock: every chip has a value to show, the Pattern\'s drawing chip its drawing', () => {
+  // The drawing chip was left empty and unnamed on a phone (#27): it now goes
+  // through chipValue like every other chip.
+  const d = normaliseDesign(presets[0]);
+  const s = () => state(d, { step: 'pattern' });
+  const drawing = DOCK_TOOLS.pattern.find((t) => t.id === 'drawing');
+  assert.equal(chipValue(drawing, s(), env), 'None');
+  setLayerPattern(d, findLayerEntry(library, 'lib:knit@1'));
+  assert.equal(chipValue(drawing, s(), env), 'Knit');
+  for (const step of Object.keys(DOCK_TOOLS)) {
+    for (const t of toolsFor(step, state(d, { step }))) {
+      const value = chipValue(t, state(d, { step }), env);
+      assert.ok(typeof value === 'string' && value.length > 0, `${step}.${t.id}: ${value}`);
+    }
+  }
+});
+
 test('dock: every dial starts inside its own range on every preset', () => {
   for (const preset of presets) {
     for (const drawing of [null, ...library.layerPatterns.map((p) => p.id)]) {
@@ -133,11 +150,15 @@ test('dock: tools edit the design like the sheet does', () => {
   tool('shape', 'corners').set(c, 40, s);
   assert.equal(c.form.plan.cornerRounding, 0.4);
 
-  // The Pattern's From and To stay a layer apart; its depth stays under two thirds of a bead (D61).
+  // The Pattern's From stays no higher than its To, a whole layer (#20); its depth stays under two thirds of a bead (D61).
   const pr = cloneDesign(d);
   setLayerPattern(pr, findLayerEntry(library, 'lib:seed@1'));
   tool('pattern', 'from').set(pr, 1000, s);
-  assert.equal(pr.pattern.fromMm, pr.pattern.toMm - pr.layers.layerHeightMm);
+  assert.equal(pr.pattern.fromLayer, pr.pattern.toLayer);
+  tool('pattern', 'to').set(pr, 1000, s);
+  assert.equal(pr.pattern.toLayer, Math.round(pr.form.height / pr.layers.layerHeightMm));
+  tool('pattern', 'from').set(pr, 2.4, s);
+  assert.equal(pr.pattern.fromLayer, 2);
   tool('pattern', 'depth').set(pr, 9, s);
   assert.equal(pr.pattern.depthMm, 5.33);
 

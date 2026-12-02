@@ -88,8 +88,11 @@ test('an uploaded image does not travel; the Morph shows as missing (C57)', () =
 test('pictures and the end of a room', () => {
   const s = start();
   const pot = runOp(s, 'picture', { ...AI, kind: 'pot' }, env()).answer;
-  assert.equal(pot.kind, 'side');
-  assert.match(pot.note, /side view/);
+  assert.equal(pot.pictures[0].kind, 'three-quarter');
+  assert.equal(pot.pictures[0].asked, 'pot');
+  assert.match(pot.pictures[0].note, /three-quarter view/);
+  assert.equal(pot.pictures[0].image.channels, 3);
+  assert.deepEqual(pot.marks, []);
   assert.deepEqual(runOp(s, 'picture', { ...AI, kind: 'pattern' }, env()).answer, { error: 'no-pattern' });
   assert.equal(expired(s, s.touched + ROOM_LIFETIME_MS - 1), false);
   assert.equal(expired(s, s.touched + ROOM_LIFETIME_MS), true);
@@ -127,8 +130,8 @@ test('a pattern picture is the drawing; undo reads the way back; since puts corr
   let s = start();
   s = change(s, OTHER, { pattern: { drawing: 'lib:knit@1', depthMm: 99 } }, 1_001_000, { summary: 'Knit\non it' }).state;
   const pic = runOp(s, 'picture', { ...AI, kind: 'pattern' }, env(1_002_000)).answer;
-  assert.equal(pic.kind, 'pattern');
-  assert.ok(pic.gray.data instanceof Uint8Array);
+  assert.equal(pic.pictures[0].kind, 'pattern');
+  assert.ok(pic.pictures[0].image.data instanceof Uint8Array);
   const seen = runOp(s, 'get', AI, env(1_003_000)).answer.since;
   assert.equal(seen.length, 1);
   assert.equal(seen[0].summary, 'Knit on it');
@@ -334,7 +337,7 @@ test('undo on a part takes back that part, and the Pattern\'s range follows the 
   const d = shape.state.design;
   assert.equal(d.form.height, H);
   assert.deepEqual(d.form.profile.knots, start().design.form.profile.knots);
-  assert.ok(d.pattern && d.pattern.toMm <= H && d.pattern.fromMm >= 0 && d.pattern.toMm > d.pattern.fromMm);
+  assert.ok(d.pattern && d.pattern.toLayer <= Math.round(H / d.layers.layerHeightMm) && d.pattern.fromLayer >= 1 && d.pattern.toLayer >= d.pattern.fromLayer);
   const target = shape.state.steps.find((x) => x.id === burst);
   assert.deepEqual([target.undoneParts, target.undone], [['shape'], false]);
   const added = shape.state.steps.at(-1);
@@ -427,11 +430,27 @@ test('person steps keep what a missed step needs, a bounded number of them', () 
   assert.equal(s.steps.filter((x) => x.after).length, KEEP_DESIGNS);
   assert.equal(s.steps.filter((x) => x.before).length, 0);
 });
-test('a pot picture without a browser\'s own says why it is the side view', () => {
+test('a pot picture without a browser\'s own says why it is the three-quarter view', () => {
   const s = start();
-  assert.equal(runOp(s, 'picture', { ...AI, kind: 'pot' }, env()).answer.note, 'No browser has this pot open, so this is the side view.');
-  assert.equal(runOp(s, 'picture', { ...AI, kind: 'pot' }, { ...env(), browsers: 1 }).answer.note, 'The 3D picture could not be made just now, so this is the side view.');
-  assert.equal(runOp(s, 'picture', { ...AI, kind: 'side' }, { ...env(), browsers: 1 }).answer.note, undefined);
+  const note = (kind, e) => runOp(s, 'picture', { ...AI, kind }, e).answer.pictures[0].note;
+  assert.equal(note('pot', env()), 'No browser has this pot open, so this is the three-quarter view Vasecreator draws itself.');
+  assert.equal(note('pot', { ...env(), browsers: 1 }), 'The 3D picture could not be made just now, so this is the three-quarter view Vasecreator draws itself.');
+  assert.equal(note('side', { ...env(), browsers: 1 }), undefined);
+});
+// Issue #23: several pictures in one op, each drawn from one preview, in the order asked.
+test('several pictures in one op come in the order asked, each once, with the marks they show', () => {
+  let s = start();
+  const many = runOp(s, 'picture', { ...AI, kinds: ['wall', 'front', 'pattern', 'front', 'top'] }, env()).answer;
+  assert.deepEqual(many.pictures.map((p) => p.kind), ['wall', 'front', 'pattern', 'top']);
+  // Among others, a pot without a drawing gets a note in the pattern's place, not an error.
+  assert.deepEqual(many.pictures[2], { kind: 'pattern', note: 'This pot has no Pattern yet.' });
+  for (const p of [many.pictures[0], many.pictures[1], many.pictures[3]]) assert.equal(p.image.data.length, 3 * p.image.width * p.image.height);
+  s = change(s, OTHER, { pattern: { drawing: 'lib:knit@1', depthMm: 4 } }, 1_001_000).state;
+  const marked = runOp(s, 'picture', { ...AI, kinds: ['front', 'pattern'] }, env(1_002_000)).answer;
+  assert.deepEqual(marked.pictures.map((p) => p.kind), ['front', 'pattern']);
+  assert.deepEqual(marked.marks.map((m) => [m.id, m.severity, m.colour]), [['support', 'info', 'pale blue']]);
+  assert.match(marked.marks[0].message, /bridges/);
+  for (const kinds of [[], ['photo'], ['front', 7]]) assert.throws(() => runOp(s, 'picture', { ...AI, kinds }, env()), TypeError);
 });
 test('a drag\'s name comes with its end, also when the end changes nothing', () => {
   const open = set(start(), ME, [{ path: TWIST, value: 50 }], 1_001_000, { label: '', done: false });

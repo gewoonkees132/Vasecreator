@@ -11,7 +11,7 @@
 //   From / to its own range (D41); the blue bracket on the pot sets it too
 //   Fade      Even, Fades up, Fades down, Middle or Diagonal, and an amount (D42)
 //   Soften    a blur of 0–1 cell; 0 is crisp (D42, #15)
-//   Slant     whole cells a layer the drawing moves by, so stripes lean (D70);
+//   Slant     degrees a layer the Pattern turns by, so its points lean (#19);
 //             with the Facets morph, a slant of its own on each facet (D71)
 // One row of a drawing is one layer and one cell one point, so what you see
 // in a swatch is what prints.
@@ -22,7 +22,7 @@ import { FACETS_MAP } from '../../core/morph.js';
 import { LIMITS } from '../../core/design.js';
 import { BLEND_OPTIONS, SITS_OPTIONS, SITS_NOTES, depthReach } from '../dock-tools.js';
 import {
-  findLayerEntry, layerMineEntries, pickLayerPattern, drawLayerEntry, readoutOf, densityText, softenText, slantText, wholeText, densityLimits, setDensityFace,
+  findLayerEntry, layerMineEntries, layerText, topLayer, pickLayerPattern, drawLayerEntry, readoutOf, densityText, softenText, slantText, wholeText, densityLimits, setDensityFace,
   openEditor, editableEntry, savableEntry, saveEntry, pickSavedPattern, targetKey, savedSpacingMm, drawsWith,
 } from '../pattern-actions.js';
 import { listPatterns, deletePattern, onPatternsChanged } from '../../store/assets.js';
@@ -33,8 +33,9 @@ import { ICONS } from '../icons.js';
 const SWATCH = 52;
 const TARGET = { kind: 'pattern' };
 const PARTS = ['drawing', 'depth', 'density', 'range', 'fade', 'soften', 'slant'];
-const quarter = (v) => Math.round(v * 4) / 4;
-const SLANT = LIMITS.slantCells;
+const SLANT = LIMITS.slantDeg;
+// A turn a layer, in steps of a tenth of a degree, landing on halves (#19).
+const slantDeg = (v) => Math.round(Math.min(SLANT.max, Math.max(SLANT.min, v)) * 10) / 10;
 const FADE_WHERE = { fadesUp: 'At the top: ', fadesDown: 'At the bottom: ', middle: 'Halfway up: ', diagonal: 'In the band: ' };
 const deepest = (d) => Math.floor(DEPTH_BEADS.max * d.layers.beadWidthMm * 100) / 100;
 const fmt = (v, decimals = 2) => String(Math.round(v * 10 ** decimals) / 10 ** decimals);
@@ -205,22 +206,24 @@ const section = {
     const offResult = store.subscribe((state, what) => { if (what.has('result') || what.has('design')) showPotPoints(state); });
 
     // ---- From / to ----
+    // In wall layers, one at a time (#20): in the Pattern a row is a layer.
     const from = numberField({
-      label: 'From', unit: 'mm', compact: true, min: 0, max: 1000, step: 0.5, decimals: 1, value: 0,
-      onInput: edit('Pattern from', (p, v, d) => { p.fromMm = Math.max(0, Math.min(v, p.toMm - d.layers.layerHeightMm)); }),
+      label: 'From', unit: '', compact: true, min: 1, max: 15000, step: 1, decimals: 0, value: 1,
+      onInput: edit('Pattern from', (p, v) => { p.fromLayer = Math.max(1, Math.min(Math.round(v), p.toLayer)); }),
       onCommit: commit,
     });
     const to = numberField({
-      label: 'To', unit: 'mm', compact: true, min: 0, max: 1000, step: 0.5, decimals: 1, value: 0,
-      onInput: edit('Pattern to', (p, v, d) => { p.toMm = Math.min(d.form.height, Math.max(v, p.fromMm + d.layers.layerHeightMm)); }),
+      label: 'To', unit: '', compact: true, min: 1, max: 15000, step: 1, decimals: 0, value: 1,
+      onInput: edit('Pattern to', (p, v, d) => { p.toLayer = Math.min(topLayer(d), Math.max(Math.round(v), p.fromLayer)); }),
       onCommit: commit,
     });
     const rangeRow = h('div', { class: 'nf range-row' }, [
-      h('span', { class: 'nf-label', text: 'From / to' }),
+      h('span', { class: 'nf-label', text: 'From / to layer' }),
       h('div', { class: 'range-fields' }, [from.el, h('span', { class: 'range-dash', 'aria-hidden': 'true', text: '–' }), to.el]),
     ]);
+    const rangeMm = h('p', { class: 'panel-note range-mm', role: 'status' });
     const rangeNote = h('p', { class: 'panel-note', text: 'Or drag the blue bracket beside the pot. The Pattern starts and stops sharply.' });
-    const rangeBox = h('div', {}, [rangeRow, rangeNote]);
+    const rangeBox = h('div', {}, [rangeRow, rangeMm, rangeNote]);
 
     // ---- Fade ----
     const fade = segmented({
@@ -244,8 +247,8 @@ const section = {
 
     // ---- Slant (D70, D71) ----
     const slant = slider({
-      label: 'Slant', unit: 'cells', min: SLANT.min, max: SLANT.max, step: 0.25, snap: 1, decimals: 2, value: 0, info: '',
-      onInput: edit('Slant', (p, v) => { p.slant.cells = quarter(Math.min(SLANT.max, Math.max(SLANT.min, v))); }),
+      label: 'Slant', unit: '°', min: SLANT.min, max: SLANT.max, step: 0.1, snap: 0.5, decimals: 1, value: 0, info: '',
+      onInput: edit('Slant', (p, v) => { p.slant.degrees = slantDeg(v); }),
       onCommit: commit,
     });
     const perFacet = toggle({
@@ -253,8 +256,8 @@ const section = {
       onChange: (v) => store.apply(v ? 'Slant on each facet' : 'Slant even', (d) => { if (d.pattern) d.pattern.slant.perFacet = v; }),
     });
     const slantTo = slider({
-      label: 'To', unit: 'cells', min: SLANT.min, max: SLANT.max, step: 0.25, snap: 1, decimals: 2, value: 0, info: '',
-      onInput: edit('Slant to', (p, v) => { p.slant.toCells = quarter(Math.min(SLANT.max, Math.max(SLANT.min, v))); }),
+      label: 'To', unit: '°', min: SLANT.min, max: SLANT.max, step: 0.1, snap: 0.5, decimals: 1, value: 0, info: '',
+      onInput: edit('Slant to', (p, v) => { p.slant.toDegrees = slantDeg(v); }),
       onCommit: commit,
     });
     const slantNote = h('p', { class: 'panel-note' });
@@ -346,10 +349,11 @@ const section = {
       readout.textContent = r ? densityText(r) : '';
       showPotPoints(state);
 
-      from.set(p.fromMm);
-      to.set(p.toMm);
-      from.setLimits({ max: d.form.height });
-      to.setLimits({ max: d.form.height });
+      from.setLimits({ max: topLayer(d) });
+      to.setLimits({ max: topLayer(d) });
+      from.set(p.fromLayer);
+      to.set(p.toLayer);
+      rangeMm.textContent = `From ${layerText(d, p.fromLayer)} to ${layerText(d, p.toLayer)}, of ${topLayer(d)} wall layers`;
 
       fade.set(p.fade.shape);
       const even = p.fade.shape === 'even';
@@ -369,11 +373,11 @@ const section = {
 
       const facets = d.form.morph?.map === FACETS_MAP;
       const each = facets && p.slant.perFacet;
-      slant.set(p.slant.cells);
+      slant.set(p.slant.degrees);
       perFacet.el.hidden = !facets;
       perFacet.set(p.slant.perFacet);
       slantTo.el.hidden = !each;
-      slantTo.set(p.slant.toCells);
+      slantTo.set(p.slant.toDegrees);
       slant.setInfo(each ? 'From' : slantText(d, r));
       slantNote.textContent = each
         ? `${slantText(d, r, { perFacet: true })}. Within a facet the lines run on; at its edges they turn.`

@@ -24,7 +24,7 @@ import { DEPTH_BEADS } from '../core/layer-pattern.js';
 import { footprintAt, depthLocked, TWIST_SNAP, TWIST_TRACK } from './sections/shape.js';
 import { curveType } from './sections/curve.js';
 import morph from './sections/morph.js';
-import { findLayerEntry, readoutOf, densityText, softenText, slantText, densityLimits } from './pattern-actions.js';
+import { findLayerEntry, readoutOf, densityText, softenText, slantText, densityLimits, seamStepDeg, wrapAngle, layerText, layerTopMm, topLayer } from './pattern-actions.js';
 import { FACETS_MAP } from '../core/morph.js';
 
 const round1 = (v) => Math.round(v * 10) / 10;
@@ -103,7 +103,8 @@ const pat = (s) => s.design.pattern;
 const deepest = (d) => Math.floor(DEPTH_BEADS.max * d.layers.beadWidthMm * 100) / 100;
 const facetsOn = (s) => s.design.form.morph?.map === FACETS_MAP;
 const eachFacet = (s) => facetsOn(s) && !!pat(s).slant?.perFacet;
-const quarter = (v) => Math.round(Math.min(Math.max(v, LIMITS.slantCells.min), LIMITS.slantCells.max) * 4) / 4;
+// A turn a layer (#19), to a tenth of a degree.
+const slantDeg = (v) => Math.round(Math.min(Math.max(v, LIMITS.slantDeg.min), LIMITS.slantDeg.max) * 10) / 10;
 
 const PATTERN_TOOLS = [
   { id: 'drawing', name: 'Pattern', kind: 'drawings' },
@@ -165,22 +166,23 @@ const PATTERN_TOOLS = [
   {
     id: 'from', name: 'From', kind: 'dial',
     applies: hasPattern,
-    value: (s) => `${fmt(pat(s).fromMm, 0)} mm`,
+    // One wall layer at a time, with its height beside it (#20).
+    value: (s) => `${pat(s).fromLayer} · ${fmt(layerTopMm(s.design, pat(s).fromLayer), 0)} mm`,
     dial: (s) => ({
-      label: 'Pattern from', unit: 'mm', min: 0, max: s.design.form.height, step: 0.5, decimals: 1, value: pat(s).fromMm,
-      note: 'Or drag the bracket beside the pot',
+      label: 'Pattern from layer', unit: '', min: 1, max: topLayer(s.design), step: 1, decimals: 0, value: pat(s).fromLayer,
+      note: `${layerText(s.design, pat(s).fromLayer)}. Or drag the bracket beside the pot`,
     }),
-    set: (d, v) => { if (d.pattern) d.pattern.fromMm = Math.max(0, Math.min(v, d.pattern.toMm - d.layers.layerHeightMm)); },
+    set: (d, v) => { if (d.pattern) d.pattern.fromLayer = Math.max(1, Math.min(Math.round(v), d.pattern.toLayer)); },
   },
   {
     id: 'to', name: 'To', kind: 'dial',
     applies: hasPattern,
-    value: (s) => `${fmt(pat(s).toMm, 0)} mm`,
+    value: (s) => `${pat(s).toLayer} · ${fmt(layerTopMm(s.design, pat(s).toLayer), 0)} mm`,
     dial: (s) => ({
-      label: 'Pattern to', unit: 'mm', min: 0, max: s.design.form.height, step: 0.5, decimals: 1, value: pat(s).toMm,
-      note: 'Or drag the bracket beside the pot',
+      label: 'Pattern to layer', unit: '', min: 1, max: topLayer(s.design), step: 1, decimals: 0, value: pat(s).toLayer,
+      note: `${layerText(s.design, pat(s).toLayer)}. Or drag the bracket beside the pot`,
     }),
-    set: (d, v) => { if (d.pattern) d.pattern.toMm = Math.min(d.form.height, Math.max(v, d.pattern.fromMm + d.layers.layerHeightMm)); },
+    set: (d, v) => { if (d.pattern) d.pattern.toLayer = Math.min(topLayer(d), Math.max(Math.round(v), d.pattern.fromLayer)); },
   },
   {
     id: 'fade', name: 'Fade', kind: 'options',
@@ -219,12 +221,12 @@ const PATTERN_TOOLS = [
   {
     id: 'slant', name: 'Slant', kind: 'dial',
     applies: hasPattern,
-    value: (s) => (eachFacet(s) ? `${fmt(pat(s).slant.cells, 2)} to ${fmt(pat(s).slant.toCells, 2)}` : pat(s).slant.cells ? fmt(pat(s).slant.cells, 2) : 'None'),
+    value: (s) => (eachFacet(s) ? `${fmt(pat(s).slant.degrees, 1)}° to ${fmt(pat(s).slant.toDegrees, 1)}°` : pat(s).slant.degrees ? `${fmt(pat(s).slant.degrees, 1)}°` : 'None'),
     dial: (s, env) => ({
-      label: eachFacet(s) ? 'Slant from' : 'Slant', unit: 'cells', ...L('slantCells', {}), step: 0.25, decimals: 2, value: pat(s).slant.cells,
+      label: eachFacet(s) ? 'Slant from' : 'Slant', unit: '°', ...L('slantDeg', {}), step: 0.5, decimals: 1, value: pat(s).slant.degrees,
       note: slantText(s.design, readoutOf(s.design, env?.library), { perFacet: eachFacet(s), compact: true }),
     }),
-    set: (d, v) => { if (d.pattern) d.pattern.slant.cells = quarter(v); },
+    set: (d, v) => { if (d.pattern) d.pattern.slant.degrees = slantDeg(v); },
   },
   {
     id: 'slantFacets', name: 'Slant on', kind: 'options',
@@ -239,12 +241,12 @@ const PATTERN_TOOLS = [
   {
     id: 'slantTo', name: 'Slant to', kind: 'dial',
     applies: (s) => hasPattern(s) && eachFacet(s),
-    value: (s) => fmt(pat(s).slant.toCells, 2),
+    value: (s) => `${fmt(pat(s).slant.toDegrees, 1)}°`,
     dial: (s, env) => ({
-      label: 'Slant to', unit: 'cells', ...L('slantCells', {}), step: 0.25, decimals: 2, value: pat(s).slant.toCells,
+      label: 'Slant to', unit: '°', ...L('slantDeg', {}), step: 0.5, decimals: 1, value: pat(s).slant.toDegrees,
       note: slantText(s.design, readoutOf(s.design, env?.library), { perFacet: true, compact: true }),
     }),
-    set: (d, v) => { if (d.pattern) d.pattern.slant.toCells = quarter(v); },
+    set: (d, v) => { if (d.pattern) d.pattern.slant.toDegrees = slantDeg(v); },
   },
 ];
 
@@ -347,11 +349,12 @@ export const DOCK_TOOLS = {
     {
       id: 'angle', name: 'Angle', kind: 'dial',
       value: (s) => `${Math.round(s.design.layers.seam.angleDeg)}°`,
-      dial: (s) => ({
-        label: 'Seam angle', unit: '°', min: 0, max: 359, step: 1, decimals: 0, wrap: 360, value: s.design.layers.seam.angleDeg,
+      // In a Pattern the dial steps one printed point at a time (#17).
+      dial: (s, env) => ({
+        label: 'Seam angle', unit: '°', min: 0, max: 359, step: seamStepDeg(s.design, env?.library), decimals: 2, wrap: 360, value: s.design.layers.seam.angleDeg,
         note: s.design.layers.seam.position === 'hidden' ? 'Hides in a Pattern’s quietest column, else the corner nearest this' : 'Or drag the grip on the pot',
       }),
-      set: (d, v) => { d.layers.seam.angleDeg = ((Math.round(v) % 360) + 360) % 360; },
+      set: (d, v) => { d.layers.seam.angleDeg = wrapAngle(v); },
     },
     {
       id: 'ramp', name: 'Ramp', kind: 'dial',
@@ -477,4 +480,16 @@ export function drawingInfo(state, library) {
   if (!id) return { name: 'None', entry: null };
   const entry = findLayerEntry(library, id, state.design.assets);
   return { name: entry?.name ?? 'Missing', entry };
+}
+
+/**
+ * The value a tool's chip shows beside its name, for every kind: the
+ * drawing's name for the Pattern's drawings tool, else the tool's own value.
+ * @param {object} tool
+ * @param {object} state
+ * @param {{ library: object }} env
+ * @returns {string}
+ */
+export function chipValue(tool, state, env) {
+  return tool.kind === 'drawings' ? drawingInfo(state, env.library).name : tool.value(state, env);
 }

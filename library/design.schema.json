@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:vasecreator:design:6",
+  "$id": "urn:vasecreator:design:7",
   "title": "Vasecreator design",
   "description": "A pot for clay printing. Every length is in millimetres. Leave out what you do not know: the app fills in the standards.",
   "type": "object",
@@ -306,19 +306,17 @@
             }
           }
         },
-        "fromMm": {
+        "fromLayer": {
           "title": "From",
-          "description": "The height where the Pattern starts.",
-          "type": "number",
-          "x-unit": "mm",
+          "description": "The first wall layer the Pattern prints on, counting from 1 at the bottom of the wall (above a base).",
+          "type": "integer",
           "x-part": "pattern",
           "x-ask": "patternRange"
         },
-        "toMm": {
+        "toLayer": {
           "title": "To",
-          "description": "The height where the Pattern ends.",
-          "type": "number",
-          "x-unit": "mm",
+          "description": "The last wall layer the Pattern prints on; numbers.wallLayers in an answer is the top one.",
+          "type": "integer",
           "x-part": "pattern",
           "x-ask": "patternRange"
         },
@@ -364,16 +362,18 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "cells": {
+            "degrees": {
               "title": "Slant",
-              "description": "How many cells the Pattern leans sideways over its range.",
+              "description": "How far each layer of the Pattern turns round the pot past the one below, so its points lean.",
               "type": "number",
+              "x-unit": "°",
               "x-part": "pattern"
             },
-            "toCells": {
+            "toDegrees": {
               "title": "Slant to",
-              "description": "How many cells the slant reaches at the end of the range.",
+              "description": "With a slant per facet: the turn a layer the facets reach at the other end.",
               "type": "number",
+              "x-unit": "°",
               "x-part": "pattern"
             },
             "perFacet": {
@@ -571,7 +571,7 @@
     },
     "assets": {
       "title": "Drawings and images",
-      "description": "Your own drawings (user:...) and images (img:...), each under its own id.",
+      "description": "Your own drawings (user:...) and images (img:...), each under its own id. A drawing is { \"kind\": \"recipe\", \"name\": ..., \"recipe\": { \"kind\": \"bitmap\", \"rows\": [...] } }, its rows top row first (get_guide, drawings).",
       "type": "object"
     }
   },

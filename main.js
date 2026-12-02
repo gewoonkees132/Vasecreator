@@ -242,9 +242,9 @@ async function boot() {
       store.change(`Pattern ${which}`, (d) => {
         const range = d.pattern;
         if (!range) return;
-        const lh = d.layers.layerHeightMm;
-        if (which === 'from') range.fromMm = Math.max(0, Math.min(z, range.toMm - lh));
-        else range.toMm = Math.min(d.form.height, Math.max(z, range.fromMm + lh));
+        // The bracket hands over a wall layer (#20).
+        if (which === 'from') range.fromLayer = Math.max(1, Math.min(Math.round(z), range.toLayer));
+        else range.toLayer = Math.max(Math.round(z), range.fromLayer);
       });
     },
     onSeam(angle) {
