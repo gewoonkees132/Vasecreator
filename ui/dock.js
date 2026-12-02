@@ -466,6 +466,7 @@ export function mountDock(el, ctx, frame) {
         dial.configure(spec);
         configuredLabel = spec.label;
       } else {
+        dial.setRange(spec.min, spec.max);
         dial.set(spec.value);
         dial.setNote(spec.note || '');
         dial.setDisabled(!!spec.disabled);
