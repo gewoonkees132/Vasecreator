@@ -32,8 +32,8 @@ function withOwnPattern() {
   d.pattern.density = { by: 'points', spacingMm: 3.1, points: 120 };
   d.pattern.fade = { shape: 'middle', amount: 0.6 };
   d.pattern.softenCells = 0.75;
-  d.pattern.fromMm = 30;
-  d.pattern.toMm = 90;
+  d.pattern.fromLayer = 6;
+  d.pattern.toLayer = 18;
   return normaliseDesign(d);
 }
 
@@ -65,7 +65,7 @@ test('Save pattern writes the drawing, depth, density, Fade and Soften, never Fr
     // The spacing is held to half the 8 mm bead (#14); a Pattern made new is Inset (#15).
     depthMm: 0.5, density: { by: 'points', spacingMm: 4, points: 120 }, fade: { shape: 'middle', amount: 0.6 }, softenCells: 0.75, slant: { cells: 0, perFacet: false, toCells: 0 }, sits: 'inset',
   });
-  assert.ok(!('fromMm' in e.settings) && !('toMm' in e.settings));
+  assert.ok(!('fromLayer' in e.settings) && !('toLayer' in e.settings) && !('fromMm' in e.settings));
   // A starter saves too, as a drawing of its own; no Pattern, nothing to save.
   const k = classic();
   setLayerPattern(k, findLayerEntry(library, 'lib:knit@1'));
@@ -145,7 +145,7 @@ test('a saved Pattern applies to every preset in one go, with the default range'
     const id = drawingId(ZIGZAG);
     assert.equal(d.pattern.drawing, id, preset.meta.name);
     assert.deepEqual(patternSettings(d.pattern), entry.settings);
-    assert.deepEqual([d.pattern.fromMm, d.pattern.toMm], [want.fromMm, want.toMm]);
+    assert.deepEqual([d.pattern.fromLayer, d.pattern.toLayer], [want.fromLayer, want.toLayer]);
     // The design keeps its own copy, named as the entry.
     assert.deepEqual(d.assets[id], { kind: 'recipe', name: 'Zigzag', recipe: ZIGZAG });
     // It is already what normaliseDesign would make of it.
@@ -158,10 +158,10 @@ test('applying keeps the design\'s own From / To, and the drawing it replaces go
   const d = classic();
   const start = editorStart(d, library, PATTERN, 'make');
   const other = writeEditorDrawing(d, start, { kind: 'bitmap', columns: 2, rows: 1, cells: '+-' });
-  d.pattern.fromMm = 40;
-  d.pattern.toMm = 100;
+  d.pattern.fromLayer = 8;
+  d.pattern.toLayer = 20;
   applyPatternEntry(d, entry);
-  assert.deepEqual([d.pattern.fromMm, d.pattern.toMm], [40, 100]);
+  assert.deepEqual([d.pattern.fromLayer, d.pattern.toLayer], [8, 20]);
   assert.equal(d.assets[other], undefined);
   // Applying it again changes nothing.
   const once = structuredClone(d);

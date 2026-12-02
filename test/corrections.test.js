@@ -62,7 +62,8 @@ test('the rest of the reasons', () => {
   const pattern = (more) => ({ pattern: { drawing: 'lib:knit@1', ...more } });
   assert.equal(one(pattern({ depthMm: 7 }), 'pattern.depthMm').reason, 'at most two thirds of the bead width (5.33 mm)');
   assert.equal(one(pattern({ density: { spacingMm: 30 } }), 'pattern.density.spacingMm').reason, 'between half a bead width and three');
-  assert.equal(one({ form: { height: 170 }, ...pattern({ toMm: 300 }) }, 'pattern.toMm').reason, 'inside the height, at least a layer apart');
+  assert.equal(one({ form: { height: 170 }, ...pattern({ toLayer: 300 }) }, 'pattern.toLayer').reason, 'on the wall: from layer 1 to 34, From no higher than To');
+  assert.equal(one(pattern({ fromLayer: 2.5 }), 'pattern.fromLayer').reason, 'a whole number');
   assert.equal(one(pattern({ slant: { cells: 1.3 } }), 'pattern.slant.cells').reason, 'whole quarter cells');
   assert.equal(one(pattern({ slant: { cells: 9 } }), 'pattern.slant.cells').reason, 'at most 8');
   assert.equal(one({ layers: { seam: { rampPoints: 4.4 } } }, 'layers.seam.rampPoints').reason, 'a whole number');

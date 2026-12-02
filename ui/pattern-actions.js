@@ -19,7 +19,8 @@
 // is gone (D63).
 
 import { makeBitmap } from '../core/patterns.js';
-import { DEPTH_BEADS, MAX_NODES, NO_SLANT, SPACING_BEADS, defaultPatternRange, defaultSpacingMm, drawingDefaults, newPattern, patternReadout } from '../core/layer-pattern.js';
+import { DEPTH_BEADS, MAX_NODES, NO_SLANT, SPACING_BEADS, defaultPatternRange, defaultSpacingMm, drawingDefaults, layerCounts, newPattern, patternReadout } from '../core/layer-pattern.js';
+import { formatNumber } from '../core/fields.js';
 import { drawingId } from '../core/bitmap.js';
 import { drawBitmapSwatch } from './swatch.js';
 import { savePattern, SAVED_NAMES } from '../store/assets.js';
@@ -164,6 +165,25 @@ export function seamStepDeg(design, library) {
 export function wrapAngle(v) {
   const a = Math.round((((v % 360) + 360) % 360) * 100) / 100;
   return a >= 360 ? 0 : a;
+}
+
+/**
+ * The top of a wall layer in mm (#20): what the Pattern's From and To show
+ * beside their layer, measured from the bottom of the pot.
+ * @param {object} design @param {number} wallLayer from 1
+ */
+export function layerTopMm(design, wallLayer) {
+  return (layerCounts(design).base + wallLayer) * design.layers.layerHeightMm;
+}
+
+/** "layer 3 (15 mm)" (#20). */
+export function layerText(design, wallLayer) {
+  return `layer ${wallLayer} (${formatNumber(layerTopMm(design, wallLayer))} mm)`;
+}
+
+/** The top wall layer, the most From and To can be (#20). */
+export function topLayer(design) {
+  return Math.max(layerCounts(design).wall, 1);
 }
 
 const mm1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
@@ -475,7 +495,7 @@ const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 export function applyPatternEntry(d, entry) {
   const id = drawingKey('pattern', entry.drawing);
   const old = d.pattern?.drawing ?? null;
-  const range = d.pattern ? { fromMm: d.pattern.fromMm, toMm: d.pattern.toMm } : defaultPatternRange(d);
+  const range = d.pattern ? { fromLayer: d.pattern.fromLayer, toLayer: d.pattern.toLayer } : defaultPatternRange(d);
   const w = d.layers.beadWidthMm;
   const s = entry.settings;
   const { columns, rows, cells } = entry.drawing;
@@ -489,8 +509,8 @@ export function applyPatternEntry(d, entry) {
       spacingMm: clamp(s.density.spacingMm, SPACING_BEADS.min * w, SPACING_BEADS.max * w),
       points: s.density.points,
     },
-    fromMm: range.fromMm,
-    toMm: range.toMm,
+    fromLayer: range.fromLayer,
+    toLayer: range.toLayer,
     fade: { shape: s.fade.shape, amount: s.fade.amount },
     softenCells: s.softenCells,
     slant: { ...(s.slant ?? NO_SLANT) },

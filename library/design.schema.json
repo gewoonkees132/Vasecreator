@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:vasecreator:design:6",
+  "$id": "urn:vasecreator:design:7",
   "title": "Vasecreator design",
   "description": "A pot for clay printing. Every length is in millimetres. Leave out what you do not know: the app fills in the standards.",
   "type": "object",
@@ -306,19 +306,17 @@
             }
           }
         },
-        "fromMm": {
+        "fromLayer": {
           "title": "From",
-          "description": "The height where the Pattern starts.",
-          "type": "number",
-          "x-unit": "mm",
+          "description": "The first wall layer the Pattern prints on, counting from 1 at the bottom of the wall (above a base).",
+          "type": "integer",
           "x-part": "pattern",
           "x-ask": "patternRange"
         },
-        "toMm": {
+        "toLayer": {
           "title": "To",
-          "description": "The height where the Pattern ends.",
-          "type": "number",
-          "x-unit": "mm",
+          "description": "The last wall layer the Pattern prints on; numbers.wallLayers in an answer is the top one.",
+          "type": "integer",
           "x-part": "pattern",
           "x-ask": "patternRange"
         },

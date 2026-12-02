@@ -12,11 +12,18 @@
 // rules.restShare (a rules.overhangLimitDeg from before is dropped and the
 // standard share taken), and the size caps are 3 m.
 //
+// Version 7 (#20): the Pattern's range is its first and last wall layer,
+// pattern.fromLayer and pattern.toLayer, counted from 1 at the first wall
+// layer (above a base). A design from before, with pattern.fromMm and
+// pattern.toMm, gets the layers those heights printed on.
+//
 // Everything that edits a design goes through here, so the core can rely on a
 // normalised design: knots sorted, a layer height apart, radii above the
 // minimum, every field present and in range.
 
-import { DENSITY_FACES, DEFAULT_POINTS, DEFAULT_SITS, DEPTH_BEADS, FADE_SHAPES, PATTERN_SITS, SPACING_BEADS, defaultPatternRange, defaultSpacingMm } from './layer-pattern.js';
+import { DENSITY_FACES, DEFAULT_POINTS, DEFAULT_SITS, DEPTH_BEADS, FADE_SHAPES, PATTERN_SITS, SPACING_BEADS, defaultPatternRange, defaultSpacingMm, layerCounts, layersOfRange } from './layer-pattern.js';
+
+export { layerCounts, layersOfRange };
 import { createProfile } from './profile.js';
 import { BASE_PATTERNS, basePairs } from './base-infill.js';
 import { readRecipe, recipeFault } from './patterns.js';
@@ -26,7 +33,7 @@ import { PI, datan } from './math.js';
 export const DESIGN_SCHEMA = 'vasecreator/design';
 // 6 since the paint brush (docs/design/v2-paint-brush.md), which was removed again the same day: the
 // number stays, so designs saved meanwhile still open; their pattern.paint is dropped.
-export const DESIGN_VERSION = 6;
+export const DESIGN_VERSION = 7;
 
 export const INTERPS = ['catmullRomCentripetal', 'monotone', 'linear'];
 export const FOOTPRINTS = ['circle', 'rectangle'];
@@ -55,8 +62,8 @@ export const LIMITS = Object.freeze({
   knotR: { min: 1, max: 1500, step: 0.1 },            // knot r
   tension: { min: 0, max: 1, step: 0.01 },            // form.profile.tension
   cornerMm: { min: 0, max: 300, step: 0.5 },          // form.profile.cornerMm and knot corner
-  fromMm: { min: 0, max: 3000, step: 0.5 },           // pattern.fromMm
-  toMm: { min: 0, max: 3000, step: 0.5 },             // pattern.toMm
+  fromLayer: { min: 1, max: 15000, step: 1 },        // pattern.fromLayer: wall layers, from 1 (#20)
+  toLayer: { min: 1, max: 15000, step: 1 },          // pattern.toLayer; 3000 mm at 0.2 mm is 15 000 layers
   amount: { min: 0, max: 1, step: 0.01 },             // pattern.fade.amount
   patternDepthMm: { min: 0, max: 27, step: 0.05 },    // pattern.depthMm; the real most is ⅔ bead width
   spacingMm: { min: 0.25, max: 120, step: 0.1 },      // pattern.density.spacingMm; really ½ to 3 bead widths
@@ -147,6 +154,7 @@ function num(value, fallback, limit, integer = false) {
   return v;
 }
 
+const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 const pick = (value, options, fallback) => (options.includes(value) ? value : fallback);
 
 /**
@@ -303,26 +311,33 @@ function normaliseSlant(input) {
   };
 }
 
-// A From / To pair inside the height, at least a layer apart.
-function normaliseRange(input, fallback, height, h) {
-  let fromMm = num(input.fromMm, fallback.fromMm, LIMITS.fromMm);
-  let toMm = num(input.toMm, fallback.toMm, LIMITS.toMm);
-  if (fromMm > toMm) [fromMm, toMm] = [toMm, fromMm];
-  toMm = Math.min(toMm, height);
-  fromMm = Math.min(fromMm, Math.max(toMm - h, 0));
-  return { fromMm, toMm };
+// The Pattern's range in wall layers: whole, From no higher than To, both
+// on the wall. A design from before version 7 names heights in mm instead,
+// and gets the layers they printed on (#20); each end on its own, so a
+// change that names one layer keeps the other end as it was.
+function normaliseRange(input, d, fallback, old) {
+  const { wall } = layerCounts(d);
+  const was = old && (finite(input.fromMm) || finite(input.toMm))
+    ? layersOfRange(d, finite(input.fromMm) ? input.fromMm : 0, finite(input.toMm) ? input.toMm : d.form.height)
+    : fallback;
+  const top = Math.max(wall, 1);
+  let fromLayer = Math.min(num(input.fromLayer, was.fromLayer, LIMITS.fromLayer, true), top);
+  let toLayer = Math.min(num(input.toLayer, was.toLayer, LIMITS.toLayer, true), top);
+  if (fromLayer > toLayer) [fromLayer, toLayer] = [toLayer, fromLayer];
+  return { fromLayer, toLayer };
 }
+
 
 // design.pattern (D38–D42): null, or a drawing id with every setting clamped.
 // Depth is at most two thirds of a bead and the spacing half a bead to three beads,
 // for the bead width the design has now. A Pattern that names no `sits` is Inset (#15). A drawing that can't be found is
 // kept; the toolpath reports it.
-function normalisePattern(input, d) {
+function normalisePattern(input, d, old) {
   if (!isObject(input) || typeof input.drawing !== 'string' || !input.drawing || input.drawing.length > 80) return null;
   const w = d.layers.beadWidthMm;
   const density = isObject(input.density) ? input.density : {};
   const fade = isObject(input.fade) ? input.fade : {};
-  const range = normaliseRange(input, defaultPatternRange(d), d.form.height, d.layers.layerHeightMm);
+  const range = normaliseRange(input, d, defaultPatternRange(d), old);
   return {
     drawing: input.drawing,
     depthMm: num(input.depthMm, DEPTH_BEADS.default * w, { min: 0, max: DEPTH_BEADS.max * w }),
@@ -331,8 +346,8 @@ function normalisePattern(input, d) {
       spacingMm: num(density.spacingMm, defaultSpacingMm(w), { min: SPACING_BEADS.min * w, max: SPACING_BEADS.max * w }),
       points: num(density.points, DEFAULT_POINTS, LIMITS.points, true),
     },
-    fromMm: range.fromMm,
-    toMm: range.toMm,
+    fromLayer: range.fromLayer,
+    toLayer: range.toLayer,
     fade: { shape: pick(fade.shape, FADE_SHAPES, 'even'), amount: num(fade.amount, 1, LIMITS.amount) },
     softenCells: num(input.softenCells, 0, LIMITS.softenCells),
     slant: normaliseSlant(input.slant),
@@ -373,6 +388,15 @@ export function looksLikeDesign(json) {
   if (!isObject(json)) return false;
   if (json.schema !== undefined) return json.schema === DESIGN_SCHEMA;
   return isObject(json.form);
+}
+
+/**
+ * Whether a design names its Pattern's range in mm, as before version 7
+ * (#20): its version is older, or it names none.
+ * @param {object} json
+ */
+export function rangeInMm(json) {
+  return !(typeof json.version === 'number' && json.version >= 7);
 }
 
 /**
@@ -459,8 +483,8 @@ export function normaliseDesign(json) {
     },
     assets: normaliseAssets(json.assets),
   };
-  // Last: its defaults depend on the rest (the bead width, the height).
-  out.pattern = normalisePattern(json.pattern, out);
+  // Last: its defaults depend on the rest (the bead width, the height, the base).
+  out.pattern = normalisePattern(json.pattern, out, rangeInMm(json));
   return out;
 }
 
@@ -485,13 +509,13 @@ export function designsEqual(a, b) {
   return deepEqual(restA, restB);
 }
 
-// Keeps the Pattern's range inside the height after the height changed.
+// Keeps the Pattern's range on the wall after the height changed.
 function clampRanges(d) {
   const range = d.pattern;
   if (!range) return;
-  const h = d.layers.layerHeightMm;
-  range.toMm = Math.min(range.toMm, d.form.height);
-  range.fromMm = Math.min(range.fromMm, Math.max(range.toMm - h, 0));
+  const top = Math.max(layerCounts(d).wall, 1);
+  range.toLayer = Math.min(Math.max(range.toLayer, 1), top);
+  range.fromLayer = Math.min(Math.max(range.fromLayer, 1), range.toLayer);
 }
 
 /**
@@ -554,13 +578,18 @@ export function deleteKnot(d, index) {
 }
 
 /**
- * Sets the height, scaling every point height and the Pattern's range in proportion. Stops short of squeezing two points closer than a layer.
+ * Sets the height, scaling every point height in proportion. Stops short of
+ * squeezing two points closer than a layer. The Pattern keeps its first
+ * layer (#20); its last keeps its place under the rim when it lies in the
+ * wall's upper half, so a Pattern that ran to the top still does, and
+ * elsewhere keeps its layer.
  * @param {object} d @param {number} mm
  */
 export function setHeight(d, mm) {
   const knots = d.form.profile.knots;
   const H = d.form.height;
   const h = d.layers.layerHeightMm;
+  const wallBefore = layerCounts(d).wall;
   let gap = Infinity;
   for (let i = 1; i < knots.length; i++) gap = Math.min(gap, knots[i].z - knots[i - 1].z);
   const target = Math.min(Math.max(mm, LIMITS.height.min, (h * H) / gap), LIMITS.height.max);
@@ -569,9 +598,8 @@ export function setHeight(d, mm) {
   knots[0].z = 0;
   knots[knots.length - 1].z = target;
   d.form.height = target;
-  if (d.pattern) {
-    d.pattern.fromMm *= s;
-    d.pattern.toMm *= s;
+  if (d.pattern && 2 * d.pattern.toLayer > wallBefore) {
+    d.pattern.toLayer = layerCounts(d).wall - (wallBefore - d.pattern.toLayer);
   }
   clampRanges(d);
 }

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { defaultDesign, normaliseDesign, setHeight } from '../core/design.js';
 import { KIND, MAX_POINTS_PER_LAYER, RAMP_IN_LAYERS, buildToolpath, pointsAround } from '../core/toolpath.js';
 import { designChecks } from '../core/checks.js';
+import { normaliseDesignReport } from '../core/corrections.js';
 import { normalisePrinter } from '../core/printer.js';
 import { computePreview } from '../core/engine.js';
 import { createProfile } from '../core/profile.js';
@@ -354,29 +355,74 @@ test('normalising a Pattern clamps it to the bead and the pot', () => {
     ...d,
     pattern: {
       drawing: 'lib:knit@1', depthMm: 9, density: { by: 'lots', spacingMm: 0.1, points: 9000.4 },
-      fromMm: 400, toMm: -3, fade: { shape: 'sideways', amount: 3 }, softenCells: -1,
+      fromLayer: 400, toLayer: -3, fade: { shape: 'sideways', amount: 3 }, softenCells: -1,
     },
   });
   assert.deepEqual(n.pattern, {
     // The standard 8 mm bead (D62): two thirds of it deep at most (D61), half of it apart at least (#14), inset (#15).
     drawing: 'lib:knit@1', depthMm: (2 / 3) * 8, density: { by: 'spacing', spacingMm: 4, points: 1600 },
-    fromMm: 0, toMm: 170, fade: { shape: 'even', amount: 1 }, softenCells: 0, slant: { cells: 0, perFacet: false, toCells: 0 }, sits: 'inset',
+    // The range is whole wall layers, on the wall, From no higher than To (#20).
+    fromLayer: 1, toLayer: 34, fade: { shape: 'even', amount: 1 }, softenCells: 0, slant: { cells: 0, perFacet: false, toCells: 0 }, sits: 'inset',
   });
   // Soften stops at a cell (#15).
   assert.equal(normaliseDesign({ ...d, pattern: { drawing: 'lib:knit@1', softenCells: 1.5 } }).pattern.softenCells, 1);
   // Missing fields get the defaults: two thirds of a bead deep (D61), a bead
-  // apart (#14), from 8 mm to 10 mm below the rim, cut into the wall (#15).
+  // apart (#14), on the layers from 8 mm to 10 mm below the rim (#20), cut into the wall (#15).
   const bare = normaliseDesign({ ...d, pattern: { drawing: 'lib:knit@1' } }).pattern;
   assert.deepEqual(bare, {
     drawing: 'lib:knit@1', depthMm: (2 / 3) * 8, density: { by: 'spacing', spacingMm: 8, points: 96 },
-    fromMm: 8, toMm: 160, fade: { shape: 'even', amount: 1 }, softenCells: 0, slant: { cells: 0, perFacet: false, toCells: 0 }, sits: 'inset',
+    fromLayer: 3, toLayer: 32, fade: { shape: 'even', amount: 1 }, softenCells: 0, slant: { cells: 0, perFacet: false, toCells: 0 }, sits: 'inset',
   });
   const plain = normaliseDesign(cylinder({ height: 80 }));
-  assert.deepEqual(defaultPatternRange(plain), { fromMm: 8, toMm: 70 });
-  // The height scales the Pattern's range.
-  const tall = normaliseDesign({ ...d, pattern: { drawing: 'lib:knit@1', fromMm: 20, toMm: 100 } });
-  setHeight(tall, 340);
-  assert.deepEqual([tall.pattern.fromMm, tall.pattern.toMm], [40, 200]);
+  // 1.5 mm layers over a base of two: 8 mm is wall layer 4, 70 mm wall layer 45.
+  assert.deepEqual(defaultPatternRange(plain), { fromLayer: 4, toLayer: 45 });
+});
+
+test('the Pattern\'s range is wall layers: the height keeps the first, and a last near the rim keeps its place under it (#20)', () => {
+  const d = defaultDesign();
+  const at = (fromLayer, toLayer, mm) => {
+    const x = normaliseDesign({ ...d, pattern: { drawing: 'lib:knit@1', fromLayer, toLayer } });
+    setHeight(x, mm);
+    return [x.pattern.fromLayer, x.pattern.toLayer];
+  };
+  // 34 wall layers at 170 mm, 68 at 340 mm, 20 at 100 mm.
+  assert.deepEqual(at(1, 34, 340), [1, 68], 'a Pattern to the top runs to the top');
+  assert.deepEqual(at(3, 32, 340), [3, 66], 'the starting range keeps stopping two layers under the rim');
+  assert.deepEqual(at(2, 10, 340), [2, 10], 'a band near the foot stays where it is');
+  assert.deepEqual(at(3, 32, 100), [3, 18]);
+  assert.deepEqual(at(15, 30, 60), [8, 8], 'a pot too low for the range keeps a layer of it');
+  // The layer height and a base keep the layers; the range only stays on the wall.
+  const x = normaliseDesign({ ...d, pattern: { drawing: 'lib:knit@1', fromLayer: 3, toLayer: 34 } });
+  assert.deepEqual([normaliseDesign({ ...x, layers: { ...x.layers, layerHeightMm: 2.5 } }).pattern.toLayer], [34]);
+  assert.deepEqual([normaliseDesign({ ...x, layers: { ...x.layers, layerHeightMm: 10 } }).pattern.toLayer], [17]);
+  assert.deepEqual([normaliseDesign({ ...x, base: { ...x.base, layers: 2 } }).pattern.toLayer], [32]);
+});
+
+test('a design from before version 7 keeps its Pattern on the layers its heights printed on (#20)', () => {
+  for (const preset of presets) {
+    for (const [fromMm, toMm] of [[8, preset.form.height - 10], [20, 100], [0, preset.form.height], [33.3, 47.1]]) {
+      for (const base of [0, 2]) {
+        const v6 = { ...structuredClone(preset), version: 6, pattern: { drawing: 'lib:knit@1', fromMm, toMm } };
+        v6.base.layers = base;
+        const n = normaliseDesign(v6);
+        const h = n.layers.layerHeightMm;
+        const layers = Math.round(n.form.height / h);
+        // The rule before version 7: the layers whose middle lies between From and To, never the base.
+        const to = Math.min(toMm, n.form.height);
+        const from = Math.min(fromMm, Math.max(to - h, 0));
+        const first = Math.max(base, Math.ceil(from / h - 0.5 - 1e-9));
+        const last = Math.min(layers - 1, Math.floor(to / h - 0.5 + 1e-9));
+        if (first > last) continue;
+        const { tp } = build(n);
+        const name = `${preset.meta.name} ${fromMm}–${toMm} mm, base ${base}`;
+        assert.deepEqual([tp.model.pattern.first, tp.model.pattern.last], [first, last], name);
+        assert.deepEqual(normaliseDesignReport(v6).corrections.filter((c) => c.path.startsWith('pattern.')), [], `${name}: no correction`);
+      }
+    }
+  }
+  // A version 7 design names layers; a range in mm there is not part of it.
+  const v7 = normaliseDesignReport({ ...defaultDesign(), pattern: { drawing: 'lib:knit@1', fromMm: 20 } });
+  assert.deepEqual(v7.corrections.map((c) => [c.path, c.reason]), [['pattern.fromMm', 'not part of a design']]);
 });
 
 test('the preview reports the density readout', () => {

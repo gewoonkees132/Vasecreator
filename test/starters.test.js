@@ -103,8 +103,8 @@ test('one tap puts Knit on the pot, as one history step', () => {
   assert.equal(d.pattern.depthMm, 5.33);
   assert.deepEqual(d.pattern.density, { by: 'spacing', spacingMm: 8, points: 96 });
   assert.equal(d.pattern.sits, 'inset');
-  // From 8 mm to 10 mm below the rim.
-  assert.deepEqual([d.pattern.fromMm, d.pattern.toMm], [8, 160]);
+  // On the wall layers from 8 mm to 10 mm below the rim (#20): layer 3 (15 mm) to layer 32 (160 mm).
+  assert.deepEqual([d.pattern.fromLayer, d.pattern.toLayer], [3, 32]);
   const r = computePreview(d, { library, printer });
   assert.ok(r.pattern && r.pattern.nodes > 0 && r.pattern.columns === 4);
   // Tapping it again changes nothing; None takes it off.
@@ -118,11 +118,11 @@ test('one tap puts Knit on the pot, as one history step', () => {
 test('switching drawings keeps From / To, Fade and Soften and takes the starter\'s depth and density', () => {
   const d = defaultPot();
   setLayerPattern(d, findLayerEntry(library, 'lib:knit@1'));
-  Object.assign(d.pattern, { fromMm: 30, toMm: 90, fade: { shape: 'middle', amount: 0.5 }, softenCells: 0.5, depthMm: 1 });
+  Object.assign(d.pattern, { fromLayer: 6, toLayer: 18, fade: { shape: 'middle', amount: 0.5 }, softenCells: 0.5, depthMm: 1 });
   setLayerPattern(d, findLayerEntry(library, 'lib:rib-1x1@1'));
   assert.deepEqual(
     { ...d.pattern },
-    { drawing: 'lib:rib-1x1@1', depthMm: 5.33, density: { by: 'spacing', spacingMm: 8, points: 96 }, fromMm: 30, toMm: 90, fade: { shape: 'middle', amount: 0.5 }, softenCells: 0.5, slant: { cells: 0, perFacet: false, toCells: 0 }, sits: 'inset' },
+    { drawing: 'lib:rib-1x1@1', depthMm: 5.33, density: { by: 'spacing', spacingMm: 8, points: 96 }, fromLayer: 6, toLayer: 18, fade: { shape: 'middle', amount: 0.5 }, softenCells: 0.5, slant: { cells: 0, perFacet: false, toCells: 0 }, sits: 'inset' },
   );
 });
 
@@ -192,7 +192,9 @@ test('changing the layer height keeps the drawing row for row', () => {
     const n = normaliseDesign(d);
     assert.deepEqual(n.pattern, base.pattern, `h ${h}: the Pattern itself is unchanged`);
     const lp = buildToolpath(n, library).model.pattern;
-    assert.equal(lp.first, Math.max(n.base.layers, Math.ceil(n.pattern.fromMm / h - 0.5 - 1e-9)));
+    // The same wall layers at every layer height (#20).
+    assert.equal(lp.first, n.base.layers + n.pattern.fromLayer - 1);
+    assert.equal(lp.last - lp.first + 1, base.pattern.toLayer - base.pattern.fromLayer + 1, `h ${h}: as many patterned layers`);
     // Row k of the drawing on the k-th layer from From, node for node, all the way up.
     for (let i = lp.first; i <= lp.last; i++) {
       const row = (i - lp.first) % rows;

@@ -15,7 +15,7 @@ test('the guide lists every preset, starter Pattern and Morph, and carries the s
   assert.deepEqual(g.presets.map((p) => p.name), presets.map((p) => p.meta.name));
   assert.deepEqual(g.patterns.map((p) => p.id), library.layerPatterns.map((p) => p.id));
   assert.deepEqual(g.morphs.map((m) => m.id), MORPH_MAPS.map((m) => m.id));
-  assert.equal(g.schema.$id, 'urn:vasecreator:design:6');
+  assert.equal(g.schema.$id, 'urn:vasecreator:design:7');
   assert.deepEqual(g.questions, QUESTIONS);
 });
 test('every example works as written', () => {

@@ -1,7 +1,7 @@
 // Shared test fixtures: the libraries and a few reference designs.
 
 import { readFileSync } from 'node:fs';
-import { defaultDesign } from '../../core/design.js';
+import { defaultDesign, layersOfRange, normaliseDesign } from '../../core/design.js';
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 
@@ -54,10 +54,14 @@ export const TILES = Object.freeze({
  */
 export function withPattern(d, recipe = TILES.zigzag, patch = {}) {
   d.assets = { ...(d.assets ?? {}), 'user:tile': { kind: 'recipe', name: 'Tile', recipe } };
+  // The tests name the range in mm, as it was before version 7; it is put
+  // on the wall layers those heights print on (#20), unless they name layers.
+  const { fromMm = 6, toMm = 24, ...rest } = patch;
+  const range = layersOfRange(normaliseDesign({ ...d, pattern: null }), fromMm, toMm);
   d.pattern = {
     drawing: 'user:tile', depthMm: 0.75, density: { by: 'spacing', spacingMm: 3, points: 96 },
     // Centred, as these tests measure it; a Pattern that names no sits is Inset (#15).
-    fromMm: 6, toMm: 24, fade: { shape: 'even', amount: 1 }, softenCells: 0, sits: 'centre', ...patch,
+    ...range, fade: { shape: 'even', amount: 1 }, softenCells: 0, sits: 'centre', ...rest,
   };
   return d;
 }

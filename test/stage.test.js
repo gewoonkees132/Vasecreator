@@ -133,11 +133,15 @@ test('dock: tools edit the design like the sheet does', () => {
   tool('shape', 'corners').set(c, 40, s);
   assert.equal(c.form.plan.cornerRounding, 0.4);
 
-  // The Pattern's From and To stay a layer apart; its depth stays under two thirds of a bead (D61).
+  // The Pattern's From stays no higher than its To, a whole layer (#20); its depth stays under two thirds of a bead (D61).
   const pr = cloneDesign(d);
   setLayerPattern(pr, findLayerEntry(library, 'lib:seed@1'));
   tool('pattern', 'from').set(pr, 1000, s);
-  assert.equal(pr.pattern.fromMm, pr.pattern.toMm - pr.layers.layerHeightMm);
+  assert.equal(pr.pattern.fromLayer, pr.pattern.toLayer);
+  tool('pattern', 'to').set(pr, 1000, s);
+  assert.equal(pr.pattern.toLayer, Math.round(pr.form.height / pr.layers.layerHeightMm));
+  tool('pattern', 'from').set(pr, 2.4, s);
+  assert.equal(pr.pattern.fromLayer, 2);
   tool('pattern', 'depth').set(pr, 9, s);
   assert.equal(pr.pattern.depthMm, 5.33);
 

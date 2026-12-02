@@ -3,7 +3,7 @@
 // that corrects; this compares what was asked with what normaliseDesign made,
 // leaf by leaf, and names the rule in design.js behind each difference.
 
-import { LIMITS, MAX_ASSETS, MAX_KNOTS, MIN_KNOTS, assetFault, normaliseDesign, readAsset } from './design.js';
+import { LIMITS, MAX_ASSETS, MAX_KNOTS, MIN_KNOTS, assetFault, layerCounts, normaliseDesign, rangeInMm, readAsset } from './design.js';
 import { fieldAt, formatNumber, withUnit } from './fields.js';
 import { FACETS_MAP, FACETS_MIN_AROUND } from './morph.js';
 
@@ -68,7 +68,10 @@ function reasonFor(path, field, asked, made, d) {
   if (path === 'layers.seam.angleDeg') return 'angles wrap at 360°';
   if (path === 'pattern.depthMm' && made < asked) return `at most two thirds of the bead width (${formatNumber(made)} mm)`;
   if (path === 'pattern.density.spacingMm') return 'between half a bead width and three';
-  if (path === 'pattern.fromMm' || path === 'pattern.toMm') return 'inside the height, at least a layer apart';
+  if (path === 'pattern.fromLayer' || path === 'pattern.toLayer') {
+    if (!Number.isInteger(asked)) return 'a whole number';
+    return `on the wall: from layer 1 to ${layerCounts(d).wall}, From no higher than To`;
+  }
   if (path === 'form.morph.repeats' && d.form.morph?.map === FACETS_MAP && made === FACETS_MIN_AROUND && asked < made) {
     return `facets need at least ${FACETS_MIN_AROUND} around`;
   }
@@ -155,6 +158,8 @@ export function normaliseDesignReport(json) {
       corrections.push({ path, asked, made, reason });
       continue;
     }
+    // A range in mm from before version 7 is now the layers it printed on (#20): nothing to correct.
+    if ((path === 'pattern.fromMm' || path === 'pattern.toMm') && design.pattern && rangeInMm(json)) continue;
     // A key holding a dot only looks like a field's path: normaliseDesign reads nested keys.
     const field = keys.some((k) => k.includes('.')) ? null : fieldAt(path);
     const made = field ? valueAt(design, keys) : undefined;

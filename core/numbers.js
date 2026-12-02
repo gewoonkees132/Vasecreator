@@ -19,7 +19,7 @@ const r1 = (n) => Math.round(n * 10) / 10;
  *   beadWidthMm: number, layerHeightMm: number, layers: number, baseLayers: number, wallLayers: number,
  *   limits: { leanMm: number, leanDeg: number, radiusMinMm: number, patternDepthMaxMm: number, spacingMm: { min: number, max: number } },
  *   grid: { pointsRound: number, layers: number, cellMm: { round: number, high: number }, text: string },
- *   pattern?: { pointsRound: number, layers: number, cellMm: { round: number, roundNarrowest: number, roundWidest: number, high: number },
+ *   pattern?: { pointsRound: number, layers: number, fromLayer: number, toLayer: number, fromMm: number, toMm: number, cellMm: { round: number, roundNarrowest: number, roundWidest: number, high: number },
  *     tilesRound: number, tileColumns: number, tileRows: number, tilesUp: number, text: string },
  * }}
  *   grid is the wall at one bead width apart, where a new Pattern starts;
@@ -69,6 +69,11 @@ export function potNumbers(design, library) {
     out.pattern = {
       pointsRound: p.nodes,
       layers: p.layers,
+      // Its range in wall layers (#20), with the height of each end's top.
+      fromLayer: design.pattern.fromLayer,
+      toLayer: design.pattern.toLayer,
+      fromMm: r2((baseLayers + design.pattern.fromLayer) * h),
+      toMm: r2((baseLayers + design.pattern.toLayer) * h),
       cellMm: { round: r2(p.spacingMm), roundNarrowest: r2(p.spacingMinMm), roundWidest: r2(p.spacingMaxMm), high: h },
       tilesRound: p.repeats,
       tileColumns: p.columns,

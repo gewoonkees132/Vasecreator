@@ -75,7 +75,7 @@ test('the AI is one hand across calls, and undo is its own', async () => {
   const u = await call(c, 'undo_my_work', { room: a.s.room });
   assert.deepEqual(u.s.undone, [{ part: 'shape', lines: ['Twist 30 → 0°'] }]);
   const g = await call(c, 'get_guide', {});
-  assert.equal(g.s.schema.$id, 'urn:vasecreator:design:6');
+  assert.equal(g.s.schema.$id, 'urn:vasecreator:design:7');
   const named = `${SERVER_INSTRUCTIONS} ${g.s.howToWork.join(' ')}`.match(/\b[a-z]+_[a-z_]+\b/g);
   for (const n of named) assert.ok(TOOL_NAMES.includes(n), n);   // the guide names no tool that does not exist
 });

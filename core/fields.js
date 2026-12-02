@@ -64,8 +64,8 @@ export const FIELDS = Object.freeze([
   }),
   f('pattern.density.spacingMm', 'Density', 'number', 'pattern', 'How far apart the Pattern\'s cells are around the pot, on its average layer: half a bead width to three, one to start.', { unit: 'mm', limit: 'spacingMm', ...PAT }),
   f('pattern.density.points', 'Density', 'integer', 'pattern', 'How many points a layer has in the Pattern\'s range.', { limit: 'points', ...PAT }),
-  f('pattern.fromMm', 'From', 'number', 'pattern', 'The height where the Pattern starts.', { unit: 'mm', limit: 'fromMm', ask: 'patternRange', ...PAT }),
-  f('pattern.toMm', 'To', 'number', 'pattern', 'The height where the Pattern ends.', { unit: 'mm', limit: 'toMm', ask: 'patternRange', ...PAT }),
+  f('pattern.fromLayer', 'From', 'integer', 'pattern', 'The first wall layer the Pattern prints on, counting from 1 at the bottom of the wall (above a base).', { limit: 'fromLayer', ask: 'patternRange', ...PAT }),
+  f('pattern.toLayer', 'To', 'integer', 'pattern', 'The last wall layer the Pattern prints on; numbers.wallLayers in an answer is the top one.', { limit: 'toLayer', ask: 'patternRange', ...PAT }),
   f('pattern.fade.shape', 'Fade', 'option', 'pattern', 'Where along its range the Pattern is at full strength.', {
     options: FADE_SHAPES, ...PAT,
     optionLabels: { even: 'Even', fadesUp: 'Fades up', fadesDown: 'Fades down', middle: 'Middle', diagonal: 'Diagonal' },

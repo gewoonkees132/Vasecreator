@@ -24,7 +24,7 @@ import { DEPTH_BEADS } from '../core/layer-pattern.js';
 import { footprintAt, depthLocked, TWIST_SNAP, TWIST_TRACK } from './sections/shape.js';
 import { curveType } from './sections/curve.js';
 import morph from './sections/morph.js';
-import { findLayerEntry, readoutOf, densityText, softenText, slantText, densityLimits, seamStepDeg, wrapAngle } from './pattern-actions.js';
+import { findLayerEntry, readoutOf, densityText, softenText, slantText, densityLimits, seamStepDeg, wrapAngle, layerText, layerTopMm, topLayer } from './pattern-actions.js';
 import { FACETS_MAP } from '../core/morph.js';
 
 const round1 = (v) => Math.round(v * 10) / 10;
@@ -165,22 +165,23 @@ const PATTERN_TOOLS = [
   {
     id: 'from', name: 'From', kind: 'dial',
     applies: hasPattern,
-    value: (s) => `${fmt(pat(s).fromMm, 0)} mm`,
+    // One wall layer at a time, with its height beside it (#20).
+    value: (s) => `${pat(s).fromLayer} · ${fmt(layerTopMm(s.design, pat(s).fromLayer), 0)} mm`,
     dial: (s) => ({
-      label: 'Pattern from', unit: 'mm', min: 0, max: s.design.form.height, step: 0.5, decimals: 1, value: pat(s).fromMm,
-      note: 'Or drag the bracket beside the pot',
+      label: 'Pattern from layer', unit: '', min: 1, max: topLayer(s.design), step: 1, decimals: 0, value: pat(s).fromLayer,
+      note: `${layerText(s.design, pat(s).fromLayer)}. Or drag the bracket beside the pot`,
     }),
-    set: (d, v) => { if (d.pattern) d.pattern.fromMm = Math.max(0, Math.min(v, d.pattern.toMm - d.layers.layerHeightMm)); },
+    set: (d, v) => { if (d.pattern) d.pattern.fromLayer = Math.max(1, Math.min(Math.round(v), d.pattern.toLayer)); },
   },
   {
     id: 'to', name: 'To', kind: 'dial',
     applies: hasPattern,
-    value: (s) => `${fmt(pat(s).toMm, 0)} mm`,
+    value: (s) => `${pat(s).toLayer} · ${fmt(layerTopMm(s.design, pat(s).toLayer), 0)} mm`,
     dial: (s) => ({
-      label: 'Pattern to', unit: 'mm', min: 0, max: s.design.form.height, step: 0.5, decimals: 1, value: pat(s).toMm,
-      note: 'Or drag the bracket beside the pot',
+      label: 'Pattern to layer', unit: '', min: 1, max: topLayer(s.design), step: 1, decimals: 0, value: pat(s).toLayer,
+      note: `${layerText(s.design, pat(s).toLayer)}. Or drag the bracket beside the pot`,
     }),
-    set: (d, v) => { if (d.pattern) d.pattern.toMm = Math.min(d.form.height, Math.max(v, d.pattern.fromMm + d.layers.layerHeightMm)); },
+    set: (d, v) => { if (d.pattern) d.pattern.toLayer = Math.min(topLayer(d), Math.max(Math.round(v), d.pattern.fromLayer)); },
   },
   {
     id: 'fade', name: 'Fade', kind: 'options',

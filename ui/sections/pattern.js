@@ -22,7 +22,7 @@ import { FACETS_MAP } from '../../core/morph.js';
 import { LIMITS } from '../../core/design.js';
 import { BLEND_OPTIONS, SITS_OPTIONS, SITS_NOTES, depthReach } from '../dock-tools.js';
 import {
-  findLayerEntry, layerMineEntries, pickLayerPattern, drawLayerEntry, readoutOf, densityText, softenText, slantText, wholeText, densityLimits, setDensityFace,
+  findLayerEntry, layerMineEntries, layerText, topLayer, pickLayerPattern, drawLayerEntry, readoutOf, densityText, softenText, slantText, wholeText, densityLimits, setDensityFace,
   openEditor, editableEntry, savableEntry, saveEntry, pickSavedPattern, targetKey, savedSpacingMm, drawsWith,
 } from '../pattern-actions.js';
 import { listPatterns, deletePattern, onPatternsChanged } from '../../store/assets.js';
@@ -205,22 +205,24 @@ const section = {
     const offResult = store.subscribe((state, what) => { if (what.has('result') || what.has('design')) showPotPoints(state); });
 
     // ---- From / to ----
+    // In wall layers, one at a time (#20): in the Pattern a row is a layer.
     const from = numberField({
-      label: 'From', unit: 'mm', compact: true, min: 0, max: 1000, step: 0.5, decimals: 1, value: 0,
-      onInput: edit('Pattern from', (p, v, d) => { p.fromMm = Math.max(0, Math.min(v, p.toMm - d.layers.layerHeightMm)); }),
+      label: 'From', unit: '', compact: true, min: 1, max: 15000, step: 1, decimals: 0, value: 1,
+      onInput: edit('Pattern from', (p, v) => { p.fromLayer = Math.max(1, Math.min(Math.round(v), p.toLayer)); }),
       onCommit: commit,
     });
     const to = numberField({
-      label: 'To', unit: 'mm', compact: true, min: 0, max: 1000, step: 0.5, decimals: 1, value: 0,
-      onInput: edit('Pattern to', (p, v, d) => { p.toMm = Math.min(d.form.height, Math.max(v, p.fromMm + d.layers.layerHeightMm)); }),
+      label: 'To', unit: '', compact: true, min: 1, max: 15000, step: 1, decimals: 0, value: 1,
+      onInput: edit('Pattern to', (p, v, d) => { p.toLayer = Math.min(topLayer(d), Math.max(Math.round(v), p.fromLayer)); }),
       onCommit: commit,
     });
     const rangeRow = h('div', { class: 'nf range-row' }, [
-      h('span', { class: 'nf-label', text: 'From / to' }),
+      h('span', { class: 'nf-label', text: 'From / to layer' }),
       h('div', { class: 'range-fields' }, [from.el, h('span', { class: 'range-dash', 'aria-hidden': 'true', text: '–' }), to.el]),
     ]);
+    const rangeMm = h('p', { class: 'panel-note range-mm', role: 'status' });
     const rangeNote = h('p', { class: 'panel-note', text: 'Or drag the blue bracket beside the pot. The Pattern starts and stops sharply.' });
-    const rangeBox = h('div', {}, [rangeRow, rangeNote]);
+    const rangeBox = h('div', {}, [rangeRow, rangeMm, rangeNote]);
 
     // ---- Fade ----
     const fade = segmented({
@@ -346,10 +348,11 @@ const section = {
       readout.textContent = r ? densityText(r) : '';
       showPotPoints(state);
 
-      from.set(p.fromMm);
-      to.set(p.toMm);
-      from.setLimits({ max: d.form.height });
-      to.setLimits({ max: d.form.height });
+      from.setLimits({ max: topLayer(d) });
+      to.setLimits({ max: topLayer(d) });
+      from.set(p.fromLayer);
+      to.set(p.toLayer);
+      rangeMm.textContent = `From ${layerText(d, p.fromLayer)} to ${layerText(d, p.toLayer)}, of ${topLayer(d)} wall layers`;
 
       fade.set(p.fade.shape);
       const even = p.fade.shape === 'even';

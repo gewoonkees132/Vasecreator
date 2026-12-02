@@ -334,7 +334,7 @@ test('undo on a part takes back that part, and the Pattern\'s range follows the 
   const d = shape.state.design;
   assert.equal(d.form.height, H);
   assert.deepEqual(d.form.profile.knots, start().design.form.profile.knots);
-  assert.ok(d.pattern && d.pattern.toMm <= H && d.pattern.fromMm >= 0 && d.pattern.toMm > d.pattern.fromMm);
+  assert.ok(d.pattern && d.pattern.toLayer <= Math.round(H / d.layers.layerHeightMm) && d.pattern.fromLayer >= 1 && d.pattern.toLayer >= d.pattern.fromLayer);
   const target = shape.state.steps.find((x) => x.id === burst);
   assert.deepEqual([target.undoneParts, target.undone], [['shape'], false]);
   const added = shape.state.steps.at(-1);

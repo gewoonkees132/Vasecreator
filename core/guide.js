@@ -13,7 +13,8 @@ import { MAX_BITMAP_CELLS } from './patterns.js';
 /** @typedef {{ height_mm?: number, width_mm?: number, depth_mm?: number }} SizeArgument */
 
 // 3 since the review of 2026-11-30: how to write a drawing (#8), the limits (#9), notes beside warnings (#11), no base to start (#13).
-// 4: a drawing written as rows, top row first, and the reason a drawing is refused (#8); every answer's numbers (#8, #9).
+// 4: a drawing written as rows, top row first, and the reason a drawing is refused (#8); every answer's numbers (#8, #9);
+// the Pattern's range in wall layers, pattern.fromLayer and pattern.toLayer (#20, design version 7).
 export const GUIDE_VERSION = 4;
 
 // Sent with initialize / server/discover, so an AI knows to call get_guide.
@@ -50,7 +51,8 @@ export const EXAMPLES = Object.freeze([
     from: 'Petal bowl',
     // Shallow and wide-spaced: the bowl flares, so a finer knit is finer
     // than the bead can print.
-    changes: { pattern: { drawing: 'lib:knit@1', fromMm: 45, toMm: 90, depthMm: 2, density: { spacingMm: 5 } } },
+    // Wall layers 10 to 18 of the bowl's 18: from 45 mm up to the rim, at 5 mm layers.
+    changes: { pattern: { drawing: 'lib:knit@1', fromLayer: 10, toLayer: 18, depthMm: 2, density: { spacingMm: 5 } } },
   },
   {
     ask: 'Diagonal steps I drew myself, all the way up',
@@ -114,7 +116,7 @@ const LIMIT_NOTES = Object.freeze([
   'numbers.limits in every answer with a pot gives the limits that follow the bead and the layer height, worked out for that pot.',
   'Some limits follow the bead width (layers.beadWidthMm): a point of the outline has a radius of at least two bead widths; pattern.depthMm is at most two thirds of a bead width; pattern.density.spacingMm is half a bead width to three, on the Pattern\'s average layer.',
   `The outline has ${MIN_KNOTS} to ${MAX_KNOTS} points, a layer height apart at least, each with z from 0 to ${LIMITS.knotZ.max} mm and r up to ${LIMITS.knotR.max} mm. The first is at z 0 and the last at the height.`,
-  'pattern.fromMm and pattern.toMm lie inside the height, a layer height apart at least.',
+  'pattern.fromLayer and pattern.toLayer are wall layers, counted from 1 at the bottom of the wall (above a base) to numbers.wallLayers at the rim; From is no higher than To. Layer n reaches up to (numbers.baseLayers + n) × layers.layerHeightMm.',
   'A layer height between 0.3 and 0.65 of the bead width is usual; outside it the pot warns.',
   'rules.restShare sets how far the pot may lean: with a quarter of a bead resting, 8 mm beads and 5 mm layers lean up to about 50° from upright.',
 ]);

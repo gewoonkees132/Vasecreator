@@ -23,7 +23,7 @@ import { PROTOCOL_VERSION, QUIET_MS, applyFields, cleanFields, fieldsBetween } f
 /**
  * @typedef {{ id: number, hand: string, by: By, kind: 'start' | 'burst' | 'undo', summary: string,
  *   firstSeq: number, lastSeq: number, startedAt: number, lastAt: number, open: boolean, undone: boolean,
- *   undoneParts?: Part[], refit?: { fromMm: number, toMm: number }, parts: Part[], lines: { part: Part, lines: string[] }[], corrections: KeptCorrection[],
+ *   undoneParts?: Part[], refit?: { fromLayer: number, toLayer: number }, parts: Part[], lines: { part: Part, lines: string[] }[], corrections: KeptCorrection[],
  *   before?: object, after?: object }} Step
  */
 /**
@@ -529,7 +529,7 @@ function takeBack(current, target, wants, refit) {
   if (refitted) setHeight(back, height.was);
   for (const { path, was } of going) setAt(back, path, structuredClone(was));
   const design = normaliseDesign(back);
-  if (refitted && design.pattern) target.refit = { fromMm: design.pattern.fromMm, toMm: design.pattern.toMm };
+  if (refitted && design.pattern) target.refit = { fromLayer: design.pattern.fromLayer, toLayer: design.pattern.toLayer };
   return { design, kept };
 }
 

@@ -88,15 +88,51 @@ export function slantPerFacet(design) {
 }
 
 /**
- * Where a new Pattern runs (§3.4): from 8 mm to 10 mm below the rim.
+ * The pot's layers: all of them, the base's, and the wall's above it (#20:
+ * the Pattern's range counts wall layers from 1).
+ * @param {{ form: { height: number }, layers: { layerHeightMm: number }, base: { layers: number } }} d
+ * @returns {{ layers: number, base: number, wall: number }}
+ */
+export function layerCounts(d) {
+  const layers = Math.max(1, Math.round(d.form.height / d.layers.layerHeightMm));
+  const base = wholePairs(d.base.layers, layers);
+  return { layers, base, wall: layers - base };
+}
+
+/**
+ * The wall layers a range in mm prints on, by the rule before version 7: a
+ * layer is in it when its middle, (i + ½)·h, lies between From and To
+ * (with From at most a layer under To and To at most the height), and never
+ * a base layer. How a saved design keeps its Pattern on the same layers.
+ * @param {object} d with the height, the layer height and the base
+ * @param {number} fromMm
+ * @param {number} toMm
+ * @returns {{ fromLayer: number, toLayer: number }}
+ */
+export function layersOfRange(d, fromMm, toMm) {
+  const h = d.layers.layerHeightMm;
+  const { layers, base, wall } = layerCounts(d);
+  let to = Math.min(Math.max(toMm, 0), d.form.height);
+  let from = Math.max(fromMm, 0);
+  if (from > to) [from, to] = [to, from];
+  from = Math.min(from, Math.max(to - h, 0));
+  const first = Math.max(base, Math.ceil(from / h - 0.5 - 1e-9));
+  const last = Math.min(layers - 1, Math.floor(to / h - 0.5 + 1e-9));
+  const fromLayer = Math.min(Math.max(first - base + 1, 1), Math.max(wall, 1));
+  return { fromLayer, toLayer: Math.max(last - base + 1, fromLayer) };
+}
+
+/**
+ * Where a new Pattern runs (§3.4): from 8 mm to 10 mm below the rim, as the
+ * wall layers those heights print on (#20).
  * @param {object} design normalised
- * @returns {{ fromMm: number, toMm: number }}
+ * @returns {{ fromLayer: number, toLayer: number }}
  */
 export function defaultPatternRange(design) {
   const H = design.form.height;
   const h = design.layers.layerHeightMm;
   const toMm = Math.max(H - 10, h);
-  return { fromMm: Math.min(8, Math.max(toMm - h, 0)), toMm };
+  return layersOfRange(design, Math.min(8, Math.max(toMm - h, 0)), toMm);
 }
 
 /**
@@ -167,8 +203,8 @@ export function extraPoints(softenCells, nodes, perimeterMaxMm, beadWidthMm, max
 
 /**
  * Which layers the Pattern prints on and how many nodes each gets (D40, D41):
- * the wall layers whose middle, (i + ½)·h, lies in From–To (never the base),
- * and N = repeats × columns from the density, measured on their average (#14).
+ * wall layers fromLayer to toLayer, counted from 1 above the base (#20), and
+ * N = repeats × columns from the density, measured on their average (#14).
  * @param {object} design normalised, with a Pattern
  * @param {object | null} recipe its drawing
  * @param {{ profile: { at(z: number): number }, unitPerimeter: number, layerCount: number,
@@ -178,8 +214,9 @@ function patternLayout(design, recipe, { profile, unitPerimeter, layerCount, bas
   const p = design.pattern;
   const h = design.layers.layerHeightMm;
   const w = design.layers.beadWidthMm;
-  let first =Math.max(baseLayers, Math.ceil(p.fromMm / h - 0.5 - 1e-9));
-  const last = Math.min(layerCount - 1, Math.floor(p.toMm / h - 0.5 + 1e-9));
+  // The range counts wall layers from 1 (#20): wall layer 1 is layer baseLayers.
+  let first = baseLayers + p.fromLayer - 1;
+  const last = Math.min(layerCount - 1, baseLayers + p.toLayer - 1);
   if (first > last) first = last + 1;
   const columns = recipe ? recipe.columns : 1;
   const rows = recipe ? recipe.rows : 1;
