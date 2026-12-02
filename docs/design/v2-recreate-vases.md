@@ -1,7 +1,7 @@
 # Vasecreator v2: recreating two vases (Facets and Slant)
 
 - **Date:** 2026-11-26
-- **Status:** Owner decisions D69–D72 (2026-11-26, after the first round of renders). Built on `t3/recreate-vases` (§6). The preview's light and bead shape were built by a separate agent at the owner's request and merged in (§5.4, §6.3). Not pushed.
+- **Status:** Owner decisions D69–D72 (2026-11-26, after the first round of renders). Built on `t3/recreate-vases` (§6). The preview's light and bead shape were built by a separate agent at the owner's request and merged in (§5.4, §6.3). Not pushed. **Slant is in degrees since D112** (the review of 2026-11-30, issue #19, built 2026-12-02): it revises D70, and D72 for an even slant (§6.4). Where the text below speaks of cells a layer, read it as history.
 - **Builds on:** [`v2-pattern-studio.md`](v2-pattern-studio.md) (the Pattern, D35–D68) and [`v2-design-brainstorm.md`](v2-design-brainstorm.md) (the Morph, §9.6, D23).
 - **Code:** everything lives in `v2/`, and paths below are relative to it.
 
@@ -71,16 +71,19 @@ The vases were built in the running app through the same store edits the control
 - **Range.** −8 to 8 cells a layer, in quarter cells. The readout gives the lines' angle from the bead size and the spacing.
 - **What stays.** One row is still one layer and one cell is still one node (D35, D58), so the 2D editor, Soften, Fade and the hidden seam keep their meaning.
 - **Trade-off.** The angles come in steps. With 2 mm nodes and 5 mm layers they are 68°, 51°, 40° and 32° at 1, 2, 3 and 4 cells.
+- **Revised by D112** (issue #19). The owner, 2026-11-30: "the slant feature only seems to work on 0, 1 or −1". On a drawing 2 or 4 cells wide a move of 2 or 4 cells lands the drawing on itself, and fractions move in uneven stairs. Slant is now a turn round the pot in degrees a layer, from −8° to 8°, smooth, so the points lean (§6.4).
 
 **D71: Slant per facet.**
 - **How it works.** With the Facets map on, the Pattern can take a different slant on each face. *Different on each facet* picks, per face, a slant between Slant and *To*, fixed by the Facets layout (its Shuffle).
 - **What you see.** Within a face the lines are continuous. At a face's edge they change direction, as in the photo.
 - **When it applies.** Without Facets the toggle doesn't show and the even Slant applies.
+- **Since D112** Slant and *To* are set in degrees; each face still moves its drawing in whole cells (§6.4).
 
 **D72: The seam with Slant.**
 - **Even slant.** The seam column moves with the slant, so every layer still starts on the same column of the drawing (D65, D66) and the seam is a slanted line.
 - **Slant per facet.** The seam stays at one place round the pot, on a node, as a straight line. The drawing slides under it by a different amount in each face, so the hidden seam's quiet column holds only on the range's first layer.
 - **Ramp.** The ramp is unchanged: a layer starts on the row below at the same place (D60), and that row already carries its own shift.
+- **Even slant revised by D112** (issue #19). The owner: "the seam should be corrected for it". The seam turns with the drawing, so it is one slanted line along one column with no sideways step, and a slanted Pattern's ramp is at least four times its turn a layer (§6.4). Per facet stands.
 
 ## 4. Data model (design version 5, no migration)
 
@@ -95,6 +98,7 @@ The vases were built in the running app through the same store edits the control
 - `normaliseDesign` fills `facets` for the Facets map and drops it for every other map. `slant` is always filled.
 - Older files have no `slant` and get `{ cells: 0, perFacet: false, toCells: 0 }`.
 - Saved Pattern setups (My patterns, D48) carry the slant with their other settings.
+- **Since D112** (design version 7) the slant is `{ "degrees": 0, "perFacet": false, "toDegrees": 0 }`, each from −8 to 8. A slant saved in cells gets the degrees that lean as far (§6.4).
 
 ## 5. Left open, and later
 
@@ -132,3 +136,15 @@ The vases were built in the running app through the same store edits the control
 - **The beads.** Each bead follows a smooth curve through the toolpath points, with a rounder cross-section. Sharp zigzags join into round bumps, and the grooves are shaded in the shader.
 - **What it showed.** With it, the bottle's ribs and the planter's facets and per-facet hatching read at the normal 3/4 view. So does the 1.6 mm hatching, which stays within the rules.
 - **Speed.** Frames take up to about 2.8× more GPU time on desktop, still under 2 ms. It hasn't been checked on a phone yet.
+
+### 6.4 Slant in degrees (D112, issue #19, built 2026-12-02, `8dac91f`)
+
+- **What changed.** `pattern.slant` is `{ degrees, perFacet, toDegrees }`, from −8° to 8° a layer. The panel's Slant and *To* sliders and the dock's dials are in degrees, and the readout says, for example, "Lines lean right at 51° · 2° a layer".
+- **How it turns.** Wall layer k from From is turned round by k × the slant. Its points, the toolpath's grid and the Pattern's value turn with it, so the points lean instead of standing one above the other, and stripes are straight sloping lines, not stairs. Every value from −8° to 8° leans differently, on a 2-cell rib too.
+- **The seam** turns along. It stays on one column of the drawing, one slanted line with no sideways step; Hidden keeps the quietest column (D66). Above and below the Pattern it walks back to its own place as before, a bead width a layer at most.
+- **The ramp.** A slanted Pattern's ramp is at least four times its turn a layer, so the gap to the bead below stays between 0.75 and 1.25 of a layer on the wall's body. On the first and last four wall layers, where the climb also grows and shrinks (D68), a strong slant takes a few points at the seam a little past that: 0.62–1.39 of a layer on the presets at ±8° with a shallow Pattern. The gap test measures against the bead below at its nearest place, since a slanted layer's points lie between the points of the one below.
+- **Per facet (D71).** The points stay put, and each face reads the column its own turn brings over it, in whole cells. The seam holds (D72).
+- **Saved slants.** A slant saved in cells gets the degrees that lean as far on the Pattern's average layer, held to ±8°, without a correction. A setup in My patterns keeps its cells until it is applied to a pot.
+- **The 2D editor and the swatches** show the drawing unslanted; the pot shows the lean.
+- **From #19's "To work out" list,** the build answered the ramp and the gap (above) and left the editor unslanted. The change of rows over the ramp (D60) between two turned rows, and the bridging note, which compares a point with the layer below at the same place round the pot, have no change of their own; they are for the owner's check.
+- **Tests.** `test/facets-slant.test.js` and `test/toolpath.test.js`; 751 pass. The golden G-code did not change.
