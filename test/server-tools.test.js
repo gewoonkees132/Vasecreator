@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { TOOLS, TOOL_NAMES, callTool, newRoomId } from '../server/tools.js';
 import { EXAMPLES, SERVER_INSTRUCTIONS } from '../core/guide.js';
 import { normaliseDesign } from '../core/design.js';
+import { patternReadout } from '../core/layer-pattern.js';
 import { readLinkHash } from '../core/link.js';
 import { designLink, unpackDesign } from '../store/link.js';
 import { memoryRooms } from './support/memory-rooms.js';
@@ -398,4 +399,28 @@ test('a limit that cannot be asked does not stop a pot', async () => {
   const a = await call(c, 'start_design', {});
   assert.equal(a.isError, undefined);
   assert.equal((await call(c, 'get_design', { room: a.s.room })).isError, undefined);
+});
+test('every answer with a pot carries the pot\'s own numbers, and its Pattern\'s grid (#8, #9)', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  const n = a.s.numbers;
+  // The Classic vase: 170 mm at 5 mm layers on an 8 mm bead, no base.
+  assert.deepEqual([n.beadWidthMm, n.layerHeightMm, n.layers, n.baseLayers, n.wallLayers], [8, 5, 34, 0, 34]);
+  assert.deepEqual(n.limits, { leanMm: 6, leanDeg: 50.2, radiusMinMm: 16, patternDepthMaxMm: 5.33, spacingMm: { min: 4, max: 24 } });
+  assert.equal(n.grid.layers, 34);
+  assert.ok(Math.abs(n.grid.cellMm.round - 8) < 0.2, String(n.grid.cellMm.round));
+  assert.match(n.grid.text, /^\d+ points round × 34 layers; one cell is [\d.]+ mm round × 5 mm high$/);
+  assert.equal(n.pattern, undefined);
+  const b = await call(c, 'change_design', { room: a.s.room, changes: { pattern: { drawing: 'lib:knit@1' } }, summary: 'Knit' });
+  const p = b.s.numbers.pattern;
+  const now = await call(c, 'get_design', { room: a.s.room });
+  assert.deepEqual(now.s.numbers.pattern, p, 'get_design carries them too');
+  const readout = patternReadout(normaliseDesign(now.s.design), library);
+  assert.deepEqual([p.pointsRound, p.layers, p.tilesRound, p.tileColumns, p.tileRows], [readout.nodes, readout.layers, readout.repeats, readout.columns, readout.rows]);
+  assert.equal(p.cellMm.high, 5);
+  assert.ok(p.cellMm.roundNarrowest <= p.cellMm.round && p.cellMm.round <= p.cellMm.roundWidest);
+  assert.match(p.text, /points round × \d+ layers; one cell is .* the tile \(\d+ × \d+ cells\) goes \d+ times round and [\d.]+ times up$/);
+  // The numbers follow the bead: a 12 mm bead leans further and draws deeper.
+  const d = await call(c, 'change_design', { room: a.s.room, changes: { layers: { beadWidthMm: 12 } }, summary: 'Wider bead' });
+  assert.deepEqual([d.s.numbers.limits.leanMm, d.s.numbers.limits.patternDepthMaxMm, d.s.numbers.limits.spacingMm.min], [9, 8, 6]);
 });

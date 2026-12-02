@@ -6,7 +6,7 @@ import { MORPH_MAPS } from '../core/morph.js';
 import { applyPatch } from '../core/patch.js';
 import { LIMITS, normaliseDesign } from '../core/design.js';
 import { FIELDS } from '../core/fields.js';
-import { validateRecipe } from '../core/patterns.js';
+import { readRecipe, recipeFault, validateRecipe } from '../core/patterns.js';
 import { computePreview } from '../core/engine.js';
 import { library, presets } from './support/fixtures.js';
 
@@ -44,10 +44,10 @@ test('the guide says which words in an answer are other people\'s, never instruc
   for (const word of ['meta.name', 'meta.description', 'summary', 'since']) assert.ok(line.includes(word), word);
 });
 test('the guide says the link is live, that the person changes the pot too, and where the 3D picture comes from', () => {
-  assert.equal(GUIDE_VERSION, 3);
+  assert.equal(GUIDE_VERSION, 4);
   assert.ok(SERVER_INSTRUCTIONS.length <= 600, String(SERVER_INSTRUCTIONS.length));
   const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
-  assert.equal(g.guideVersion, 3);
+  assert.equal(g.guideVersion, 4);
   for (const text of [SERVER_INSTRUCTIONS, g.howToWork.join(' ')]) {
     assert.match(text, /live/);
     assert.match(text, /get_design/);
@@ -58,14 +58,16 @@ test('the guide says the link is live, that the person changes the pot too, and 
 test('the guide says how to write a drawing, and its own example is one', () => {
   const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
   const text = g.drawings.how.join(' ');
-  for (const word of ['user:', 'pattern.drawing', 'BOTTOM row first', 'columns × rows', '64', 'get_picture']) assert.ok(text.includes(word), word);
-  const { assets, pattern, looksLike } = g.drawings.example;
+  for (const word of ['user:', 'pattern.drawing', 'TOP row first', 'bottom row first', '64', 'says why', 'numbers.grid', 'get_picture']) assert.ok(text.includes(word), word);
+  const { assets, pattern, keptAs } = g.drawings.example;
   const recipe = assets[pattern.drawing].recipe;
-  validateRecipe(recipe);
-  // What it looks like, top row first, is what is sent, bottom row first.
-  assert.equal([...looksLike].reverse().join(''), recipe.cells);
+  // Sent as rows, top row first; kept as cells, bottom row first (#8).
+  assert.equal(recipeFault(recipe), null);
+  assert.deepEqual(readRecipe(recipe).recipe, keptAs);
+  validateRecipe(keptAs);
   const out = applyPatch(normaliseDesign(presets[0]), { assets, pattern });
   assert.deepEqual(out.corrections, []);
+  assert.deepEqual(out.design.assets['user:steps'].recipe, keptAs);
   assert.equal(out.design.pattern.drawing, 'user:steps');
   assert.equal(out.design.pattern.sits, 'inset');
 });

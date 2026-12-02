@@ -106,7 +106,7 @@ export const FIELDS = Object.freeze([
     options: INNER_WALLS, optionLabels: { smooth: 'Smooth', followPattern: 'Follows pattern' },
   }),
 
-  f('assets', 'Drawings and images', 'assets', null, 'Your own drawings (user:...) and images (img:...), each under its own id.'),
+  f('assets', 'Drawings and images', 'assets', null, 'Your own drawings (user:...) and images (img:...), each under its own id. A drawing is { "kind": "recipe", "name": ..., "recipe": { "kind": "bitmap", "rows": [...] } }, its rows top row first (get_guide, drawings).'),
 ]);
 
 const BY_PATH = new Map(FIELDS.map((x) => [x.path, x]));

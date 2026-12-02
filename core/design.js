@@ -19,7 +19,7 @@
 import { DENSITY_FACES, DEFAULT_POINTS, DEFAULT_SITS, DEPTH_BEADS, FADE_SHAPES, PATTERN_SITS, SPACING_BEADS, defaultPatternRange, defaultSpacingMm } from './layer-pattern.js';
 import { createProfile } from './profile.js';
 import { BASE_PATTERNS, basePairs } from './base-infill.js';
-import { validateRecipe } from './patterns.js';
+import { readRecipe, recipeFault } from './patterns.js';
 import { FACETS_DEFAULTS, FACETS_MAP, FACETS_MIN_AROUND, MORPH_DEFAULTS, isMorphMap } from './morph.js';
 import { PI, datan } from './math.js';
 
@@ -206,29 +206,55 @@ function normaliseKnots(input, height, h, rMin, fallbackKnots) {
 const HASH = /^[0-9a-f]{16}$/;
 const assetName = (name, fallback) => (typeof name === 'string' && name.trim() ? name.trim().slice(0, 80) : fallback);
 
+/**
+ * Why an entry of design.assets is dropped, in words an AI can act on (#8),
+ * or null when it is kept. The one rule normaliseAssets and the corrections
+ * share, so the reason given is the reason it went.
+ * @param {string} key
+ * @param {unknown} entry
+ * @returns {string | null}
+ */
+export function assetFault(key, entry) {
+  if (!isObject(entry)) return 'an entry of assets is an object: { "kind": "recipe", "name": …, "recipe": … }';
+  if (key.length > 80) return 'an id is at most 80 characters';
+  if (entry.kind === 'recipe') {
+    if (!key.startsWith('user:') || key.length <= 5) return 'a drawing of your own goes under an id that starts with "user:"';
+    return recipeFault(entry.recipe);
+  }
+  if (entry.kind === 'image') {
+    const ok = typeof entry.hash === 'string' && HASH.test(entry.hash) && key === `img:${entry.hash}`
+      && Number.isInteger(entry.width) && Number.isInteger(entry.height) && entry.width > 0 && entry.height > 0;
+    return ok ? null : 'not an image Vasecreator has: images come from the app itself';
+  }
+  return 'kind must be "recipe" (a drawing of your own)';
+}
+
+/**
+ * An entry of design.assets as it is kept, or null when assetFault drops it:
+ * a drawing sent as rows (#8) is kept as cells, bottom row first.
+ * @param {string} key
+ * @param {unknown} entry
+ */
+export function readAsset(key, entry) {
+  if (assetFault(key, entry)) return null;
+  if (entry.kind === 'recipe') {
+    return { kind: 'recipe', name: assetName(entry.name, 'My pattern'), recipe: structuredClone(readRecipe(entry.recipe).recipe) };
+  }
+  return { kind: 'image', name: assetName(entry.name, 'Image'), hash: entry.hash, width: entry.width, height: entry.height };
+}
+
 // design.assets (ARCHITECTURE.md, phase 2): 'user:…' recipes that evaluate,
 // 'img:<hash>' image references with a positive size. Anything else is
-// dropped; at most MAX_ASSETS entries are kept.
+// dropped (assetFault says why); at most MAX_ASSETS entries are kept.
 function normaliseAssets(input) {
   const out = {};
   if (!isObject(input)) return out;
   let count = 0;
   for (const [key, entry] of Object.entries(input)) {
     if (count >= MAX_ASSETS) break;
-    if (!isObject(entry) || key.length > 80) continue;
-    if (entry.kind === 'recipe' && key.startsWith('user:') && key.length > 5) {
-      try {
-        validateRecipe(entry.recipe);
-      } catch {
-        continue;
-      }
-      out[key] = { kind: 'recipe', name: assetName(entry.name, 'My pattern'), recipe: structuredClone(entry.recipe) };
-    } else if (entry.kind === 'image' && typeof entry.hash === 'string' && HASH.test(entry.hash) && key === `img:${entry.hash}`
-      && Number.isInteger(entry.width) && Number.isInteger(entry.height) && entry.width > 0 && entry.height > 0) {
-      out[key] = { kind: 'image', name: assetName(entry.name, 'Image'), hash: entry.hash, width: entry.width, height: entry.height };
-    } else {
-      continue;
-    }
+    const kept = readAsset(key, entry);
+    if (!kept) continue;
+    out[key] = kept;
     count++;
   }
   return out;

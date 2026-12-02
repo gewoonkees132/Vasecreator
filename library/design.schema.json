@@ -571,7 +571,7 @@
     },
     "assets": {
       "title": "Drawings and images",
-      "description": "Your own drawings (user:...) and images (img:...), each under its own id.",
+      "description": "Your own drawings (user:...) and images (img:...), each under its own id. A drawing is { \"kind\": \"recipe\", \"name\": ..., \"recipe\": { \"kind\": \"bitmap\", \"rows\": [...] } }, its rows top row first (get_guide, drawings).",
       "type": "object"
     }
   },

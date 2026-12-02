@@ -13,6 +13,7 @@ import { computePreview } from '../core/engine.js';
 import { PARTS, PART_NAMES, fieldAt, partOf } from '../core/fields.js';
 import { findDrawing } from '../core/layer-pattern.js';
 import { applyPatch, leafDiff, setAt, valueAt } from '../core/patch.js';
+import { potNumbers } from '../core/numbers.js';
 import { drawingView, sideView } from '../core/picture.js';
 import { PROTOCOL_VERSION, QUIET_MS, applyFields, cleanFields, fieldsBetween } from '../core/wire.js';
 
@@ -211,6 +212,8 @@ function pot(s, env) {
     // Warnings are to fix; notes (severity 'info': the Pattern bridges, #11) are to know.
     warnings: preview.warnings.filter((w) => w.severity !== 'ok' && w.severity !== 'info').map(({ id, severity, message }) => ({ id, severity, message })),
     notes: preview.warnings.filter((w) => w.severity === 'info').map(({ id, message }) => ({ id, message })),
+    // The pot's own limits and grid (#8, #9), so an AI draws to size and stays inside them.
+    numbers: potNumbers(s.design, env.library),
     seq: s.seq,
     protocol: PROTOCOL_VERSION,
   };

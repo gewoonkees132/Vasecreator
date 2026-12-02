@@ -3,7 +3,7 @@
 // that corrects; this compares what was asked with what normaliseDesign made,
 // leaf by leaf, and names the rule in design.js behind each difference.
 
-import { LIMITS, MAX_KNOTS, MIN_KNOTS, normaliseDesign } from './design.js';
+import { LIMITS, MAX_ASSETS, MAX_KNOTS, MIN_KNOTS, assetFault, normaliseDesign, readAsset } from './design.js';
 import { fieldAt, formatNumber, withUnit } from './fields.js';
 import { FACETS_MAP, FACETS_MIN_AROUND } from './morph.js';
 
@@ -148,9 +148,11 @@ export function normaliseDesignReport(json) {
     }
     if (keys.length === 2 && keys[0] === 'assets') {
       const made = design.assets[keys[1]];
-      if (!same(asked, made)) {
-        corrections.push({ path, asked, made, reason: made === undefined ? 'not a drawing or image Vasecreator can read' : 'not allowed here' });
-      }
+      // A drawing sent as rows (#8) is kept as cells: what it was read as is what was asked.
+      if (same(asked, made) || (made !== undefined && same(readAsset(keys[1], asked), made))) continue;
+      const reason = made !== undefined ? 'not allowed here'
+        : assetFault(keys[1], asked) ?? `at most ${MAX_ASSETS} drawings and images`;
+      corrections.push({ path, asked, made, reason });
       continue;
     }
     // A key holding a dot only looks like a field's path: normaliseDesign reads nested keys.

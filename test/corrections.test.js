@@ -72,7 +72,7 @@ test('the rest of the reasons', () => {
   assert.equal(one({ form: { morph: { map: FACETS_MAP, repeats: 2 } } }, 'form.morph.repeats').reason, 'facets need at least 3 around');
   assert.equal(one({ form: { morph: { map: 'lib:nothing@1' } } }, 'form.morph').reason, 'not a morph Vasecreator knows');
   assert.deepEqual(one({ assets: { 'user:x': { kind: 'recipe' } } }, 'assets.user:x'),
-    { path: 'assets.user:x', asked: { kind: 'recipe' }, made: undefined, reason: 'not a drawing or image Vasecreator can read' });
+    { path: 'assets.user:x', asked: { kind: 'recipe' }, made: undefined, reason: 'recipe must be an object: { "kind": "bitmap", "rows": [...] }' });
   assert.equal(normaliseDesignReport({ pattern: null, form: { morph: null } }).corrections.length, 0);
 });
 test('points that cannot all be kept are one correction', () => {
@@ -122,4 +122,20 @@ test('hostile shapes never make the report throw where normaliseDesign does not'
   assert.equal(one(parsed, 'a.a.a.a.a.a').made, undefined);
   assert.equal(one({ pattern: 5 }, 'pattern').reason, 'a pattern needs a drawing');
   assert.equal(one({ form: 5 }, 'form').reason, 'not part of a design');
+});
+test('a drawing sent as rows is no correction, and a dropped one says why (#8)', () => {
+  const rows = { kind: 'recipe', name: 'Steps', recipe: { kind: 'bitmap', rows: ['+0', '0-'] } };
+  const kept = normaliseDesignReport({ assets: { 'user:steps': rows }, pattern: { drawing: 'user:steps' } });
+  assert.deepEqual(kept.corrections, []);
+  assert.equal(kept.design.assets['user:steps'].recipe.cells, '0-+0');
+  const reason = (key, entry) => normaliseDesignReport({ assets: { [key]: entry } }).corrections.find((c) => c.path === `assets.${key}`)?.reason;
+  assert.equal(reason('user:bad', { kind: 'recipe', recipe: { kind: 'bitmap', rows: ['+0+', '0+'] } }), 'row 1 has 3 cells, row 2 has 2: every row needs the same number');
+  assert.equal(reason('waves', rows), 'a drawing of your own goes under an id that starts with "user:"');
+  assert.equal(reason('user:w', { kind: 'drawing', recipe: rows.recipe }), 'kind must be "recipe" (a drawing of your own)');
+  assert.equal(reason('user:w', 'x'), 'an entry of assets is an object: { "kind": "recipe", "name": …, "recipe": … }');
+  const many = Object.fromEntries(Array.from({ length: 33 }, (_, i) => [`user:${i}`, rows]));
+  assert.equal(normaliseDesignReport({ assets: many }).corrections.find((c) => c.path === 'assets.user:32').reason, 'at most 32 drawings and images');
+  // In words, the reason is what the AI reads.
+  const words = correctionText(normaliseDesignReport({ assets: { 'user:bad': { kind: 'recipe', recipe: { kind: 'bitmap', columns: 2, rows: 1, cells: '+x' } } } }).corrections[0]);
+  assert.match(words, /only \+ 0 - are cells: cells has "x" at character 2$/);
 });

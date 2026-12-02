@@ -121,14 +121,14 @@ export const TOOLS = Object.freeze([
   {
     name: 'get_design',
     title: 'Look at the pot',
-    description: 'The pot as it is now: the design, its size, its warnings, what others changed since you last looked, and whether the person has the pot open (openInBrowser).',
+    description: 'The pot as it is now: the design, its size, its warnings and notes, its numbers (the limits for its bead and layers, and its grid), what others changed since you last looked, and whether the person has the pot open (openInBrowser).',
     inputSchema: { type: 'object', properties: { room: ROOM, your_name: YOUR_NAME }, required: ['room'] },
     annotations: READ_ONLY,
   },
   {
     name: 'change_design',
     title: 'Change the pot',
-    description: 'Change the pot. changes holds only the fields to change, in the shape of the design schema. size sets the height, and the width and depth as the Width and Depth controls set them: the wall\'s centre line at its widest. Returns what changed, every correction Vasecreator made and the warnings. controls in the answer are the Height, Width and Depth controls\' numbers; size in the answer is the outer size, a little larger. Send done: true when this round is finished.',
+    description: 'Change the pot. changes holds only the fields to change, in the shape of the design schema. size sets the height, and the width and depth as the Width and Depth controls set them: the wall\'s centre line at its widest. Returns what changed, every correction Vasecreator made, the warnings and the pot\'s numbers. controls in the answer are the Height, Width and Depth controls\' numbers; size in the answer is the outer size, a little larger. Send done: true when this round is finished.',
     inputSchema: {
       type: 'object',
       properties: {
