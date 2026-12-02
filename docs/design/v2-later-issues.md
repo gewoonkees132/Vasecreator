@@ -11,6 +11,25 @@ How to use it:
 - "Design §" means `docs/design/v2-design-brainstorm.md`. "Research §" means `docs/research/toolpath-foundation.md`. File paths are relative to `v2/`.
 - Suggested labels: `enhancement`, `verification`, and the area labels `core`, `ui`, `printer`, `renderer`, `store`. Create them once before posting.
 - Every UI item has to work on desktop and on a mid-range Android phone in Chrome before it counts as done (D3).
+- The numbers here are the drafts' own, not GitHub's issue numbers: draft 18 is not GitHub issue #18.
+
+## The review's issues (#18–#26) against these drafts
+
+The review of 2026-11-30 (design §3, D101–D112) opened GitHub issues #8 to #27. This is how #18 to #26 compare with these drafts: #18 and #21 to #26 are still to decide, and #19 and #20 were built on 2026-12-02. The drafts keep their text, with a note on top where an issue touches them.
+
+| GitHub issue | Drafts it touches | How |
+|---|---|---|
+| #18, the seam on the first and last wall layers | 16, 6 | 16 checks the first four wall layers above the base (`RAMP_IN_LAYERS`) on a printer; #18 changes how those layers print. Of #18's candidates, a bead that grows in height varies the layer thickness as 6 does, and a ramp as long as the lap comes near the continuous spiral that D10 and 6 leave out. |
+| #19, Slant in degrees (built) | none | |
+| #20, the Pattern's range in layers (built) | 10 | 10 says warnings give heights in mm, never layers (D7, D15). That still holds: D111 makes an exception for the Pattern's From and To only. |
+| #21, a Morph of your own | 18, 13, 19 | #21's bitmap is the size of the pot's own grid, one cell a point round and one row a layer: the same whole-wall grid as 18, with the same open question (what happens to it when the grid changes). The paint brush (D79–D87, removed) took up 18 in another form. 13 samples a mesh into a radius per height and angle, which a Morph of your own could carry. 19 turns an image into a drawing; making a Morph of your own from an image is still to work out in #21. |
+| #22, a Morph generator | none | |
+| #23, pictures for the AI | 18 | The wall rolled out flat is a picture of the same whole-wall grid as 18's editor. |
+| #24, the solid export (STL), and STEP | none | It reviews what GitHub issue #7 built. |
+| #25, separate history tracks | none | |
+| #26, the starters under the new standards | none | |
+
+One more: #27 asks for a 2–3 m pot on a mid-range phone (D103); that falls under 15's budgets.
 
 ---
 
@@ -204,6 +223,8 @@ Design D27, §10, §15.4, §16 (Q3); research §5.4 (stage 5b), §11.3 (Q3), [P3
 ---
 
 ## 6. Slight non-planarity
+
+> **Touched by GitHub issue #18** (2026-11-30, open): one of its candidates for the first and last wall layers is a bead that grows in height, a layer thickness that varies as this draft's does. See the table at the top.
 
 **Title:** Slight non-planarity
 **Labels:** `enhancement`, `core`, `ui`
@@ -468,6 +489,8 @@ Design D3, §15.4, §16 (Q12); research §8.1, §8.2, §8.8, §11.3 (Q12), [E15]
 
 ## 13. Mesh import
 
+> **Touched by GitHub issue #21** (2026-11-30, open): a Morph of your own, a bitmap the size of the pot's grid, could carry what this draft samples from a mesh. See the table at the top.
+
 **Title:** Mesh import
 **Labels:** `enhancement`, `core`, `ui`
 
@@ -580,6 +603,8 @@ Design D3, D22, C11, §15; research §10.3, D3; `ARCHITECTURE.md` (Status, Rende
 
 ## 16. Verify the generic gantry G-code on a real clay printer
 
+> **Touched by GitHub issue #18** (2026-11-30, open), which may change how the first and last wall layers print at the seam. Since D104 the presets' golden files have no base; the two plain cylinders keep theirs. See the table at the top.
+
 **Title:** Verify the generic gantry G-code on a real clay printer
 **Labels:** `verification`, `printer`, `core`
 
@@ -653,6 +678,8 @@ The bitmap Pattern (D35) is added on top of the Detailed morph everywhere in its
 
 ## 18. One-off edits on the whole wall
 
+> **Touched by GitHub issues #21 and #23** (2026-11-30, open): #21's Morph of your own is a bitmap of the whole wall, and #23's wall rolled out flat is a picture of it. The paint brush (D79–D87) took this draft up in another form and was removed the same day. See the table at the top.
+
 **Title:** One-off Pattern edits on the whole wall (a band, a signature, a single motif)
 **Labels:** `enhancement`, `core`, `ui`, `store`
 
@@ -681,6 +708,8 @@ The Pattern is one repeating tile (D46). Sometimes you want something that happe
 ```
 
 ## 19. Image to Pattern
+
+> **Touched by GitHub issue #21** (2026-11-30, open), where making a Morph of your own from an image is still to work out. See the table at the top.
 
 **Title:** Turn an image into a bitmap Pattern
 **Labels:** `enhancement`, `ui`, `core`

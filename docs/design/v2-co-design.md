@@ -1,7 +1,7 @@
 # Vasecreator v2: co-design with an AI
 
 - **Date:** 2026-11-27
-- **Status:** Written up after the brainstorm of 2026-11-27 and a builder's read. Slice 0 (the ground check) passed on the free plan; the numbers are in §4. Slice 1 (the ground and foundation: schema, corrections, history who/parts, design links, *Copy link*), slice 2 (the AI's address: server, rooms, the seven tools, the guide, the side view) and slice 3 (live co-design: the browser in the room, the Co-design button and card, the working note, the undo notice, the history marks, the real picture) are built and, since 2026-11-28, live on `main` at `vasecreator.com/v2/`, unlisted: the app with its Co-design button on Cloudflare Pages, and the Worker `vasecreator-ai` on `/v2/mcp` and `/v2/room/*`. Slice 3 passed the builder's check (the tests, nine scripted journeys on desktop and phone, the MCP inspector's client and Claude Code) and a final review; the owner's try and the owner's read of its wording follow the release, at the owner's choice. One departure from §6.3 stands until the owner rules on it: a burst that ends while the notice is open joins it instead of replacing what it shows. Slice 4 (discovery, held back) is built and switched off (`DISCOVERY_ON` is `false` in `v2/core/discovery.js`): every discovery file is made from code and none of them exists in the repository, nothing is listed anywhere, and [`v2-discovery-checklist.md`](v2-discovery-checklist.md) switches it on at the swap.
+- **Status:** Written up after the brainstorm of 2026-11-27 and a builder's read. Slice 0 (the ground check) passed on the free plan; the numbers are in §4. Slice 1 (the ground and foundation: schema, corrections, history who/parts, design links, *Copy link*), slice 2 (the AI's address: server, rooms, the seven tools, the guide, the side view) and slice 3 (live co-design: the browser in the room, the Co-design button and card, the working note, the undo notice, the history marks, the real picture) are built and, since 2026-11-28, live on `main` at `vasecreator.com/v2/`, unlisted: the app with its Co-design button on Cloudflare Pages, and the Worker `vasecreator-ai` on `/v2/mcp` and `/v2/room/*`. Slice 3 passed the builder's check (the tests, nine scripted journeys on desktop and phone, the MCP inspector's client and Claude Code) and a final review; the owner's try and the owner's read of its wording follow the release, at the owner's choice. One departure from §6.3 stands until the owner rules on it: a burst that ends while the notice is open joins it instead of replacing what it shows. Slice 4 (discovery, held back) is built and switched off (`DISCOVERY_ON` is `false` in `v2/core/discovery.js`): every discovery file is made from code and none of them exists in the repository, nothing is listed anywhere, and [`v2-discovery-checklist.md`](v2-discovery-checklist.md) switches it on at the swap. **Since the review of 2026-11-30** (§7.13): the guide is version 4, an answer carries `notes` beside `warnings` and the pot's `numbers`, the AI is told the limits up front (D110, which revises D90 in part), and the design is version 7 (D111).
 - **Builds on:** [`v2-design-brainstorm.md`](v2-design-brainstorm.md) (the "design" below), [`v2-guided-journey.md`](v2-guided-journey.md) (the five steps) and [`../../v2/ARCHITECTURE.md`](../../v2/ARCHITECTURE.md) (the contracts named here). The owner's decisions from this brainstorm are D88–D100, my calls C45–C73.
 - **Code:** everything lives in `v2/`. Paths below are relative to it unless they start with `/`.
 
@@ -25,7 +25,7 @@ Every change is tracked: who made it (a person or an AI) and which part of the p
 | --- | --- |
 | D88 | **Build it as a shared room on a small server** (§5, approach A): an address on the site that AIs talk to, which runs Vasecreator's own rule code. |
 | D89 | **Live co-design is the goal:** a person and an AI on one pot at the same time. **Free, no accounts.** |
-| D90 | **A published schema of the design file,** so an AI knows every field. The min and max numbers stay out of it for now. **The AI asks the person targeted questions that follow the schema** instead of guessing. |
+| D90 | **A published schema of the design file,** so an AI knows every field. The min and max numbers stay out of it for now. **The AI asks the person targeted questions that follow the schema** instead of guessing. **Revised in part by D110** (issue #9, 2026-11-30): the AI is told the limits up front, in `get_guide`, and each pot's own numbers in every answer. The schema still names none, and a value outside a limit is still corrected, never refused. |
 | D91 | **Corrections are told to the AI and shown to the person in the app.** When the app changes what was asked ("asked 400, made 300"), both hear it. What the app shows about AI stays out of sight for people who don't use one. |
 | D92 | **Track changes:** every step records who made it (a person or an AI) and which part it changed, **shape and pattern apart.** |
 | D93 | **Discovery is built now and switched on at the swap.** Until then nothing is listed anywhere and v2 stays "do not index". The owner: "this is very important to build perfectly and then release." |
@@ -55,7 +55,7 @@ Every change is tracked: who made it (a person or an AI) and which part of the p
 - An AI built into Vasecreator. The person brings their own AI; Vasecreator holds no AI keys and pays for no AI.
 - A chat inside Vasecreator. The talking happens in the person's AI chat.
 - G-code through the AI. The AI designs; printing stays with the person in the app's Print step (C56).
-- Min and max numbers in the schema (D90: "for now").
+- Min and max numbers in the schema (D90: "for now"). Still out of the schema; since D110 the guide lists them (§7.13).
 - Uploaded Morph images travelling through a room (C57).
 - v1. It is not touched.
 
@@ -74,7 +74,7 @@ Every change is tracked: who made it (a person or an AI) and which part of the p
 - **Hosting.** The site is static, served by Cloudflare, and deploys by itself from `main`. The server piece is a Cloudflare Worker with one Durable Object per room, on the free plan. It is the project's first server code.
 - **`core/` stays pure and deterministic** (ARCHITECTURE "Rules for every module"). Everything the server needs from the rules comes from `core/`, imported as it is.
 - **The app has no build step and one dependency (three.js).** That stays. The server is deployed with Cloudflare's tool; it may use the official MCP library if the builder finds hand-writing the protocol risky (§9).
-- **The design file's version stays 6.** Who and which part live on history steps, not in the design. The protocol gets its own version, starting at 1.
+- **The design file's version stays 6.** Who and which part live on history steps, not in the design. The protocol gets its own version, starting at 1. (Version 7 since D111, 2026-12-02: the Pattern's range in layers. A browser and a Worker of different design versions do not share a room, so the app and the Worker go out together.)
 - **Wording.** In the app: "Co-design", "AI", "link". Never "MCP", "server", "JSON", "room" or "session" in the design view (D7, D15 still hold).
 - **Measured (slice 0, 2026-11-27).** A throwaway Worker on the owner's free-plan account ran one SQLite-backed Durable Object as a room. Its WebSockets used the hibernation API. The probe and CPU times are from `wrangler tail`; the tail drops some events, so the CPU ranges are from the events it logged. The spike lives on branch `t3/co-design-spike` and is not merged. The Worker was deleted afterwards.
   - Sockets: yes. Two sockets in one room each got both messages.
@@ -200,20 +200,22 @@ A small set, at the level of intent, not one per slider. Names may change in the
 | `undo_my_work` | Takes back this AI's last burst. |
 
 - **Every answer carries the warnings and the corrections,** so the AI can fix its own work without asking.
+- **Notes apart from warnings** (D102, since 2026-12-01). Where a Pattern bridges, the answer says so under `notes`, beside `warnings`: something to know, not to fix.
+- **The pot's own numbers** (D110, since 2026-12-02). Every answer with a pot carries `numbers` (§7.13).
 - **A burst is one step (C49).** Changes the AI makes count as one burst until it sends `done`, or until it has been quiet for about ten seconds. The step's label is the AI's summary; the lines under it are written by the app from what actually changed.
 - **The state the tools return is the design file itself.** What an AI learns at level 0 carries over unchanged.
 
 ### 7.4 Corrections (D91)
 
-Today `normaliseDesign` fixes a value silently. It gains a report: for every value it changed, the field, what was asked, what was made, and a reason in plain words ("too thin for the bead", "the top point sets the height"). The reason names the limit it hit, so the AI learns a bound when it matters even though the schema doesn't list them (D90).
+Today `normaliseDesign` fixes a value silently. It gains a report: for every value it changed, the field, what was asked, what was made, and a reason in plain words ("too thin for the bead", "the top point sets the height"). The reason names the limit it hit, so the AI learns a bound when it matters even though the schema doesn't list them (D90). Since D110 the guide lists every limit as well, and a value outside one is still corrected and said, never refused.
 
 The report goes back to the AI in the tool's answer, and onto the history step, where the undo notice and the hover show it.
 
 ### 7.5 The schema and the question script (D90)
 
-- **The schema** lists every field of a design: its name, what it means in the app's words, its unit, and its options where it has a fixed set (curve types, footprints, seam positions, fade shapes…). No min and max.
+- **The schema** lists every field of a design: its name, what it means in the app's words, its unit, and its options where it has a fixed set (curve types, footprints, seam positions, fade shapes…). No min and max. (The guide has them since D110: §7.13.)
 - **It is generated from the code and checked by a test,** so it can't drift: a field the code knows and the schema doesn't, or an option list that differs, fails the tests.
-- **The question script** tells an AI what to ask and in what order: the journey's order, Shape, Pattern, Layers & seam, Base. For each part it gives the few questions that matter most ("How tall and how wide?", "Round or square?", "Smooth, or a pattern? Which?", "A closed base or a hole?") and the rule: ask a few at a time, skip what the person or their picture already answered, fill the rest with the standards and say so. The fields carry a hint saying which question sets them.
+- **The question script** tells an AI what to ask and in what order: the journey's order, Shape, Pattern, Layers & seam, Base. For each part it gives the few questions that matter most ("How tall and how wide?", "Round or square?", "Smooth, or a pattern? Which?", "A closed base or a hole?"; since D104 "No base (open at the bottom), a closed base, or a base with a hole?") and the rule: ask a few at a time, skip what the person or their picture already answered, fill the rest with the standards and say so. The fields carry a hint saying which question sets them.
 - The schema is a file on the site (`library/design.schema.json`), and `get_guide` returns it together with the script.
 
 ### 7.6 Who and which part (D92)
@@ -275,6 +277,16 @@ The site serves every file in the repository, so none of these files is kept in 
 - Text an AI sends (its name, its summary) is shown as plain text, cut to a line. Names and descriptions a person typed go to the AI marked as the person's text, not as instructions.
 - If the free plan's daily allowance runs out, co-design pauses until the next day. The app says so; designing goes on.
 - **The server and the site come from the same commit** (C71). The server deploys from the same branch as the site, by Cloudflare's own Git deploy. The room and the browser also tell each other their protocol and design versions; when they differ, the app asks for a reload instead of guessing.
+
+### 7.13 Since the review of 2026-11-30 (D102, D104, D109–D111)
+
+Decided with the owner on 2026-11-30 (GitHub issues #8, #9, #11, #13, #20); the decisions are in the design's §3.
+
+- **The guide's version.** 2 until the review; 3 on 2026-12-01; **4** on 2026-12-02. Version 3 added `drawings` (how an AI writes a drawing of its own, with a worked example, D109), `limits` (the least and the most of every field that has one, read from the code, D110) and `limitNotes`, and said that a new pot has no base (D104). Version 4 goes with four changes: a drawing may be written as `rows`, a list of strings, top row first (D109); a drawing that is dropped says why in its correction ("only + 0 - are cells", "at most 64 cells a side"); every answer with a pot carries `numbers` (D110); and the Pattern's range is in wall layers, `pattern.fromLayer` and `pattern.toLayer` (D111).
+- **`notes` in an answer** (D102). The Pattern's bead support is a note, not a warning: "Pattern bridges at …". It comes under `notes`, beside `warnings`. A note is to know, not to fix.
+- **`numbers` in an answer** (D110). Every answer with a pot carries what its limits come to for its bead and layer height (how far it may lean in mm and degrees, the deepest Pattern, the spacing range, the smallest radius), its layers (base and wall), and its grid: points round × layers at one bead apart, with the size of one cell in mm. With a Pattern, `numbers.pattern` gives the Pattern's own grid, its range in layers and in mm, the tile's size, and how many times it goes round and up.
+- **D90 is revised in part.** The AI no longer learns a limit only by breaking it. The published schema still names no limits, and the app still corrects a value outside one and says so; it never refuses it.
+- **Not checked yet** (GitHub issue #27): the Worker's answers against `wrangler dev` or the live Worker (they are tested in code, `test/server-*.test.js`), and an AI drawing a Pattern from the guide alone.
 
 ## 8. Where it touches the code
 
@@ -355,14 +367,14 @@ Steps only the owner can do: the Cloudflare set-up for the Worker (slice 0, walk
 | C57 | **Uploaded Morph images don't travel through a room in this build.** The Co-design card says so when the pot uses one; the AI's side shows that Morph plain, with the existing "missing" warning. | Pixels are large next to a design, and the case is rare. Worth doing later. |
 | C58 | **The protocol is MCP only,** with no second web API beside it. | The design link covers AIs without tools; a third way in is one more thing to keep equal. |
 | C59 | **The schema is generated from the code, and a test fails when it is stale.** | The only way it stays true. |
-| C60 | **The schema leaves out limits; a correction names the limit it hit.** | D90 as I read it: the numbers stay out of the published file, but the AI still learns a bound when it runs into one. |
+| C60 | **The schema leaves out limits; a correction names the limit it hit.** **Revisited by D110:** the guide lists the limits and every answer the pot's numbers; the schema still leaves them out. | D90 as I read it: the numbers stay out of the published file, but the AI still learns a bound when it runs into one. |
 | C61 | **The AI's summary is the step's label; the lines under it are the app's.** | The AI says why, the app says what actually changed. The app's lines can't be wrong. |
 | C62 | **`get_design` tells the AI what the person changed since it last looked.** | Otherwise the AI works on a pot it no longer knows, and overwrites the person. |
 | C63 | **Part letters S, P, L, B, Pr, after the five steps.** | The journey's own names. |
 | C64 | **The server lives in `v2/server/` and imports `../core/` directly.** | One set of rules (anti-goal). |
 | C65 | **On a phone, Co-design sits in the logo's menu.** | Where Designs and Save design already went. |
 | C66 | **Stopping co-design, or opening another design, leaves the room; the pot stays in the browser.** | Nothing is lost by leaving. |
-| C67 | **The design version stays 6; the protocol starts at version 1.** | Nothing in the design file changes. |
+| C67 | **The design version stays 6; the protocol starts at version 1.** The design is version 7 since D111 (2026-12-02). | Nothing in the design file changes. |
 | C68 | **This doc lives in `docs/design/` with the others,** not in `docs/superpowers/specs/`. | The project's own convention. |
 | C69 | **Undo of the AI's work takes back the fields the AI set; a field the person changed since stays.** | "Put back what was before the burst" would also wipe what the person did meanwhile. |
 | C70 | **A person's step in the middle of an AI's burst splits the burst into two steps.** | Steps are whole-pot snapshots compared with the one before; without the split the marks would credit the wrong hand. |

@@ -3,6 +3,7 @@
 - **Date:** 2026-11-26
 - **Status:** Approved by the owner as a short design on 2026-11-26 and built on `t3/recreate-vases`. Not printed yet (D4): the numbers below come from sources and geometry, not from a clay test.
 - **Changed the same day by D76–D77 (§5):** base layers come in pairs and Rings is gone. The research behind that is in [`v2-base-infill-in-and-out.md`](v2-base-infill-in-and-out.md). Where the text below says three infills or Rings, read it as history.
+- **A base is an option since D104** (the review of 2026-11-30, issue #13, built 2026-12-01): a new design, every preset and a pot an AI starts have no base. The Base step shows one switch, *Base*, off; turned on, it starts one pair of spiral layers (D76) and shows the layers, the infill and the hole. Everything below is about a pot with a base.
 - **Builds on:** [`v2-design-brainstorm.md`](v2-design-brainstorm.md) §9.4 (the base) and research §5.4 stage 6. Covers most of GitHub issue #4 (base design review) and the later item "More base infills" (§15.4).
 - **Code:** everything lives in `v2/`, and paths below are relative to it.
 
@@ -110,6 +111,7 @@ Half a bead width is where two beads just meet. The spots between 0.50 and 0.54 
 - **A print test.** Whether 1.1 is the right flow and whether the extra clay at the wall and the hole shows as a bump is for a real print to say.
 - **Checks.** No new check warns about a floor of fewer than three layers; the sources suggest three or four.
 - **A view from below** in the preview (issue #4).
+- **The solid without a base.** With no base the STL is a sleeve, open at both ends. `test/cad.test.js` passes, but the file has not been opened in another program (GitHub issues #24 and #27).
 - **Lines on a deeply dented outline** follow the outline round a dent instead of jumping it; this has only been tested on the Drape vase's morph.
 
 ## 9. Where it is in the code
@@ -119,7 +121,8 @@ Half a bead width is where two beads just meet. The spots between 0.50 and 0.54 
 - `core/plan.js`: `cornersOf()`, the corners of an offset rectangle.
 - `core/design.js`: `base.pattern` is normalised against `BASE_PATTERNS`.
 - `core/gcode.js`, `core/printer.js`, `ui/print.js`: the base flow.
-- `ui/sections/base.js`: the toggle.
+- `ui/sections/base.js`: the toggle, and the Base switch (D104); without a base the step shows the switch alone.
+- `ui/dock-tools.js`: `setBase`, which the panel's switch and the phone dock's Base tool (Off / On) both use.
 - `test/base-infill.test.js`: every infill on ten floors (covered, flat, out of the hole, no jump), every pair starting and stopping at the seam, odd counts rounded up, the stagger, the 90° turn, the flow. `test/golden/plain-cylinder-lines.gcode`.
 
 ## Sources

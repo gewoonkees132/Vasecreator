@@ -1,7 +1,7 @@
 # Vasecreator v2: the presets (audit and five new ones)
 
 - **Date:** 2026-11-25
-- **Status:** Built on `t3/vase-presets`, cut from `t3/pattern-studio` (`0403f10`), so the presets use design version 3. Pushed for the owner's review. The owner kept the five new presets on 2026-11-25 and agreed to leave the Classic vase as it is and to the builder's calls (§7).
+- **Status:** Built on `t3/vase-presets`, cut from `t3/pattern-studio` (`0403f10`), so the presets use design version 3. Pushed for the owner's review. The owner kept the five new presets on 2026-11-25 and agreed to leave the Classic vase as it is and to the builder's calls (§7). Brought into `main` as plain shapes at 8 × 5 mm on 2026-11-26 (§8). **Since the review of 2026-11-30 the presets have no base and the overhang rule is a rest share** (D104, D101; §9). The audits in §2 and §4 measured leans against 45° and are kept as history.
 - **The request:** "audit the preset defaults, build 5 unique high quality vases and audit the pr set default". Read as:
   1. Audit the three presets and the default design.
   2. Build five new presets.
@@ -21,7 +21,7 @@ Each preset is checked as a shape (`shapeOnly`), as the Designs screen opens it,
 - Each of the eight starter Patterns, applied with one tap (`setLayerPattern`), adds no warning.
 
 Margins are measured by moving a rule until its check fires:
-- **Worst lean:** the lowest overhang limit at which the overhang check stays quiet (limit 45°).
+- **Worst lean:** the lowest overhang limit at which the overhang check stays quiet (limit 45°; since D101 the limit is a rest share, §9).
 - **Worst support:** the lowest bead-support ratio at which the support check stays quiet for the worst starter (limit 0.5 bead).
 - **Tightest curve:** the highest curve ratio at which the fineness check stays quiet (limit 0.5 bead).
 
@@ -51,7 +51,7 @@ The browser check ran in headless Chrome at 1280 × 800 and at 360 × 660 with t
   - Every seam ramp is 15 mm.
   - The base is 3 layers (4.5 mm), or 4 on the planter.
   - Only the planter has a hole, 14 mm, which is more than two beads.
-- **Finding 1: the Classic vase is 0.45° under the overhang limit,** at 14–15 mm.
+- **Finding 1: the Classic vase is 0.45° under the overhang limit,** at 14–15 mm. (History: at 3 × 1.5 mm, with flutes and a 45° limit. The flutes went with D63 and the 45° with D101.)
   - There, the flutes fade in (10–16 mm) over a foot that already leans out. Growing about 0.75 mm a layer on top of the foot's lean comes to 44.6°.
   - A 6 % shorter vase (160 mm) warns "Leans past 45° at 14 mm". This is the check doing its job, but it is the first pot everyone sees.
   - No small change buys much:
@@ -157,7 +157,7 @@ Even and Fades down are left for the user, and twist stays the Twisted column's 
 - Every preset normalises to itself and gives no design warning and no Print warning: the bed check is "Fits the bed", and export is allowed.
 - Every preset writes G-code, a DXF and a closed STL.
 - Each preview takes 4–15 ms in Node, with 18–30 k points.
-- Every new preset keeps at least 4° under the overhang limit (the Petal bowl, 40.8°) and about 0.03 bead under the support limit (the Drape vase, 0.471).
+- Every new preset keeps at least 4° under the overhang limit (the Petal bowl, 40.8°) and about 0.03 bead under the support limit (the Drape vase, 0.471). (At 3 × 1.5 mm, against 45°: history since D62 and D101.)
 - **The browser check passes on both layouts:**
   - Eight tiles, each with a thumbnail, in the order above.
   - Each preset opens on Shape as "Opened: <name>", with its Detailed morph and Morph and no Pattern.
@@ -244,7 +244,7 @@ Findings:
 
 The five were tuned on the pattern studio's 0403f10 (slice 6): a 3 × 1.5 mm layer, with a Detailed morph on four of them. Since then the standard layer became 8 × 5 mm (D62), the Detailed morph was removed (D63) and the seam ramp became a number of points (D67). The owner asked for them to be brought into `main` after the pattern studio was merged there.
 
-- **What changed, for all five.** Design version 5. Bead 8 mm, layer 5 mm, wall spacing 7.2 mm and 2 base layers, as the first three. Seam: Hidden, 4 points. Rules: the defaults (45°, 70 % support, a curve of half a bead).
+- **What changed, for all five.** Design version 5. Bead 8 mm, layer 5 mm, wall spacing 7.2 mm and 2 base layers, as the first three. Seam: Hidden, 4 points. Rules: the defaults (45°, 70 % support, a curve of half a bead). Since the review of 2026-11-30: no base, and a rest share of 25 % in place of 45° (§9).
 - **The Detailed morph went (D63), as it did for the first three, and nothing replaces it.** That removed the Bud vase's neck rings, the Petal bowl's flutes, the Double gourd's flutes and its winding plain band, and the flask's ten facets. The Petal bowl keeps its Lean ×6 Morph (the petals), and the Drape vase keeps its Swirl ×5, which was already its only relief. The descriptions now say only what the shape shows.
 - **Faceted flask is now Oval flask** (`preset:oval-flask@1`). Without the facets the old name described something that isn't there. This is the builder's call.
 - **Two necks were widened, so every starter Pattern fits at the standard depth.** A ⅔-bead Pattern (5.33 mm) cut into a 19–20 mm neck went under the 16 mm least radius (two beads) and warned "narrow".
@@ -254,3 +254,10 @@ The five were tuned on the pattern studio's 0403f10 (slice 6): a 3 × 1.5 mm lay
 - **Tests.** 357 pass. `test/presets.test.js` is `main`'s, with the eight-preset checks from §6 on top (names in order, ids from names, one-line plain descriptions, no warnings, export). The cad test of an inner wall that follows the pattern now puts Knit on the Square planter, which no longer has relief of its own. There are five new golden files; the first four are unchanged.
 - **Open for the owner.** Whether any of the four that lost their relief should get some back, as a Morph (Lobes would give the Double gourd or the flask soft flutes) or a Pattern. Today presets open without a Pattern (D30).
 
+## 9. The review of 2026-11-30: no base, and the rest share (built 2026-12-01)
+
+- **No base (D104, issue #13).** All eight presets have `base.layers` 0: they open as a sleeve, open at the bottom, as a new design does. The rest of each base (the spiral, the hole) stays in the file for when the Base switch is turned on, which starts two layers. The golden G-code of the presets was regenerated without a base; the two plain cylinders keep theirs, so the base stays covered.
+- **The Square planter.** Its description is now "A flaring square planter.", without the drainage hole. Its 20 mm hole stays in the file and comes back when the base is turned on.
+- **The rest share (D101, issue #10).** `rules.restShare` 0.25 replaces `overhangLimitDeg` 45 in every preset. At the presets' 8 × 5 mm that is about 50°, so the limit is a little looser than the 45° the retuning in §8 was done against. No preset warns as a shape.
+- **The starters.** A starter now goes on Inset, one bead apart (D105, D106). The bridging note shows on every preset. Some starters warn "Too narrow for the bead" on the slim necks of the Bud vase and the Oval flask, and "Pattern finer than the bead can print" on the narrow parts of the Double gourd, the Oval flask and the Drape vase (measured 2026-12-01). `test/starters.test.js` allows these on the presets. What to do about it is open (#26).
+- **Open for the owner.** §8's question stands: whether any of the four that lost their relief should get some back.
