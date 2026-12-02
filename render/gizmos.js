@@ -111,7 +111,7 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
     el.setAttribute('aria-orientation', 'vertical');
     el.setAttribute('aria-description', 'Arrow keys move it by a layer, with Shift by 10 layers.');
   }
-  seamEl.setAttribute('aria-description', 'Arrow keys turn it by 1°, with Shift by 15°.');
+  seamEl.setAttribute('aria-description', 'Arrow keys turn it by 1°, or a point inside a Pattern; with Shift further.');
 
   function updatePlane() {
     const cam = renderer.camera;
@@ -321,6 +321,18 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
     }
   }
 
+  // One step of the seam's angle: inside a Pattern that prints, a fixed or
+  // following seam sits on a node, so a step is one node's angle (#17).
+  function seamStep() {
+    const nodes = result?.pattern?.nodes;
+    if (design.layers.seam.position === 'hidden' || !(nodes > 0)) return 1;
+    return Math.max(1, 360 / nodes);
+  }
+  const wrapDeg = (v) => {
+    const a = Math.round((((v % 360) + 360) % 360) * 100) / 100;
+    return a >= 360 ? 0 : a;
+  };
+
   function moveDrag(e) {
     if (!drag || e.pointerId !== drag.id) return;
     if (drag.kind === 'seam') {
@@ -333,7 +345,9 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
       drag.angle += delta;
       drag.start = a;
       drag.moved = true;
-      const v = ((Math.round(drag.angle) % 360) + 360) % 360;
+      // Whole degrees, or inside a Pattern whole points (#17).
+      const step = seamStep();
+      const v = wrapDeg(Math.round(drag.angle / step) * step);
       live.seam = v;
       onSeam?.(v);
     } else {
@@ -380,7 +394,9 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
         const n = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
         if (!n) return;
         e.preventDefault();
-        const v = (((Math.round(design.layers.seam.angleDeg + n * (big ? 15 : 1))) % 360) + 360) % 360;
+        // A point at a time inside a Pattern (#17), else a degree; Shift goes 15° (or ten points).
+        const step = seamStep();
+        const v = wrapDeg(design.layers.seam.angleDeg + n * (big ? (step > 1 ? 10 * step : 15) : step));
         onSeam?.(v);
         onCommit?.();
         return;
