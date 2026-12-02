@@ -12,7 +12,7 @@
 // Needs Node 22 or newer, for its own WebSocket.
 
 import { readFileSync } from 'node:fs';
-import { DESIGN_VERSION } from '../core/design.js';
+import { DESIGN_VERSION, LIMITS } from '../core/design.js';
 import { DISCOVERY_ON, SITE, siteUrl } from '../core/discovery.js';
 import { PROTOCOL_VERSION, QUIET_MS } from './room.js';
 
@@ -155,8 +155,10 @@ await check('start_design from Bud vase', async () => {
   return `${answer.design.meta.name}, a co-design link`;
 });
 
-await check('change_design to 2000 mm high: one correction', async () => {
-  const { structuredContent: answer } = await tool('change_design', { room, changes: {}, size: { height_mm: 2000 }, summary: 'As tall as it goes' });
+// Past the height cap (3000 mm since #12), so the answer carries one correction.
+const tooTall = LIMITS.height.max + 1000;
+await check(`change_design to ${tooTall} mm high: one correction`, async () => {
+  const { structuredContent: answer } = await tool('change_design', { room, changes: {}, size: { height_mm: tooTall }, summary: 'As tall as it goes' });
   expect(answer.corrections.length === 1, `${answer.corrections.length} corrections`);
   return answer.corrections[0];
 });

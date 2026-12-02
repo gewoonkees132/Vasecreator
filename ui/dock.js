@@ -18,7 +18,7 @@ import { h } from './controls.js';
 import { createDial } from './dial.js';
 import { labelIcon } from './press-label.js';
 import { ICONS } from './icons.js';
-import { toolsFor, currentTool, toolName, drawingInfo, openGroup } from './dock-tools.js';
+import { toolsFor, currentTool, toolName, drawingInfo, chipValue, openGroup } from './dock-tools.js';
 import { depthLocked } from './sections/shape.js';
 import { listPatterns, onPatternsChanged } from '../store/assets.js';
 import {
@@ -402,21 +402,17 @@ export function mountDock(el, ctx, frame) {
       const on = t === cur;
       c.btn.setAttribute('aria-selected', String(on));
       c.btn.tabIndex = on ? 0 : -1;
+      // Every chip, the Pattern's drawing too, shows its name and value and is named by them.
+      const name = toolName(t, state);
+      const value = safeText(() => chipValue(t, state, env));
+      setText(c.name, name);
+      setText(c.value, value);
+      c.btn.setAttribute('aria-label', `${name}: ${value}`);
       if (t.kind === 'drawings') {
-        const info = drawingInfo(state, library);      } else if (t.kind === 'drawings') {
         const info = drawingInfo(state, library);
-        setText(c.name, toolName(t, state));
-        setText(c.value, info.name);
-        c.btn.setAttribute('aria-label', `Pattern: ${info.name}`);
         c.swatch.canvas.classList.toggle('is-none', !info.entry);
         if (info.entry) drawLayerEntry(c.swatch, info.entry, state.design, CHIP_SWATCH, readoutOf(state.design, library)?.spacingMm);
         else clearSwatch(c.swatch);
-      } else {
-        const name = toolName(t, state);
-        const value = safeText(() => t.value(state, env));
-        setText(c.name, name);
-        setText(c.value, value);
-        c.btn.setAttribute('aria-label', `${name}: ${value}`);
       }
     }
 
