@@ -395,18 +395,13 @@ export function looksLikeDesign(json) {
 }
 
 /**
- * Whether a design is from before version 7 (#20): its version is older, or
- * it names none. Such a design may name its Pattern's range in mm and, from
- * before #10, an overhang limit in degrees (rules.overhangLimitDeg), which
- * normaliseDesign drops for the standard rest share.
+ * Whether a design names its Pattern's range in mm, as before version 7
+ * (#20): its version is older, or it names none.
  * @param {object} json
  */
-export function beforeVersion7(json) {
+export function rangeInMm(json) {
   return !(typeof json.version === 'number' && json.version >= 7);
 }
-
-/** Whether a design names its Pattern's range in mm, as before version 7 (#20). */
-export const rangeInMm = beforeVersion7;
 
 /**
  * Fills defaults, clamps ranges, sorts knots and migrates older versions.

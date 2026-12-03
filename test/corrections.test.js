@@ -69,9 +69,11 @@ test('the rest of the reasons', () => {
   assert.equal(one({ layers: { seam: { rampPoints: 4.4 } } }, 'layers.seam.rampPoints').reason, 'a whole number');
   assert.equal(one({ rules: { restShare: 2 } }, 'rules.restShare').reason, 'at most 0.95');
   // The overhang limit in degrees went with the rest share (#10): it is no field any more. A design
-  // from before version 7 (or naming none) drops it without a word, as its fromMm (D124); a version 7 one is told.
-  assert.equal(one({ rules: { overhangLimitDeg: 30 } }, 'rules.overhangLimitDeg'), undefined);
+  // saved before then names version 6 or older and drops it without a word (D124); one naming
+  // version 7, or none (an AI's), is told.
+  assert.equal(one({ rules: { overhangLimitDeg: 30 } }, 'rules.overhangLimitDeg').reason, 'not part of a design');
   assert.equal(one({ version: 6, rules: { overhangLimitDeg: 30 } }, 'rules.overhangLimitDeg'), undefined);
+  assert.equal(one({ version: 5, rules: { overhangLimitDeg: 30 } }, 'rules.overhangLimitDeg'), undefined);
   assert.equal(one({ version: 7, rules: { overhangLimitDeg: 30 } }, 'rules.overhangLimitDeg').reason, 'not part of a design');
   assert.equal(one({ form: { morph: { map: FACETS_MAP, repeats: 2 } } }, 'form.morph.repeats').reason, 'facets need at least 3 around');
   assert.equal(one({ form: { morph: { map: 'lib:nothing@1' } } }, 'form.morph').reason, 'not a morph Vasecreator knows');

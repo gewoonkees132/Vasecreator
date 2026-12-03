@@ -3,7 +3,7 @@
 // that corrects; this compares what was asked with what normaliseDesign made,
 // leaf by leaf, and names the rule in design.js behind each difference.
 
-import { LIMITS, MAX_ASSETS, MAX_KNOTS, MIN_KNOTS, assetFault, beforeVersion7, layerCounts, normaliseDesign, rangeInMm, readAsset } from './design.js';
+import { LIMITS, MAX_ASSETS, MAX_KNOTS, MIN_KNOTS, assetFault, layerCounts, normaliseDesign, rangeInMm, readAsset } from './design.js';
 import { fieldAt, formatNumber, withUnit } from './fields.js';
 import { FACETS_MAP, FACETS_MIN_AROUND } from './morph.js';
 
@@ -20,6 +20,8 @@ const UNCHECKED = new Set(['schema', 'version', 'units', 'meta']);
 const MAX_DEPTH = 6;
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+// A design saved before version 7 says so: its version is a number under 7 (D124).
+const savedBefore7 = (json) => typeof json.version === 'number' && json.version < 7;
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 const startsWith = (keys, parent) => parent.every((k, i) => keys[i] === k);
 
@@ -159,9 +161,10 @@ export function normaliseDesignReport(json) {
     }
     // A range in mm from before version 7 is now the layers it printed on (#20): nothing to correct.
     if ((path === 'pattern.fromMm' || path === 'pattern.toMm') && design.pattern && rangeInMm(json)) continue;
-    // So is the overhang limit in degrees of a design from before #10, which the rest share replaced:
-    // normaliseDesign drops it for the standard share (D124). In a version 7 design it is not part of one.
-    if (path === 'rules.overhangLimitDeg' && beforeVersion7(json)) continue;
+    // So is the overhang limit in degrees of a design saved before #10, which the rest share replaced:
+    // normaliseDesign drops it for the standard share (D124). Such a design names version 6 or older
+    // (#10 kept 6; 7 came with #20); in one naming 7, or none (an AI's), it is not part of a design.
+    if (path === 'rules.overhangLimitDeg' && savedBefore7(json)) continue;
     // A slant in cells is now the degrees that lean as far (#19), unless degrees were asked too.
     if (design.pattern && (path === 'pattern.slant.cells' || path === 'pattern.slant.toCells')
       && !finite(json.pattern?.slant?.[path.endsWith('toCells') ? 'toDegrees' : 'degrees'])) continue;
