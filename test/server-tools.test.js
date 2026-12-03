@@ -33,6 +33,23 @@ test('corrections come back as words', async () => {
   const b = await call(c, 'change_design', { room: a.s.room, changes: { form: { height: 5000 } }, summary: 'Taller' });
   assert.deepEqual(b.s.corrections, ['Asked Height 5000 mm, made 3000 mm: at most 3000 mm']);
 });
+// D124: a design from before #10 keeps no overhang limit in degrees, and nothing is said of it,
+// as of a range in mm from before version 7; in a change to a pot now, it is not part of a design.
+test('an old design\'s overhang limit in degrees is dropped without a word; a change that sends one is told', async () => {
+  const old = { ...structuredClone(presets[0]), version: 6, rules: { overhangLimitDeg: 45, supportRatio: 0.5, curveRatio: 0.5 },
+    pattern: { drawing: 'lib:knit@1', fromMm: 10, toMm: 160 } };
+  const c = ctx();
+  const started = await call(c, 'start_design', { design: old });
+  assert.deepEqual(started.s.corrections, []);
+  assert.equal(started.s.design.rules.restShare, 0.25);
+  assert.ok(!('overhangLimitDeg' in started.s.design.rules));
+  const joined = await call(c, 'join_design', { link: await designLink(old, 'https://preview.example/') });
+  assert.deepEqual(joined.s.corrections, []);
+  const changed = await call(c, 'change_design', { room: started.s.room, changes: { rules: { overhangLimitDeg: 30 } }, summary: 'Steeper' });
+  assert.deepEqual(changed.s.corrections, ['Asked rules.overhangLimitDeg 30, made nothing: not part of a design']);
+  const moved = await call(c, 'change_design', { room: started.s.room, changes: { pattern: { fromMm: 20 } }, summary: 'Higher' });
+  assert.deepEqual(moved.s.corrections, ['Asked pattern.fromMm 20, made nothing: not part of a design'], 'as a range in mm is');
+});
 test('a picture is a PNG', async () => {
   const c = ctx();
   const a = await call(c, 'start_design', {});
