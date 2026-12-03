@@ -16,7 +16,8 @@ import { MAX_BITMAP_CELLS } from './patterns.js';
 // 4: a drawing written as rows, top row first, and the reason a drawing is refused (#8); every answer's numbers (#8, #9);
 // the Pattern's range in wall layers, pattern.fromLayer and pattern.toLayer (#20, design version 7);
 // the pictures Vasecreator draws itself, several in one call, and what their rulers measure (#23).
-export const GUIDE_VERSION = 4;
+// 5: which cell lies on the plain wall for each pattern.sits, in the editor's names, and how a drawing is kept (D127).
+export const GUIDE_VERSION = 5;
 
 // Sent with initialize / server/discover, so an AI knows to call get_guide.
 export const SERVER_INSTRUCTIONS = 'Vasecreator designs clay pots for 3D printing. Call get_guide once before designing: it has the design schema, the questions to ask the person, the presets and worked examples. Every pot lives in a room: start_design makes one, change_design changes it, and every answer carries corrections and warnings to fix your own work. Give the person the link from the answer: it opens the pot live, and they see every change you make. They may change the pot too, so call get_design before you change it after a pause. get_picture with pot is the real 3D view while they have the pot open.';
@@ -83,12 +84,12 @@ const DRAWINGS = Object.freeze({
   how: Object.freeze([
     'A Pattern repeats a drawing: a small tile of cells. One row of the tile prints as one layer, one cell as one point round the pot. The tile repeats round the pot and up its height.',
     'To draw your own, put it in assets under an id of your own that starts with "user:" and name that id in pattern.drawing, in the same change_design call. See the example below and the one in examples.',
-    'Write recipe.rows as a list of strings, one string per row, TOP row first, as the drawing looks on the pot: "+" pushes a point out, "-" pulls it in, "0" leaves it on the wall. Every row has the same number of characters, with no spaces. Vasecreator keeps it as columns, rows and cells (one string, bottom row first); you may send that form too.',
+    'Write recipe.rows as a list of strings, one string per row, TOP row first, as the drawing looks on the pot. Each character is one cell: "+" is out, "0" is flat, "-" (a plain hyphen) is in, each pattern.depthMm from the next. Every row has the same number of characters, with no spaces. Vasecreator keeps the drawing in another form, and get_design shows that form: columns and rows as numbers, and cells as one string, bottom row first (drawings.example.keptAs). You may send that form too.',
     `At most ${MAX_BITMAP_CELLS} cells a side. A drawing Vasecreator cannot read is dropped, the wall prints plain, and the correction says why (for example "row 3 has 5 cells, the others have 6"): fix that and send it again.`,
     'The tile meets itself: its last column lies next to its first, and its top row under the bottom row of the tile above. Check that the drawing runs on across both edges.',
     'A cell is as wide as pattern.density.spacingMm and as high as layers.layerHeightMm, so it is seldom square: 8 mm wide and 5 mm high on the standards. numbers.grid and numbers.pattern in every answer give the pot\'s own sizes. Draw with that in mind, or a circle prints as an oval.',
     'Keep it printable: never put "+" straight above or below "-" (go through "0"), and start with a small tile, 4 to 12 cells a side.',
-    'A Pattern that names no sits is inset: cut into the wall, with the plain wall on its outside. centre lets it go in and out of the wall, offset lets it stand out.',
+    'pattern.sits sets where the plain wall lies. The app calls the three Inset, Centred and Offset, and its drawing editor calls the cells Out ("+"), Flat ("0") and In ("-"). inset (used when sits is not sent): the drawing\'s outermost cells lie on the plain wall (Out, or Flat when the drawing has no "+") and the rest is cut into it. centre: "0" lies on the plain wall (Flat), "+" stands out and "-" is cut in. offset: the innermost cells lie on the plain wall (In, or Flat when the drawing has no "-") and the rest stands out.',
     'Afterwards, get_picture with kind pattern shows the tile as Vasecreator read it, and wall shows it on the pot, all the way round. Look at them before you tell the person the Pattern is what they asked for.',
   ]),
   // A drawing as it is sent, rows top row first, and the same drawing as Vasecreator keeps it.
