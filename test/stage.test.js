@@ -7,9 +7,9 @@ import assert from 'node:assert/strict';
 import { normaliseDesign, cloneDesign } from '../core/design.js';
 import { pxPerStep, dragPosition, snapToStep, wrapNear, wrap } from '../ui/dial.js';
 import { DOCK_TOOLS, toolsFor, currentTool, drawingInfo, chipValue, openGroup } from '../ui/dock-tools.js';
-import { findLayerEntry, setLayerPattern, rangeText } from '../ui/pattern-actions.js';
+import { findLayerEntry, setLayerPattern, rangeText, readoutOf, slantText, slantAngle } from '../ui/pattern-actions.js';
 import { shapeOnly } from '../ui/steps.js';
-import { library, presets } from './support/fixtures.js';
+import { library, presets, cylinder } from './support/fixtures.js';
 
 const state = (design, view = {}) => ({ design, view: { step: 'shape', tools: {}, sizeLocked: true, ...view } });
 const env = { library };
@@ -240,4 +240,44 @@ test('the Pattern\'s range reads where From\'s layer starts and To\'s ends, in t
   // One layer is one layer.
   const one = normaliseDesign({ ...d, pattern: { ...d.pattern, fromLayer: 5, toLayer: 5 } });
   assert.equal(rangeText(one), 'Wall layer 5 of 34, at 20–25 mm');
+});
+
+// D126: Slant's angle is measured from upright, as every other lean in the app is.
+test('Slant reads how far the Pattern leans from upright, in the panel and the dock (D126)', () => {
+  // The angle from upright is 90° less the one from the horizontal: a layer
+  // up for the turn's length across.
+  for (const [deg, h, perimeter] of [[2, 5, 720], [8, 5, 300], [-3, 1.5, 200], [0.5, 2, 1000]]) {
+    const across = (Math.abs(deg) / 360) * perimeter;
+    close(slantAngle(deg, h, perimeter), 90 - (Math.atan(h / across) * 180) / Math.PI, 1e-9);
+  }
+  assert.equal(slantAngle(0, 5, 720), 0, 'without slant the lines stand upright');
+  const slanted = (design, degrees) => {
+    const d = normaliseDesign(design);
+    setLayerPattern(d, findLayerEntry(library, 'lib:knit@1'));
+    d.pattern.slant.degrees = degrees;
+    const n = normaliseDesign(d);
+    return { n, r: readoutOf(n, library) };
+  };
+  // A cylinder of 8 mm beads and 5 mm layers, 2° a layer: 51° from the horizontal, 39° from upright.
+  const pot = cylinder({ height: 170, radius: 115, baseLayers: 0 });
+  pot.layers.beadWidthMm = 8;
+  pot.layers.layerHeightMm = 5;
+  const right = slanted(pot, 2);
+  assert.equal(slantText(right.n, right.r), 'The Pattern leans 39° right of upright · turns 2° per layer');
+  assert.equal(slantText(right.n, right.r, { compact: true }), 'Leans 39° right · turns 2° per layer');
+  const left = slanted(pot, -2);
+  assert.equal(slantText(left.n, left.r), 'The Pattern leans 39° left of upright · turns 2° per layer');
+  assert.equal(slantText(left.n, left.r, { compact: true }), 'Leans 39° left · turns 2° per layer');
+  // The Classic vase at 8° a layer: from its narrowest layer to its widest.
+  const vase = slanted(presets[0], 8);
+  assert.equal(slantText(vase.n, vase.r), 'The Pattern leans 40°–60° right of upright · turns 8° per layer');
+  assert.equal(slantText(vase.n, vase.r, { compact: true }), 'Leans 40°–60° right · turns 8° per layer');
+  // Per facet, the turns the faces take.
+  const facets = slanted(pot, -2);
+  facets.n.pattern.slant = { degrees: -2, perFacet: true, toDegrees: 3 };
+  assert.equal(slantText(facets.n, facets.r, { perFacet: true }), 'Each facet takes its own slant, turning -2° to 3° per layer');
+  assert.equal(slantText(facets.n, facets.r, { perFacet: true, compact: true }), 'Each facet turns -2° to 3° per layer');
+  // The dock's Slant dial carries the compact words.
+  const dial = DOCK_TOOLS.pattern.find((t) => t.id === 'slant').dial(state(right.n, { step: 'pattern' }), env);
+  assert.equal(dial.note, 'Leans 39° right · turns 2° per layer');
 });

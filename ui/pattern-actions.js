@@ -271,29 +271,30 @@ function slantOfSetup(d, slant) {
 
 /**
  * The angle a slant gives lines that stand straight in the drawing (#19),
- * from the horizontal: a layer up for the turn's length across, on a layer
- * of this perimeter.
+ * from upright, as every other lean in the app is (D126): the turn's length
+ * across for a layer up, on a layer of this perimeter.
  * @param {number} degrees a layer @param {number} layerMm @param {number} perimeterMm
- * @returns {number} degrees, 90 without slant
+ * @returns {number} degrees, 0 without slant
  */
 export function slantAngle(degrees, layerMm, perimeterMm) {
-  if (!degrees) return 90;
-  return (Math.atan(layerMm / ((Math.abs(degrees) / 360) * perimeterMm)) * 180) / Math.PI;
+  if (!degrees) return 0;
+  return (Math.atan(((Math.abs(degrees) / 360) * perimeterMm) / layerMm) * 180) / Math.PI;
 }
 
 const deg = (v) => `${Math.round(v)}°`;
 const lean = (d) => (d > 0 ? 'right' : 'left');
-/** The angle over the range, narrowest layer to widest: "51°" or "48–55°". */
+/** The angle over the range, narrowest layer to widest: "39°" or "40°–60°". */
 function angleText(degrees, h, r) {
   const a = slantAngle(degrees, h, r.spacingMinMm * r.nodes);
   const b = slantAngle(degrees, h, r.spacingMaxMm * r.nodes);
   return Math.round(a) === Math.round(b) ? deg(a) : `${deg(Math.min(a, b))}–${deg(Math.max(a, b))}`;
 }
-const turnText = (v) => `${formatNumber(Math.abs(v))}° a layer`;
+const turnText = (v) => `${formatNumber(Math.abs(v))}° per layer`;
 
 /**
- * What the slant does (#19, D71): "Lines lean right at 51° · 2° a layer",
- * or, per facet, the range of turns the faces take.
+ * What the slant does (#19, D71, D126): "The Pattern leans 39° right of
+ * upright · turns 2° per layer", in the dock "Leans 39° right · turns 2° per
+ * layer"; per facet, the range of turns the faces take.
  * @param {object} design normalised, with a Pattern
  * @param {ReturnType<typeof patternReadout>} r
  * @param {{ perFacet?: boolean, compact?: boolean }} [options]
@@ -306,11 +307,14 @@ export function slantText(design, r, { perFacet = false, compact = false } = {})
     const lo = Math.min(s.degrees, s.toDegrees);
     const hi = Math.max(s.degrees, s.toDegrees);
     if (lo === hi) return slantText({ ...design, pattern: { ...design.pattern, slant: { ...s, perFacet: false } } }, r, { compact });
-    const range = `${formatNumber(lo)}° to ${formatNumber(hi)}° a layer`;
-    return compact ? `Each facet ${range}` : `Each facet takes its own slant, ${range}`;
+    const range = `${formatNumber(lo)}° to ${formatNumber(hi)}° per layer`;
+    return compact ? `Each facet turns ${range}` : `Each facet takes its own slant, turning ${range}`;
   }
   if (!s.degrees) return compact ? 'Straight up' : 'Straight up: the columns stand one above the other';
-  return `${compact ? 'Leans' : 'Lines lean'} ${lean(s.degrees)} at ${angleText(s.degrees, h, r)} · ${turnText(s.degrees)}`;
+  const angle = angleText(s.degrees, h, r);
+  return compact
+    ? `Leans ${angle} ${lean(s.degrees)} · turns ${turnText(s.degrees)}`
+    : `The Pattern leans ${angle} ${lean(s.degrees)} of upright · turns ${turnText(s.degrees)}`;
 }
 
 /**
