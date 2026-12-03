@@ -15,7 +15,7 @@ How to use it:
 
 ## The review's issues (#18–#26) against these drafts
 
-The review of 2026-11-30 (design §3, D101–D112) opened GitHub issues #8 to #27. This is how #18 to #26 compare with these drafts: #18 and #21 to #26 are still to decide, and #19 and #20 were built on 2026-12-02. The drafts keep their text, with a note on top where an issue touches them.
+The review of 2026-11-30 (design §3, D101–D112) opened GitHub issues #8 to #27. This is how #18 to #26 compare with these drafts: #19, #20, #23 and #24 were built and merged with pull request #30; #18, #21, #24 and #26 were answered on 2026-12-03 (design §3, D113–D124) and are not built yet; #22 and #25 wait for a brainstorm and a design of their own. The drafts keep their text, with a note on top where an issue touches them.
 
 | GitHub issue | Drafts it touches | How |
 |---|---|---|
