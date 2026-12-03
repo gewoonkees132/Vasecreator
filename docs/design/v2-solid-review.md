@@ -119,6 +119,7 @@ With a Morph, the base infill's laps keep some of the Morph's dents all the way 
 - The laps should lose the Morph by the hole's lap, not by the middle.
 - Where: `infillOf` in `core/toolpath.js`, `core/base-infill.js`.
 - Test: on every preset with a Morph, a base and a 20 mm hole, no base bead is nearer the axis than 10 mm plus half a bead.
+- **Fixed 2026-12-03 in `800f55e` (D123).** Each point round the floor loses the Morph by the curve that meets the hole there, and the laps stay in order. The hole is 20.0 mm open in the G-code on all four (it was 12.4, 12.7, 14.6 and 19.1 mm). Test: every preset with every Morph at 6 and 16 mm, both infills, 1 and 2 walls (`test/base-infill.test.js`).
 
 ---
 
@@ -128,6 +129,7 @@ A smooth inner wall sits behind the deepest groove of its layer (D27). With an i
 - Options: let the inner wall move in and out over a few layers before and after the range, or warn.
 - Then make `buildSolid` take the same deepest groove as the toolpath (with the seam ramp's blend of the row below), so the solid follows it: today they differ by 10.7 mm on that layer.
 - Where: `innerLoop` and the layer loop in `core/toolpath.js`, `core/checks.js`, `core/cad.js`.
+- **Fixed 2026-12-03 in `c89049d` (D123).** The inner wall moves in over the layers below the range and back out over the layers above, by at most `leanLimitMm` a layer (6 mm on the standards; on the Classic vase with Rib it moved by the Pattern's 10.66 mm in one layer). `innerWallDepths` gives one offset per layer, and `buildToolpath` and `buildSolid` both use it, so the solid follows the toolpath (it was 10.66 mm off). No check was needed. With a "-" cell the inner wall stays 4.66 mm in at the rim. Tests: every preset with every starter (`test/toolpath.test.js`), and the Classic vase with Rib's inner skin (`test/cad.test.js`).
 
 ---
 
