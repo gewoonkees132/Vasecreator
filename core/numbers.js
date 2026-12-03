@@ -69,10 +69,11 @@ export function potNumbers(design, library) {
     out.pattern = {
       pointsRound: p.nodes,
       layers: p.layers,
-      // Its range in wall layers (#20), with the height of each end's top.
+      // Its range in wall layers (#20), and in mm from where From's layer
+      // starts to where To's ends, as the app shows it (D125).
       fromLayer: design.pattern.fromLayer,
       toLayer: design.pattern.toLayer,
-      fromMm: r2((baseLayers + design.pattern.fromLayer) * h),
+      fromMm: r2((baseLayers + design.pattern.fromLayer - 1) * h),
       toMm: r2((baseLayers + design.pattern.toLayer) * h),
       cellMm: { round: r2(p.spacingMm), roundNarrowest: r2(p.spacingMinMm), roundWidest: r2(p.spacingMaxMm), high: h },
       tilesRound: p.repeats,

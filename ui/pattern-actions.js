@@ -168,17 +168,45 @@ export function wrapAngle(v) {
 }
 
 /**
- * The top of a wall layer in mm (#20): what the Pattern's From and To show
- * beside their layer, measured from the bottom of the pot.
+ * Where a wall layer starts, its bottom, in mm from the bottom of the pot
+ * (D125): what the Pattern's From shows beside its layer, where the blue
+ * bracket starts.
+ * @param {object} design @param {number} wallLayer from 1
+ */
+export function layerStartMm(design, wallLayer) {
+  return (layerCounts(design).base + wallLayer - 1) * design.layers.layerHeightMm;
+}
+
+/**
+ * Where a wall layer ends, its top, in mm from the bottom of the pot (#20):
+ * what the Pattern's To shows beside its layer, where the bracket ends.
  * @param {object} design @param {number} wallLayer from 1
  */
 export function layerTopMm(design, wallLayer) {
   return (layerCounts(design).base + wallLayer) * design.layers.layerHeightMm;
 }
 
-/** "layer 3 (15 mm)" (#20). */
-export function layerText(design, wallLayer) {
-  return `layer ${wallLayer} (${formatNumber(layerTopMm(design, wallLayer))} mm)`;
+/**
+ * "layer 3 (10 mm)": a layer of the Pattern's range with its height, where
+ * it starts for From and where it ends for To (#20, D125).
+ * @param {object} design @param {number} wallLayer from 1 @param {'from' | 'to'} end
+ */
+export function layerText(design, wallLayer, end) {
+  const mm = end === 'from' ? layerStartMm(design, wallLayer) : layerTopMm(design, wallLayer);
+  return `layer ${wallLayer} (${formatNumber(mm)} mm)`;
+}
+
+/**
+ * The range line under From / to (D125): "Wall layers 3 to 32 of 34, at
+ * 10–160 mm", from where From's layer starts to where To's ends, as the blue
+ * bracket runs; "Wall layer 5 of 34, at 20–25 mm" for one layer.
+ * @param {object} design normalised, with a Pattern
+ */
+export function rangeText(design) {
+  const { fromLayer: from, toLayer: to } = design.pattern;
+  const at = `at ${formatNumber(layerStartMm(design, from))}–${formatNumber(layerTopMm(design, to))} mm`;
+  const of = `of ${topLayer(design)}`;
+  return from === to ? `Wall layer ${from} ${of}, ${at}` : `Wall layers ${from} to ${to} ${of}, ${at}`;
 }
 
 /** The top wall layer, the most From and To can be (#20). */

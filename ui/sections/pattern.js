@@ -22,7 +22,7 @@ import { FACETS_MAP } from '../../core/morph.js';
 import { LIMITS } from '../../core/design.js';
 import { BLEND_OPTIONS, SITS_OPTIONS, SITS_NOTES, depthReach } from '../dock-tools.js';
 import {
-  findLayerEntry, layerMineEntries, layerText, topLayer, pickLayerPattern, drawLayerEntry, readoutOf, densityText, softenText, slantText, wholeText, densityLimits, setDensityFace,
+  findLayerEntry, layerMineEntries, rangeText, topLayer, pickLayerPattern, drawLayerEntry, readoutOf, densityText, softenText, slantText, wholeText, densityLimits, setDensityFace,
   openEditor, editableEntry, savableEntry, saveEntry, pickSavedPattern, targetKey, savedSpacingMm, drawsWith,
 } from '../pattern-actions.js';
 import { listPatterns, deletePattern, onPatternsChanged } from '../../store/assets.js';
@@ -353,7 +353,7 @@ const section = {
       to.setLimits({ max: topLayer(d) });
       from.set(p.fromLayer);
       to.set(p.toLayer);
-      rangeMm.textContent = `From ${layerText(d, p.fromLayer)} to ${layerText(d, p.toLayer)}, of ${topLayer(d)} wall layers`;
+      rangeMm.textContent = rangeText(d);
 
       fade.set(p.fade.shape);
       const even = p.fade.shape === 'even';

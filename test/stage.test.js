@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { normaliseDesign, cloneDesign } from '../core/design.js';
 import { pxPerStep, dragPosition, snapToStep, wrapNear, wrap } from '../ui/dial.js';
 import { DOCK_TOOLS, toolsFor, currentTool, drawingInfo, chipValue, openGroup } from '../ui/dock-tools.js';
-import { findLayerEntry, setLayerPattern } from '../ui/pattern-actions.js';
+import { findLayerEntry, setLayerPattern, rangeText } from '../ui/pattern-actions.js';
 import { shapeOnly } from '../ui/steps.js';
 import { library, presets } from './support/fixtures.js';
 
@@ -220,4 +220,24 @@ test('shapeOnly keeps the whole form, the Morph included, and leaves out only th
   assert.deepEqual(shape.form, d.form);
   assert.equal(shape.form.morph.map, 'lib:lobes@1');
   assert.equal(d.pattern.drawing, 'lib:knit@1', 'the design given is not changed');
+});
+
+// D125: From shows where its layer starts, To where its layer ends, as the blue bracket runs.
+test('the Pattern\'s range reads where From\'s layer starts and To\'s ends, in the panel and the dock (D125)', () => {
+  const d = normaliseDesign(presets[0]);   // the Classic vase: 170 mm, 5 mm layers, no base
+  setLayerPattern(d, findLayerEntry(library, 'lib:knit@1'));
+  assert.deepEqual([d.pattern.fromLayer, d.pattern.toLayer], [3, 32], 'its starting range');
+  assert.equal(rangeText(d), 'Wall layers 3 to 32 of 34, at 10–160 mm');
+  const s = state(d, { step: 'pattern' });
+  const tool = (id) => DOCK_TOOLS.pattern.find((t) => t.id === id);
+  assert.equal(tool('from').value(s), '3 · 10 mm');
+  assert.equal(tool('to').value(s), '32 · 160 mm');
+  assert.equal(tool('from').dial(s).note, 'layer 3 (10 mm). Or drag the bracket beside the pot');
+  assert.equal(tool('to').dial(s).note, 'layer 32 (160 mm). Or drag the bracket beside the pot');
+  // Above a base of two layers the same wall layers start and end 10 mm higher.
+  const b = normaliseDesign({ ...d, base: { ...d.base, layers: 2 } });
+  assert.equal(rangeText(b), 'Wall layers 3 to 32 of 32, at 20–170 mm');
+  // One layer is one layer.
+  const one = normaliseDesign({ ...d, pattern: { ...d.pattern, fromLayer: 5, toLayer: 5 } });
+  assert.equal(rangeText(one), 'Wall layer 5 of 34, at 20–25 mm');
 });

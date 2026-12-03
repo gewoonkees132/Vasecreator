@@ -222,18 +222,20 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
     const how = side > 0 ? 'right' : 'left';
     place(fromEl, pf, how);
     place(toEl, pt, how);
-    rangeLabel(fromEl, 'From', layers.from);
-    rangeLabel(toEl, 'To', layers.to);
+    rangeLabel(fromEl, 'from', layers.from);
+    rangeLabel(toEl, 'to', layers.to);
   }
 
-  // "From · layer 3 (15 mm)": the layer, and the height of its top (#20).
-  function rangeLabel(el, word, layer) {
-    const mm = Math.round((layerCounts(design).base + layer) * design.layers.layerHeightMm * 10) / 10;
+  // "From · layer 3 (10 mm)", "To · layer 32 (160 mm)": the layer, and the
+  // height where the bracket's end sits, where From's layer starts and To's
+  // ends (#20, D125).
+  function rangeLabel(el, kind, layer) {
+    const mm = Math.round(zOfLayer(kind, layer) * 10) / 10;
     const text = `layer ${layer} (${mm} mm)`;
     if (el.getAttribute('aria-valuetext') === text) return;
     el.setAttribute('aria-valuenow', String(layer));
     el.setAttribute('aria-valuetext', text);
-    el.lastChild.textContent = `${word} · ${text}`;
+    el.lastChild.textContent = `${kind === 'from' ? 'From' : 'To'} · ${text}`;
   }
 
   // ---------- The seam grip ----------

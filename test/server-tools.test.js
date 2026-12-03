@@ -485,6 +485,8 @@ test('every answer with a pot carries the pot\'s own numbers, and its Pattern\'s
   assert.equal(p.cellMm.high, 5);
   assert.ok(p.cellMm.roundNarrowest <= p.cellMm.round && p.cellMm.round <= p.cellMm.roundWidest);
   assert.match(p.text, /points round × \d+ layers; one cell is .* the tile \(\d+ × \d+ cells\) goes \d+ times round and [\d.]+ times up$/);
+  // Its range: wall layers 3 to 32, from where layer 3 starts to where layer 32 ends, as the app shows it (D125).
+  assert.deepEqual([p.fromLayer, p.toLayer, p.fromMm, p.toMm], [3, 32, 10, 160]);
   // The numbers follow the bead: a 12 mm bead leans further and draws deeper.
   const d = await call(c, 'change_design', { room: a.s.room, changes: { layers: { beadWidthMm: 12 } }, summary: 'Wider bead' });
   assert.deepEqual([d.s.numbers.limits.leanMm, d.s.numbers.limits.patternDepthMaxMm, d.s.numbers.limits.spacingMm.min], [9, 8, 6]);

@@ -44,10 +44,10 @@ test('the guide says which words in an answer are other people\'s, never instruc
   for (const word of ['meta.name', 'meta.description', 'summary', 'since']) assert.ok(line.includes(word), word);
 });
 test('the guide says the link is live, that the person changes the pot too, and where the 3D picture comes from', () => {
-  assert.equal(GUIDE_VERSION, 5);
+  assert.equal(GUIDE_VERSION, 6);
   assert.ok(SERVER_INSTRUCTIONS.length <= 600, String(SERVER_INSTRUCTIONS.length));
   const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
-  assert.equal(g.guideVersion, 5);
+  assert.equal(g.guideVersion, 6);
   for (const text of [SERVER_INSTRUCTIONS, g.howToWork.join(' ')]) {
     assert.match(text, /live/);
     assert.match(text, /get_design/);
@@ -105,5 +105,7 @@ test('the guide lists the limits the core holds, field for field', () => {
   }
   assert.deepEqual(g.limits.find((l) => l.path === 'form.height'), { path: 'form.height', min: 20, max: 3000, unit: 'mm' });
   assert.ok(g.limitNotes.some((n) => n.includes('corrected, not refused')));
+  // What the range's heights in numbers.pattern are (D125, guide version 6).
+  assert.ok(g.limitNotes.some((n) => /numbers\.pattern\.fromMm .*starts.* numbers\.pattern\.toMm .*ends/.test(n)));
   assert.ok(g.howToWork.some((l) => l.includes('notes')) && g.howToWork.some((l) => l.includes('without a base')));
 });
