@@ -39,7 +39,7 @@ const ABOUT = Object.freeze({
   top: 'The pot from above: the front is at the bottom.',
   'three-quarter': 'The pot from the front right, a little above.',
   wall: 'The wall rolled out flat: round the pot from left to right as seen from outside (the back at both ends, the front in the middle), the height from bottom to top. Dark is in, light is out of the same pot without its Pattern and Morph, so the whole Pattern and Morph show at once. The dashed line is the seam.',
-  pattern: 'The Pattern\'s drawing, its tile twice across and twice up: darkest is +, middle is -, lightest is 0.',
+  pattern: 'The Pattern\'s drawing as Vasecreator reads it, top row at the top, the tile twice across and twice up: lightest is "+" (out), mid grey is "0" (flat), darkest is "-" (in), as in the app and the wall picture. Dark grey lines, darker than "-", part the cells.',
   pot: 'The person\'s own 3D view, as their browser draws it.',
 });
 // What the rulers measure, said once with any picture that has them.

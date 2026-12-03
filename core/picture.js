@@ -462,6 +462,9 @@ export function wallView(look, { side = VIEW_SIDE } = {}) {
 
 /**
  * A Pattern's drawing, the tile repeated so the AI sees how it meets itself.
+ * Drawn as the app shows it (D127): the top row at the top, as an AI writes
+ * recipe.rows, and the app's tones, out lightest, flat mid grey, in darkest
+ * (ui/swatch.js), with lines in the swatches' tone between the layers.
  * @param {{ columns: number, rows: number, cells: string }} recipe a bitmap recipe
  * @returns {Gray}
  */
@@ -474,20 +477,26 @@ export function drawingView(recipe, { cell = 16, repeat = 2 } = {}) {
   const data = new Uint8Array(width * height);
   // Below 3 px a cell, grid lines would swallow the drawing, so they are left out.
   const lines = width >= 3 * cols && height >= 3 * rows;
-  const tone = (v) => (v > 0 ? 40 : v < 0 ? 120 : 200);
+  const tone = (v) => (v > 0 ? DRAWING_TONE.out : v < 0 ? DRAWING_TONE.in : DRAWING_TONE.flat);
   for (let y = 0; y < height; y++) {
     const r = Math.floor((y * rows) / height);
     const topEdge = lines && (y === 0 || Math.floor(((y - 1) * rows) / height) !== r);
     for (let x = 0; x < width; x++) {
       const c = Math.floor((x * cols) / width);
       const leftEdge = lines && (x === 0 || Math.floor(((x - 1) * cols) / width) !== c);
+      // The grid keeps row 0 at the bottom; the picture's top shows the top row.
       data[y * width + x] = topEdge || leftEdge
-        ? 255
-        : tone(grid.cells[(r % grid.rows) * grid.columns + (c % grid.columns)]);
+        ? DRAWING_LINE
+        : tone(grid.cells[(grid.rows - 1 - (r % grid.rows)) * grid.columns + (c % grid.columns)]);
     }
   }
   return { width, height, data };
 }
+
+// The app's Pattern tones (ui/swatch.js, ui/pattern-editor.js) and the
+// swatches' tone between layers, unlike all three.
+const DRAWING_TONE = { out: 252, flat: 212, in: 158 };
+const DRAWING_LINE = 128;
 
 // An empty or odd preview still gets a picture: a size that is not one counts as 1 mm.
 function safePreview(p) {
