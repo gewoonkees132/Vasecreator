@@ -154,7 +154,7 @@ The order of terms is unchanged for what exists today: profile radius, then Morp
 
 ### 3.4 Where it runs (D41, D111)
 
-- The Pattern has its own From and To. **Since D111 (issue #20) they are wall layers,** `pattern.fromLayer` and `pattern.toLayer`, counted from 1 at the first wall layer, above a base if there is one. The controls show both: "layer 3 (15 mm)", the height being the layer's top. By default the range covers the wall layers from 8 mm to 10 mm below the rim.
+- The Pattern has its own From and To. **Since D111 (issue #20) they are wall layers,** `pattern.fromLayer` and `pattern.toLayer`, counted from 1 at the first wall layer, above a base if there is one. The controls show both: "layer 3 (10 mm)". Since D125 the height is where From's layer starts and where To's ends, so the range reads "Wall layers 3 to 32 of 34, at 10–160 mm", as the blue bracket runs (until then both gave their layer's top, "layer 3 (15 mm)"). By default the range covers the wall layers from 8 mm to 10 mm below the rim.
 - Changing the layer height or the base keeps the same layers, so the drawing's rows stay where they were. Changing the height keeps the first layer; a last layer in the upper half of the wall keeps its distance under the rim, so a Pattern that ran to the top still does.
 - Before D111 the range was `fromMm` / `toMm` in mm, and a layer was in it when its middle was; a design saved that way gets the layers those heights printed on (design version 7). Before D63 the range followed the Detailed morph's (slice 2: inside the relief's soft start and end, §11.2).
 - On the pot, a second bracket (like M7's), in a different colour from Detailed morph's, with a handle at each end. It shows in the Pattern step. Since D111 it steps one layer at a time.

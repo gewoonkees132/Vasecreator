@@ -21,6 +21,7 @@
 
 import { BASE_START_LAYERS, LIMITS, setHeight, setWidth, setDepth } from '../core/design.js';
 import { DEPTH_BEADS } from '../core/layer-pattern.js';
+import { formatNumber } from '../core/fields.js';
 import { footprintAt, depthLocked, TWIST_SNAP, TWIST_TRACK } from './sections/shape.js';
 import { curveType } from './sections/curve.js';
 import morph from './sections/morph.js';
@@ -166,8 +167,9 @@ const PATTERN_TOOLS = [
   {
     id: 'from', name: 'From', kind: 'dial',
     applies: hasPattern,
-    // One wall layer at a time, with the height where it starts beside it (#20, D125).
-    value: (s) => `${pat(s).fromLayer} · ${fmt(layerStartMm(s.design, pat(s).fromLayer), 0)} mm`,
+    // One wall layer at a time, with the height where it starts beside it, as
+    // the panel's range line gives it (#20, D125).
+    value: (s) => `${pat(s).fromLayer} · ${formatNumber(layerStartMm(s.design, pat(s).fromLayer))} mm`,
     dial: (s) => ({
       label: 'Pattern from layer', unit: '', min: 1, max: topLayer(s.design), step: 1, decimals: 0, value: pat(s).fromLayer,
       note: `${layerText(s.design, pat(s).fromLayer, 'from')}. Or drag the bracket beside the pot`,
@@ -178,7 +180,7 @@ const PATTERN_TOOLS = [
     id: 'to', name: 'To', kind: 'dial',
     applies: hasPattern,
     // With the height where its layer ends (D125).
-    value: (s) => `${pat(s).toLayer} · ${fmt(layerTopMm(s.design, pat(s).toLayer), 0)} mm`,
+    value: (s) => `${pat(s).toLayer} · ${formatNumber(layerTopMm(s.design, pat(s).toLayer))} mm`,
     dial: (s) => ({
       label: 'Pattern to layer', unit: '', min: 1, max: topLayer(s.design), step: 1, decimals: 0, value: pat(s).toLayer,
       note: `${layerText(s.design, pat(s).toLayer, 'to')}. Or drag the bracket beside the pot`,

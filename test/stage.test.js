@@ -268,6 +268,13 @@ test('the Pattern\'s range reads where From\'s layer starts and To\'s ends, in t
   // One layer is one layer.
   const one = normaliseDesign({ ...d, pattern: { ...d.pattern, fromLayer: 5, toLayer: 5 } });
   assert.equal(rangeText(one), 'Wall layer 5 of 34, at 20–25 mm');
+  // The dock's chips give the heights as the line does, to the half mm of a 2.5 mm layer.
+  const fine = normaliseDesign({ ...d, layers: { ...d.layers, layerHeightMm: 2.5 }, pattern: { ...d.pattern, fromLayer: 2, toLayer: 9 } });
+  const f = state(fine, { step: 'pattern' });
+  assert.equal(rangeText(fine), 'Wall layers 2 to 9 of 68, at 2.5–22.5 mm');
+  assert.deepEqual([tool('from').value(f), tool('to').value(f)], ['2 · 2.5 mm', '9 · 22.5 mm']);
+  assert.deepEqual([tool('from').dial(f).note, tool('to').dial(f).note],
+    ['layer 2 (2.5 mm). Or drag the bracket beside the pot', 'layer 9 (22.5 mm). Or drag the bracket beside the pot']);
 });
 
 // D126: Slant's angle is measured from upright, as every other lean in the app is.
