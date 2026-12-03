@@ -108,6 +108,10 @@ export function createDial({ onInput, onCommit }) {
 
   const period = () => spec.wrap || 0;
   const clamp = (v) => (period() ? v : Math.min(spec.max, Math.max(spec.min, v)));
+  // A value from the store shows as it is, also past an end of the range (a
+  // twist of 400° on the ±180° Twist dial, D119); the ruler then rests at that
+  // end, and a gesture starts from there. What a gesture sends is clamped.
+  const rest = () => (period() ? value : clamp(value));
   const out = (v) => {
     const d = spec.decimals ?? 0;
     const f = 10 ** d;
@@ -208,7 +212,7 @@ export function createDial({ onInput, onCommit }) {
     if (!anim) return;
     cancelAnimationFrame(anim);
     anim = 0;
-    pos = value;
+    pos = rest();
     redraw();
     endGesture();
   }
@@ -242,7 +246,7 @@ export function createDial({ onInput, onCommit }) {
     const dt = b.t - a.t;
     let v = dt > 0 && e.type === 'pointerup' ? (b.x - a.x) / dt : 0;   // px/ms, + = ticks moving right
     if (Math.abs(v) < MOMENTUM_MIN) {
-      pos = value;
+      pos = rest();
       redraw();
       endGesture();
       return;
@@ -258,7 +262,7 @@ export function createDial({ onInput, onCommit }) {
       redraw();
       if (Math.abs(v) < MOMENTUM_STOP || pos === before) {
         anim = 0;
-        pos = value;
+        pos = rest();
         redraw();
         endGesture();
         return;
@@ -279,9 +283,11 @@ export function createDial({ onInput, onCommit }) {
     else if (e.key === 'End' && !period()) target = spec.max;
     if (target == null) return;
     e.preventDefault();
+    // From past an end, a step further out does nothing, as − and + are disabled there.
+    if (n && !period() && (n > 0 ? value >= spec.max : value <= spec.min)) return;
     stopMomentum();
     moveTo(target);
-    pos = value;
+    pos = rest();
     redraw();
     endGesture();
   });
@@ -290,7 +296,7 @@ export function createDial({ onInput, onCommit }) {
 
   const stepBy = (n) => {
     if (moveTo(snapToStep(value, spec.step) + n * spec.step)) {
-      pos = value;
+      pos = rest();
       redraw();
     }
   };
@@ -345,7 +351,7 @@ export function createDial({ onInput, onCommit }) {
       let v = Math.round(parsed * f) / f;
       if (period()) v = wrapNear(wrap(v, period()), value, period());
       if (moveTo(v)) {
-        pos = value;
+        pos = rest();
         redraw();
       }
       endGesture();
@@ -373,8 +379,8 @@ export function createDial({ onInput, onCommit }) {
       spec = { decimals: 0, unit: '', ...next };
       px = pxPerStep(spec.min, spec.max, spec.step, !!spec.wrap);
       disabled = !!spec.disabled;
-      value = period() ? spec.value : clamp(spec.value);
-      pos = value;
+      value = spec.value;
+      pos = rest();
       ruler.setAttribute('aria-label', spec.label);
       minus.setAttribute('aria-label', `Decrease ${spec.label}`);
       plus.setAttribute('aria-label', `Increase ${spec.label}`);
@@ -385,25 +391,25 @@ export function createDial({ onInput, onCommit }) {
       redraw();
     },
     /**
-     * A new range from the store between gestures (a twist past half a turn
-     * that came in by redo, the sheet or an AI widens the Twist dial), so
-     * set() does not clamp the value to the old one. Ignored while busy.
+     * A new range from the store between gestures (the From and To dials' top
+     * layer follows the height, the Pattern depth's end the bead). The value
+     * stays as it is. Ignored while busy.
      */
     setRange(min, max) {
       if (busy() || !Number.isFinite(min) || !Number.isFinite(max) || (min === spec.min && max === spec.max)) return;
       spec = { ...spec, min, max };
       px = pxPerStep(spec.min, spec.max, spec.step, !!spec.wrap);
-      if (!period()) value = pos = clamp(value);
+      pos = rest();
       show();
       redraw();
     },
-    /** A value from the store; ignored while a gesture or typing is on. */
+    /** A value from the store, shown as it is, past an end too; ignored while a gesture or typing is on. */
     set(v) {
       if (busy() || !Number.isFinite(v)) return;
-      const next = period() ? wrapNear(v, value, period()) : clamp(v);
+      const next = period() ? wrapNear(v, value, period()) : v;
       if (Math.abs(next - value) < 1e-9) return;
       value = next;
-      pos = value;
+      pos = rest();
       show();
       redraw();
     },

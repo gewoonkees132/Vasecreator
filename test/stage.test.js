@@ -176,6 +176,25 @@ test('dock: tools edit the design like the sheet does', () => {
   close(pr.pattern.fade.amount, 0.35);
 });
 
+test('dock: Twist takes −180° to 180°, and a saved twist past that shows as it is (D119)', () => {
+  const twist = DOCK_TOOLS.shape.find((t) => t.id === 'twist');
+  // A pot saved, or made by an AI, with 400°: the design keeps it (LIMITS.twist is ±720°).
+  const d = normaliseDesign({ ...presets[0], form: { ...presets[0].form, twist: { degrees: 400 } } });
+  assert.equal(d.form.twist.degrees, 400);
+  const s = state(d);
+  assert.equal(twist.value(s), '400°');
+  const spec = twist.dial(s);
+  assert.deepEqual([spec.min, spec.max, spec.value], [-180, 180, 400], 'the dial keeps its range and shows 400');
+  // What the dial sends is held to the range, also typed.
+  const e = cloneDesign(d);
+  twist.set(e, 400, s);
+  assert.equal(e.form.twist.degrees, 180);
+  twist.set(e, -200, s);
+  assert.equal(e.form.twist.degrees, -180);
+  twist.set(e, 95, s);
+  assert.equal(e.form.twist.degrees, 95);
+});
+
 test('dock: the hole dial is off without a floor', () => {
   const d = normaliseDesign(presets[2]);
   d.base.layers = 0;
