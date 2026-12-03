@@ -140,7 +140,8 @@ export function numberField(o) {
     setAria('aria-valuemin', Number.isFinite(min) ? String(min) : null);
     setAria('aria-valuemax', Number.isFinite(max) ? String(max) : null);
     const known = Number.isFinite(value);
-    setAria('aria-valuenow', known ? String(roundTo(value, decimals)) : null);
+    // A value past an end is announced as it is (valuetext), but valuenow stays inside the range (D119).
+    setAria('aria-valuenow', known ? String(roundTo(Math.min(max, Math.max(min, value)), decimals)) : null);
     setAria('aria-valuetext', known ? `${formatNumber(value, decimals)}${unitText}` : null);
   };
   const show = () => {
@@ -267,8 +268,9 @@ export function numberField(o) {
       e.preventDefault();
     }
     scrub = {
-      // From past an end, a scrub starts at that end.
+      // From past an end, a scrub starts at that end (D119); past: 1 above the range, −1 below it.
       x: e.clientX, start: Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : 0, active: false, id: e.pointerId, onValue,
+      past: value > max ? 1 : value < min ? -1 : 0,
       deadzone: e.pointerType === 'mouse' ? SCRUB_DEADZONE : SCRUB_DEADZONE_TOUCH,
     };
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -286,7 +288,13 @@ export function numberField(o) {
       // Typed-but-uncommitted text would be lost; commit it first.
       if (typingInField()) input.blur();
     }
-    const steps = Math.trunc((e.clientX - scrub.x) / SCRUB_PX);
+    let steps = Math.trunc((e.clientX - scrub.x) / SCRUB_PX);
+    if (scrub.past) {
+      // From past an end the first step towards the range lands on the end; while the
+      // value is still past it, a scrub further out sends nothing (D119).
+      steps += scrub.past;
+      if ((value > max || value < min) && steps * scrub.past > 0) return;
+    }
     if (emitInput(clampRound(stepOnGrid(scrub.start, steps, stepSize(e))))) gestureDirty = true;
   };
   const onScrubUp = (e) => {

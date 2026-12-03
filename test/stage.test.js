@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normaliseDesign, cloneDesign } from '../core/design.js';
-import { pxPerStep, dragPosition, snapToStep, wrapNear, wrap } from '../ui/dial.js';
+import { pxPerStep, dragPosition, snapToStep, wrapNear, wrap, typedValue, dragValue } from '../ui/dial.js';
 import { DOCK_TOOLS, toolsFor, currentTool, drawingInfo, chipValue, openGroup } from '../ui/dock-tools.js';
 import { findLayerEntry, setLayerPattern, rangeText, readoutOf, slantText, slantAngle } from '../ui/pattern-actions.js';
 import { shapeOnly } from '../ui/steps.js';
@@ -35,6 +35,34 @@ test('dial: values land on the grid of whole steps', () => {
   assert.equal(snapToStep(172.4, 1), 172);
   assert.equal(snapToStep(0.30000000000000004, 0.1), 0.3);
   assert.equal(snapToStep(20.2, 1.5), 19.5);   // a tile height in whole 1.5 mm layers
+});
+
+test('dial: typing sends nothing when nothing was typed, so a value past the range stays (D119)', () => {
+  // Tap the value of a twist of 400° and tap away, press Enter or pick another chip: nothing is sent.
+  assert.equal(typedValue('400', false, 0), null);
+  // A number typed is sent, rounded to the dial's decimals; the dial holds it to its range,
+  // so 400 typed gives 180, as in the panel's field.
+  assert.equal(typedValue('400', true, 0), 400);
+  assert.equal(typedValue('12,345', true, 1), 12.3);
+  assert.equal(typedValue('', true, 0), null);
+  assert.equal(typedValue('abc', true, 0), null);
+});
+
+test('dial: from past an end, a drag sends nothing until it has moved into the range (D119)', () => {
+  const twist = { min: -180, max: 180, step: 5 };
+  // A twist of 400° with the ruler resting at 180: further out, or a jitter, sends nothing.
+  assert.equal(dragValue(400, 181, twist), null);
+  assert.equal(dragValue(400, 180, twist), null);
+  assert.equal(dragValue(400, 179, twist), null);         // under a quarter step in
+  assert.equal(dragValue(400, 178.5, twist), 180);        // a quarter step in: the end first
+  assert.equal(dragValue(400, 177, twist), 175);
+  assert.equal(dragValue(-400, -183, twist), null);
+  assert.equal(dragValue(-400, -179, twist), null);
+  assert.equal(dragValue(-400, -178.5, twist), -180);
+  // Inside the range, as before: on the grid, held to the ends.
+  assert.equal(dragValue(180, 183, twist), 180);
+  assert.equal(dragValue(100, 102, twist), 100);
+  assert.equal(dragValue(100, 103, twist), 105);
 });
 
 test('dial: a wrapped angle takes the short way round', () => {

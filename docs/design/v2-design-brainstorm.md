@@ -353,7 +353,7 @@ The tools were already settled: three.js on WebGL 2 (D3), plain JavaScript with 
 - **Width** (mm) is the widest diameter of the profile. Changing it scales all point radii in proportion, so the curve keeps its character. My call.
 - **Depth** (mm) defaults to the same value as width, with a lock. Unlocking it makes the footprint an ellipse or a rectangle that is longer in one direction. Internally depth is a ratio applied in plan, as in research §5.1 (A = diag(sx, sy)). The bead width never stretches (research §2.7).
 - **Footprint:** *Circle* or *Rectangle*. The rectangle has a **corner rounding** from 0 to 100 %, shown in mm at the widest point. Because it is a fraction, the corners stay valid where the pot narrows. My call.
-- **Twist** (degrees): the total rotation from bottom to top, spread evenly up the pot. The footprint, the patterns and the seam all follow the twist (research §6.3: twist only shifts u). Since D107 it is a slider from −180° to 180° that snaps every 5°; typing takes up to 720° either way.
+- **Twist** (degrees): the total rotation from bottom to top, spread evenly up the pot. The footprint, the patterns and the seam all follow the twist (research §6.3: twist only shifts u). Since D107 it is a slider from −180° to 180° that snaps every 5°. Since D119 typing takes the same −180° to 180°, in the panel and on the phone's dial (until then up to 720° either way); the design still holds up to 720°, so a saved pot's or an AI's twist past half a turn shows as it is until the person changes it.
 - **Size caps** (D103): height, width and depth up to 3000 mm. A slider keeps a range that suits the pot, and typing goes further.
 
 ### 9.2 Detailed morph (was Surface: patterns)
