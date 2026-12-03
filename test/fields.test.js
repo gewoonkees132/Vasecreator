@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FIELDS, fieldAt, leafPaths, partOf } from '../core/fields.js';
-import { INTERPS, LIMITS, SEAM_POSITIONS, normaliseDesign } from '../core/design.js';
+import { DESIGN_VERSION, INTERPS, LIMITS, SEAM_POSITIONS, normaliseDesign } from '../core/design.js';
 import { newPattern } from '../core/layer-pattern.js';
 import { FACETS_MAP } from '../core/morph.js';
 import { presets } from './support/fixtures.js';
@@ -23,6 +23,7 @@ test('limits and option lists are the core\'s own', () => {
   assert.equal(fieldAt('form.profile.interp').options, INTERPS);
   assert.equal(fieldAt('layers.seam.position').options, SEAM_POSITIONS);
   for (const f of FIELDS) if (f.type === 'option') assert.deepEqual(Object.keys(f.optionLabels), [...f.options], f.path);
+  assert.ok(fieldAt('version').about.includes(`version, ${DESIGN_VERSION} for`), 'the version field names the design version of now');
 });
 test('parts', () => {
   assert.equal(partOf('form.profile.knots'), 'shape');

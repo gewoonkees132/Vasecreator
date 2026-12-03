@@ -16,7 +16,7 @@
     },
     "version": {
       "title": "Version",
-      "description": "The design format version, 6 for this app.",
+      "description": "The design format version, 7 for this app.",
       "type": "number"
     },
     "units": {
