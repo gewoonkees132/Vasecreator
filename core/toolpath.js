@@ -408,6 +408,69 @@ export function pointsAround(m, zStart, zTop, cap = MAX_POINTS_PER_LAYER) {
 }
 
 /**
+ * Where the morph is gone on a floor with a drainage hole (infillOf): for
+ * each outline position u, how far in from the ring the plain curve through
+ * it meets the hole's lap, a circle of radius R round the axis. Where it
+ * never does before the middle (the long ends of an oval, the corners of a
+ * square) it is the middle, `depth`. A round floor meets the hole's lap all
+ * round at once. keepOut moves a point of a curve that still has some of the
+ * morph out to the hole's lap along its ray, if it lies inside it.
+ * @param {ReturnType<typeof createPlan>} plan
+ * @param {number} a half extent of the plain outline
+ * @param {number} b the other half extent
+ * @param {number} inset where the curves start, in from the outline
+ * @param {number} depth how far in the curves close on the middle
+ * @param {number} R the hole's lap: half the hole and half a bead
+ * @returns {{ at(u: number): number, keepOut(out: Float64Array): void }}
+ */
+function holeFade(plan, a, b, inset, depth, R) {
+  const xy = new Float64Array(2);
+  const reach = (u, delta) => {
+    plan.point(u, a, b, inset + delta, xy);
+    return Math.sqrt(xy[0] * xy[0] + xy[1] * xy[1]);
+  };
+  let at;
+  if (plan.footprint !== 'rectangle' && plan.ratio === 1) {
+    const all = Math.min(Math.max(a - inset - R, 0), depth);
+    at = () => all;
+  } else {
+    // The distance in at HOLE_FADE_SAMPLES points round, in between a straight line.
+    const table = new Float64Array(HOLE_FADE_SAMPLES + 1);
+    for (let i = 0; i < HOLE_FADE_SAMPLES; i++) {
+      const u = i / HOLE_FADE_SAMPLES;
+      if (reach(u, depth) >= R) table[i] = depth;
+      else if (reach(u, 0) <= R) table[i] = 0;
+      else {
+        let lo = 0;
+        let hi = depth;
+        for (let s = 0; s < 40; s++) {
+          const mid = (lo + hi) / 2;
+          if (reach(u, mid) > R) lo = mid; else hi = mid;
+        }
+        table[i] = (lo + hi) / 2;
+      }
+    }
+    table[HOLE_FADE_SAMPLES] = table[0];
+    at = (u) => {
+      const x = (u - Math.floor(u)) * HOLE_FADE_SAMPLES;
+      const i = Math.min(Math.floor(x), HOLE_FADE_SAMPLES - 1);
+      return table[i] + (x - i) * (table[i + 1] - table[i]);
+    };
+  }
+  return {
+    at,
+    keepOut(out) {
+      const l = Math.sqrt(out[0] * out[0] + out[1] * out[1]);
+      if (l > 0 && l < R) {
+        out[0] *= R / l;
+        out[1] *= R / l;
+      }
+    },
+  };
+}
+const HOLE_FADE_SAMPLES = 360;
+
+/**
  * Builds the full toolpath for a design.
  * @param {object} design a normalised design
  * @param {{ layerPatterns?: object[] }} library
@@ -589,11 +652,26 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     const a = top;
     const b = top * plan.ratio;
     const depth = Math.min(a, b) - inset;
+    const holeMm = design.base.hole.diameter;
+    const fadeEnd = morphed && holeMm > 0 ? holeFade(plan, a, b, inset, depth, holeMm / 2 + w / 2) : null;
     const curve = morphed
       ? (u, delta, out) => {
         const dent = Math.max(r + m.morphAt(zTop, u - Math.floor(u)), rMin) - top;
-        const rr = top + dent * Math.max(1 - delta / depth, 0);
+        // Without a hole the morph is gone at the middle. With one, at the
+        // hole's lap (fix 5 of the solid review, D123): each point round the
+        // floor loses it by the curve that meets the hole there, else the
+        // dents run into the hole. On a round or oval floor a dent never
+        // moves in faster than the curves do, so the curves never turn back
+        // and cross (they would on an oval, whose long ends reach the hole
+        // late). At a rectangle's corners a dent moves up to √2 times as
+        // fast; laps there can cross with a strong Morph (30 mm and more), as
+        // they do without a hole. A dent deeper than the room to the hole
+        // keeps some of the morph there, and the curves stop at the hole's lap.
+        const end = fadeEnd ? Math.max(fadeEnd.at(u), -dent * Math.max(1, plan.ratio)) : depth;
+        const fade = end > 0 ? Math.max(1 - delta / end, 0) : 0;
+        const rr = top + dent * fade;
         plan.point(u, rr, rr * plan.ratio, inset + delta, out);
+        if (fadeEnd && fade > 0) fadeEnd.keepOut(out);
       }
       : (u, delta, out) => plan.point(u, a, b, inset + delta, out);
     const { c, s } = m.twistAt(zTop);
