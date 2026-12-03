@@ -471,6 +471,86 @@ function holeFade(plan, a, b, inset, depth, R) {
 const HOLE_FADE_SAMPLES = 360;
 
 /**
+ * Where a smooth inner wall stands on each layer (D27; the solid review §8,
+ * fix 6; D123): the Pattern's push in mm it is moved by, one value a layer,
+ * 0 on the base and without a Pattern. buildToolpath's inner loop and
+ * buildSolid's inner skin (core/cad.js) both read it, so the two agree.
+ *
+ * A layer's inner wall stands behind the deepest point of its outer wall:
+ * of its own row, and of the row below, which its seam ramp starts on (D60),
+ * so the walls never come closer than the wall spacing. Where that changes
+ * by more than a layer may lean (leanLimitMm, D101), as where a Pattern
+ * starts and ends, the inner wall moves in over the layers below and back
+ * out over the layers above, by at most that much a layer. The first wall
+ * layer stands on the bed or the floor and needs no ramp.
+ * @param {ReturnType<typeof createWallModel>} m
+ * @returns {Float64Array} per layer, at most the deepest push of the layer
+ */
+export function innerWallDepths(m) {
+  const { layerCount: L, baseLayers: nb, pattern: lp, stepLimit } = m;
+  const depths = new Float64Array(L);
+  if (!lp) return depths;
+  // Off the Pattern's range a row is 0, so the layer below a base's top or
+  // the range's first layer counts as plain.
+  let below = 0;
+  for (let i = nb; i < L; i++) {
+    const own = rowLeast(lp, i);
+    // Every layer but layer 0 starts on the row below (outerLoop, D60).
+    depths[i] = i > 0 ? Math.min(own, below) : own;
+    below = own;
+  }
+  // Up, then down: never further out than stepLimit from the next layer.
+  for (let i = nb + 1; i < L; i++) depths[i] = Math.min(depths[i], depths[i - 1] + stepLimit);
+  for (let i = L - 2; i >= nb; i--) depths[i] = Math.min(depths[i], depths[i + 1] + stepLimit);
+  return depths;
+}
+
+/**
+ * The least push of wall layer i's row all round, 0 off the Pattern's range.
+ * Between two nodes the row is a straight line, or with Soften a cubic
+ * (core/layer-pattern.js), so its least is on a node or where that cubic
+ * turns. Four points on each gap give the cubic.
+ */
+function rowLeast(lp, i) {
+  if (!lp.inRange(i)) return 0;
+  const gap = 1 / lp.nodes;
+  const t = lp.turn(i);
+  let least = Infinity;
+  const look = (u) => {
+    const v = lp.at(i, u);
+    if (v < least) least = v;
+  };
+  for (let j = 0; j < lp.nodes; j++) {
+    const u = j * gap + t;
+    const p0 = lp.at(i, u);
+    const p1 = lp.at(i, u + gap / 3);
+    const p2 = lp.at(i, u + (2 * gap) / 3);
+    const p3 = lp.at(i, u + gap);
+    if (p0 < least) least = p0;
+    // The cubic through them, s from 0 to 3 (Newton's differences); its
+    // slope a s² + b s + c is 0 where it turns.
+    const d1 = p1 - p0;
+    const d2 = p2 - 2 * p1 + p0;
+    const d3 = p3 - 3 * p2 + 3 * p1 - p0;
+    const a = d3 / 2;
+    const b = d2 - d3;
+    const c = d1 - d2 / 2 + d3 / 3;
+    const at = (s) => { if (s > 0 && s < 3) look(u + (s * gap) / 3); };
+    if (Math.abs(a) > 1e-12) {
+      const disc = b * b - 4 * a * c;
+      if (disc >= 0) {
+        const r = Math.sqrt(disc);
+        at((-b - r) / (2 * a));
+        at((-b + r) / (2 * a));
+      }
+    } else if (Math.abs(b) > 1e-12) {
+      at(-c / b);
+    }
+  }
+  return least;
+}
+
+/**
  * Builds the full toolpath for a design.
  * @param {object} design a normalised design
  * @param {{ layerPatterns?: object[] }} library
@@ -483,6 +563,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   const { h, w, layerCount: L, baseLayers: nb, profile, plan, rMin, stepLimit, supportLimit, pattern: lp } = m;
   const spacing = design.finish.wallSpacingMm;
   const innerWall = design.finish.innerWall;
+  const innerDepths = walls === 2 && innerWall === 'smooth' ? innerWallDepths(m) : null;
   const rampPoints = design.layers.seam.rampPoints;
   const seams = seamPositions(m);
 
@@ -617,8 +698,9 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   }
 
   // The inner wall: flat at the layer top, `spacing` inside the outer wall.
-  // Smooth: behind the deepest groove of this layer, so the walls never
-  // cross. Follow pattern: the outer wall moved in along the radius (D27).
+  // Smooth: moved in by `layerMinD` (innerWallDepths), behind the deepest
+  // groove, so the walls never cross. Follow pattern: the outer wall moved
+  // in along the radius (D27).
   function innerLoop(i, uS, n, layerMinD, firstKind) {
     const zTop = (i + 1) * h;
     const floor = Math.max(rMin - spacing, w / 2);
@@ -778,8 +860,10 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
       stepOnto(i, u0, i * h, buf.lastKind() === KIND.inner ? KIND.connector : KIND.outer, true);
       outerLoop(i, u0, uS + 1, n, rise, KIND.outer, KIND.none, true, true);
     }
-    if (maxD - minD > maxGapMm) maxGapMm = maxD - minD;
-    if (walls === 2) innerLoop(i, uS, n, minD, KIND.connector);
+    // A smooth inner wall stands where innerWallDepths puts it (D123).
+    const innerD = innerDepths ? innerDepths[i] : minD;
+    if (maxD - innerD > maxGapMm) maxGapMm = maxD - innerD;
+    if (walls === 2) innerLoop(i, uS, n, innerD, KIND.connector);
     if (capped) {
       cappedLayers[i] = 1;
       for (let p = start; p < buf.n; p++) buf.issues[p] |= ISSUE.finePattern;

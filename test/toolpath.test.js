@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normaliseDesign } from '../core/design.js';
+import { leanLimitMm, normaliseDesign } from '../core/design.js';
 import { KIND, RAMP_IN_LAYERS, buildToolpath } from '../core/toolpath.js';
+import { newPattern } from '../core/layer-pattern.js';
 import { TILES, cylinder, distance, library, presets, withPattern } from './support/fixtures.js';
 
 // Designs with a Pattern (D37): a hidden seam, two walls that follow it, and a
@@ -319,3 +320,96 @@ test('a huge pot at fine settings stays inside the point budget and says so', ()
   // A usual pot is untouched by the budget.
   assert.equal(build(presets[0], 2).tp.simplified, false);
 });
+
+// ---------- Two smooth walls where a Pattern starts and ends (the solid review §8, fix 6; D123) ----------
+
+// A wall of layer i as a function of the angle round the axis: its points of
+// `kind` at the layer top, sorted by angle, and the distance from the axis
+// in between them. (The outer wall's seam ramp climbs from the layer below,
+// where the pot has another width.)
+function wallByAngle(tp, i, kind) {
+  const points = [];
+  for (let p = tp.layerStarts[i]; p < tp.layerStarts[i + 1]; p++) {
+    if (tp.kinds[p] !== kind || Math.abs(tp.path[3 * p + 2] - tp.layerZ[i]) > 1e-9) continue;
+    const x = tp.path[3 * p];
+    const y = tp.path[3 * p + 1];
+    points.push([Math.atan2(y, x), Math.hypot(x, y)]);
+  }
+  points.sort((a, b) => a[0] - b[0]);
+  // Read only between points next to each other: not a number across a gap
+  // of two steps or more (where the seam ramp is, below the layer top).
+  const steps = points.map(([a], k) => (k ? a - points[k - 1][0] : a + 2 * Math.PI - points[points.length - 1][0]));
+  steps.sort((a, b) => a - b);
+  const gap = 1.9 * steps[steps.length >> 1];
+  const at = (angle) => {
+    const n = points.length;
+    let j = 0;
+    while (j < n && points[j][0] < angle) j++;
+    const [a0, r0] = j === 0 ? [points[n - 1][0] - 2 * Math.PI, points[n - 1][1]] : points[j - 1];
+    const [a1, r1] = j === n ? [points[0][0] + 2 * Math.PI, points[0][1]] : points[j];
+    if (a1 - a0 > gap) return NaN;
+    return a1 > a0 ? r0 + ((angle - a0) / (a1 - a0)) * (r1 - r0) : r0;
+  };
+  return { points, at };
+}
+
+// The Patterns a person starts with, and a row of "+" under a row of "-",
+// whose rows have different deepest grooves.
+const smoothWallPatterns = [...library.layerPatterns.map(({ id }) => id), 'user:tile'];
+function twoSmoothWalls(preset, drawing) {
+  const d = normaliseDesign(structuredClone(preset));
+  d.finish.walls = 2;
+  d.finish.innerWall = 'smooth';
+  if (drawing === 'user:tile') d.assets = { 'user:tile': { kind: 'recipe', name: 'Rows', recipe: TILES.rows } };
+  d.pattern = drawing ? newPattern(d, drawing) : null;
+  return normaliseDesign(d);
+}
+
+for (const preset of presets) {
+  test(`${preset.meta.name}: two smooth walls step in and out of a Pattern no more than a layer may lean`, () => {
+    const plain = buildToolpath(twoSmoothWalls(preset, null), library, { walls: 2 });
+    for (const drawing of smoothWallPatterns) {
+      const design = twoSmoothWalls(preset, drawing);
+      const tp = buildToolpath(design, library, { walls: 2 });
+      const limit = leanLimitMm(design);
+      const spacing = design.finish.wallSpacingMm;
+      const nb = tp.layerZ.length - (tp.seamLine.length / 3);
+      let below = null;
+      for (let i = nb; i < tp.layerZ.length; i++) {
+        const inner = wallByAngle(tp, i, KIND.inner);
+        const plainInner = wallByAngle(plain, i, KIND.inner);
+        // Behind the outer wall's deepest groove, at every point round the pot. The two walls'
+        // points lie at other angles, and a wall read by angle between its points strays at a
+        // corner: up to 0.22 mm on the Square planter's rim, where both walls are plain and lie
+        // exactly the spacing apart at each point of the outline.
+        const outer = wallByAngle(tp, i, KIND.outer);
+        for (const [angle, r] of outer.points) {
+          assert.ok(inner.at(angle) <= r - spacing + 0.25, `${drawing}, layer ${i}: the inner wall ${(r - inner.at(angle)).toFixed(2)} mm inside the outer wall, the spacing is ${spacing} mm`);
+        }
+        for (const [angle, r] of inner.points) {
+          const out = outer.at(angle);
+          if (Number.isNaN(out)) continue;
+          assert.ok(r <= out - spacing + 0.25, `${drawing}, layer ${i}: the inner wall ${(out - r).toFixed(2)} mm inside the outer wall, the spacing is ${spacing} mm`);
+        }
+        // From one layer to the next, no further than the plain pot's inner wall moves, and a lean.
+        // The smooth inner wall is the plain pot's moved in by one offset all round. It is read
+        // between points by angle, and on the Pattern's layers the pot has fewer points round than
+        // the plain pot (40 against 76 on the Drape vase), so on a pot that is not round the
+        // reading strays near corners and bulges; the middle value round the layer does not.
+        const offsets = [];
+        for (let k = 0; k < 360; k++) {
+          const angle = -Math.PI + (k * Math.PI) / 180;
+          const off = inner.at(angle) - plainInner.at(angle);
+          if (!Number.isNaN(off)) offsets.push(off);
+        }
+        offsets.sort((a, b) => a - b);
+        const offset = offsets[offsets.length >> 1];
+        if (below !== null) {
+          const step = Math.abs(offset - below);
+          assert.ok(step <= limit + 0.05, `${drawing}: the inner wall steps ${step.toFixed(2)} mm between layers ${i - 1} and ${i}, the limit is ${limit} mm`);
+        }
+        below = offset;
+      }
+    }
+  });
+}

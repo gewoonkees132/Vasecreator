@@ -23,7 +23,7 @@
 // Layer lines and the seam ramp are not modelled: the skins are smooth.
 
 import { TAU, dcos, dsin, datan2 } from './math.js';
-import { createWallModel, pointsAround } from './toolpath.js';
+import { createWallModel, innerWallDepths, pointsAround } from './toolpath.js';
 
 // ---------- DXF ----------
 
@@ -213,6 +213,8 @@ export function buildSolid(design, library, { images, maxTriangles = MAX_SOLID_T
   const walls = design.finish.walls === 2 ? 2 : 1;
   const spacing = design.finish.wallSpacingMm;
   const smoothInner = design.finish.innerWall !== 'followPattern';
+  // A smooth inner wall's push on each layer, as the toolpath places it (D123).
+  const innerDepths = walls === 2 && smoothInner ? innerWallDepths(m) : null;
   const holeR = nb > 0 ? Math.max(0, (design.base.hole?.diameter ?? 0) / 2) : 0;
   const k0 = nb > 0 ? nb : 0; // the first inner ring: the floor's top, or the bottom of a sleeve
 
@@ -251,13 +253,12 @@ export function buildSolid(design, library, { images, maxTriangles = MAX_SOLID_T
     const z = k * h;
     // A slanted Pattern turns each layer's points round (#19): ring k, the
     // top of layer k − 1, turns with that layer so its points stay on the nodes.
-    const t = m.pattern ? m.pattern.turn(Math.max(k - 1, 0)) : 0;
-    let minD = Infinity;
+    const layer = Math.max(k - 1, 0);
+    const t = m.pattern ? m.pattern.turn(layer) : 0;
     for (let j = 0; j < N; j++) {
       const c = m.centrePoint(j / N + t, z);
       centreRing[2 * j] = c.x;
       centreRing[2 * j + 1] = c.y;
-      if (c.D < minD) minD = c.D;
     }
     outerStart.push(vi);
     skinRing(centreRing, w / 2, 1, skin);
@@ -268,9 +269,10 @@ export function buildSolid(design, library, { images, maxTriangles = MAX_SOLID_T
     if (walls === 2) {
       for (let j = 0; j < N; j++) {
         const c = m.centrePoint(j / N + t, z);
-        // Moved in along the same direction from the axis: smooth sits behind
-        // the ring's deepest groove, follow keeps the pattern (D27).
-        let radius = c.radius - c.D + (smoothInner ? minD : c.D) - spacing;
+        // Moved in along the same direction from the axis: smooth stands
+        // where innerWallDepths puts the toolpath's inner wall on this
+        // ring's layer, follow keeps the pattern (D27).
+        let radius = c.radius - c.D + (innerDepths ? innerDepths[layer] : c.D) - spacing;
         if (radius < floor) radius = floor;
         const s = radius / c.radius;
         innerCentre[2 * j] = c.x * s;
