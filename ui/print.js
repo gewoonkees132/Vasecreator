@@ -15,6 +15,15 @@ import { LIMITS } from '../core/design.js';
 import { designFileBlob } from './design-file.js';
 
 const CHECK_DELAY = 300;
+
+/**
+ * What the two CAD downloads are, under "For CAD" in Export. The solid fills
+ * the space between two walls and is not what prints, so the hint says both
+ * (D123, the solid review §8).
+ */
+export const CAD_HINT = 'Toolpath: the whole nozzle path as one continuous line in mm, in print order. Opens in Rhino, Grasshopper and most CAD programs. '
+  + 'Solid: a closed mesh of the finished pot, for CAD and renders; with two walls it is solid between them. '
+  + 'It is not the print: a slicer would make its own path from it, and the G-code is the print.';
 const ICONS = { ok: '✓', warning: '⚠', error: '✕', info: 'ℹ' };
 const SEVERITY_NAMES = { ok: 'OK', warning: 'Warning', error: 'Error', info: 'Note' };
 
@@ -215,7 +224,7 @@ export function mountPrintPanel(el, ctx) {
   const cadNote = h('p', { class: 'export-note', role: 'status', 'aria-live': 'polite' });
   const cadBox = h('div', { class: 'cad-export' }, [
     h('p', { class: 'cad-title', text: 'For CAD' }),
-    h('p', { class: 'cad-hint', text: 'Toolpath: the whole nozzle path as one continuous line in mm, in print order. Opens in Rhino, Grasshopper and most CAD programs. Solid: a closed mesh of the finished pot.' }),
+    h('p', { class: 'cad-hint', text: CAD_HINT }),
     h('div', { class: 'export-buttons' }, [dxfBtn, stlBtn]),
     cadNote,
   ]);
