@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyPatch, leafDiff } from '../core/patch.js';
 import { LIMITS, defaultDesign, designsEqual, normaliseDesign, setHeight, setWidth } from '../core/design.js';
-import { newPattern } from '../core/layer-pattern.js';
+import { defaultPatternRange, newPattern } from '../core/layer-pattern.js';
 import { FACETS_DEFAULTS, FACETS_MAP, MORPH_START_STRENGTH_MM, newMorph } from '../core/morph.js';
 
 const knit = () => { const d = defaultDesign(); d.pattern = newPattern(normaliseDesign(d), 'lib:knit@1'); return normaliseDesign(d); };
@@ -38,6 +38,30 @@ test('a new Pattern and a new Morph start as the app starts them', () => {
   assert.deepEqual(m, normaliseDesign({ ...d, form: { ...d.form, morph: newMorph('lib:lobes@1', null) } }).form.morph);
   assert.equal(newMorph('lib:lobes@1', null).strengthMm, MORPH_START_STRENGTH_MM);
   assert.equal(newMorph(FACETS_MAP, null).facets.rows, FACETS_DEFAULTS.rows);
+});
+test('a new Pattern starts over the pot the same change makes, not the pot before it', () => {
+  const d = normaliseDesign(defaultDesign());
+  const startOf = (design) => { const p = defaultPatternRange(design); return [p.fromLayer, p.toLayer]; };
+  const rangeOf = (design) => [design.pattern.fromLayer, design.pattern.toLayer];
+  const pattern = { drawing: 'lib:knit@1' };
+  // A height with points of its own: the Height control is not used, so the range must not come from the old height.
+  const knots = [{ z: 0, r: 40 }, { z: 90, r: 65 }, { z: 190, r: 35 }, { z: 250, r: 42 }];
+  const taller = applyPatch(d, { form: { height: 250, profile: { knots } }, pattern }).design;
+  assert.equal(taller.form.height, 250);
+  assert.deepEqual(rangeOf(taller), startOf(taller));
+  assert.notDeepEqual(rangeOf(taller), startOf(d));
+  // Thinner layers: more of them, and the range follows.
+  const thinner = applyPatch(d, { layers: { layerHeightMm: 2.5 }, pattern }).design;
+  assert.deepEqual(rangeOf(thinner), startOf(thinner));
+  // A base: fewer wall layers.
+  const based = applyPatch(d, { base: { layers: 4 }, pattern }).design;
+  assert.deepEqual(rangeOf(based), startOf(based));
+  // An end the change names is kept; the other end starts as the app starts it.
+  const from10 = applyPatch(d, { form: { height: 250, profile: { knots } }, pattern: { ...pattern, fromLayer: 10 } }).design;
+  assert.deepEqual(rangeOf(from10), [10, startOf(from10)[1]]);
+  // A Pattern that was there keeps its range: only a new one starts.
+  const kept = applyPatch(knit(), { form: { height: 250, profile: { knots } }, pattern: { depthMm: 2 } }).design;
+  assert.deepEqual(rangeOf(kept), rangeOf(knit()));
 });
 test('null removes, points replace whole', () => {
   assert.equal(applyPatch(knit(), { pattern: null }).design.pattern, null);

@@ -3,7 +3,7 @@
 // descriptions of co-design are built from, so they cannot drift apart.
 // Pure data: it reads the core's own limits and option lists and copies none.
 
-import { FOOTPRINTS, INNER_WALLS, INTERPS, SEAM_POSITIONS } from './design.js';
+import { DESIGN_VERSION, FOOTPRINTS, INNER_WALLS, INTERPS, SEAM_POSITIONS } from './design.js';
 import { DENSITY_FACES, FADE_SHAPES, PATTERN_SITS } from './layer-pattern.js';
 import { BASE_PATTERNS } from './base-infill.js';
 
@@ -27,7 +27,7 @@ const PAT = { nullable: 'pattern' };
 /** @type {readonly Field[]} */
 export const FIELDS = Object.freeze([
   f('schema', 'Schema', 'text', null, 'Always "vasecreator/design": it says this is a design.'),
-  f('version', 'Version', 'text', null, 'The design format version, 6 for this app.'),
+  f('version', 'Version', 'text', null, `The design format version, ${DESIGN_VERSION} for this app.`),
   f('units', 'Units', 'text', null, 'Always "mm": every length in a design is in millimetres.'),
   f('meta.name', 'Name', 'text', null, 'The name of the design.'),
   f('meta.description', 'Description', 'text', null, 'A short line about the design.'),

@@ -126,6 +126,12 @@ export function applyPatch(design, partial, { size } = {}) {
   applyRules(asked, partial);
   const kept = [];
   mergeInto(asked, partial, 1, '', kept);
+  // A new Pattern's range starts over the pot this change makes: its height, layers
+  // and base may change in the same patch. An end the patch does not name is left
+  // to normaliseDesign, which starts it on the pot as it now is.
+  if (design.pattern === null && isObject(asked.pattern) && isObject(partial.pattern)) {
+    for (const end of ['fromLayer', 'toLayer']) if (!Object.hasOwn(partial.pattern, end)) delete asked.pattern[end];
+  }
   const report = normaliseDesignReport(asked);
   const leaves = leafPaths(partial);
   const corrections = [...kept, ...report.corrections.filter((c) => askedBy(c.path, leaves))];
