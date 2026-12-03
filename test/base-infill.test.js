@@ -3,11 +3,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normaliseDesign } from '../core/design.js';
+import { BASE_START_LAYERS, normaliseDesign } from '../core/design.js';
 import { BASE_PATTERNS, basePairs, wholePairs } from '../core/base-infill.js';
 import { KIND, buildToolpath } from '../core/toolpath.js';
 import { emitGcode } from '../core/engine.js';
 import { defaultPrinter, normalisePrinter } from '../core/printer.js';
+import { MORPH_MAPS, newMorph } from '../core/morph.js';
 import { cylinder, library, presets } from './support/fixtures.js';
 
 const build = (raw, pattern, walls = 1) => {
@@ -35,6 +36,7 @@ const floors = [
   ['a small floor', cylinder({ baseLayers: 4, radius: 8 })],
   ['a hole nearly as wide as the floor', shaped(null, 70)],
   ['a morphed outline', { ...structuredClone(drape), base: { ...drape.base, layers: 4 } }],
+  ['a morphed outline with a hole', { ...structuredClone(drape), base: { ...drape.base, layers: 4, hole: { diameter: 20 } } }],
 ];
 
 // The furthest any point of base layer k's floor is from a bead of that
@@ -245,3 +247,115 @@ test('the base flow adds clay to the base infill only', () => {
   assert.ok(Math.abs(more['WALL-OUTER'] - plain['WALL-OUTER']) < 1e-3);
   assert.ok(Math.abs(more.SKIRT - plain.SKIRT) < 1e-3);
 });
+
+// ---------- A Morph and a drainage hole (the solid review §8, fix 5; D123) ----------
+
+// The infill of base layer k as [x, y] points, from beside the ring inward:
+// the longest run of base beads in the layer. A layer printed outward runs
+// it from the middle and ends with a step onto the ring, which is left out.
+function infillPoints(tp, k) {
+  const first = tp.layerStarts[k];
+  const last = tp.layerStarts[k + 1];
+  let best = [first, first];
+  for (let p = first; p < last;) {
+    if (tp.kinds[p] !== KIND.base && !(p === first && tp.kinds[p] === KIND.none)) { p++; continue; }
+    let q = p + 1;
+    while (q < last && tp.kinds[q] === KIND.base) q++;
+    if (q - p > best[1] - best[0]) best = [p, q];
+    p = q;
+  }
+  const outward = best[0] === first;
+  const points = [];
+  for (let p = best[0]; p < best[1] - (outward ? 1 : 0); p++) points.push([tp.path[3 * p], tp.path[3 * p + 1]]);
+  return outward ? points.reverse() : points;
+}
+
+// Going round from the ring inward, how far each lap lies outside the one
+// before it (positive: the laps cross) and how far from it (its nearest
+// point), at most. Laps are told apart by the angle round the axis. The
+// check stops where the path stops going round one way (a line, an arc
+// beside the hole, a jump) and once it has gone half round the hole's lap.
+// The hole's lap is round whatever the floor, so on a floor that is not it
+// lies further in than a spacing, with arcs between: its distance is not counted.
+function laps(points, w, holeR) {
+  const n = points.length;
+  const r = points.map(([x, y]) => Math.hypot(x, y));
+  const turn = [0];
+  let end = n;
+  let onHole = 0;
+  for (let i = 1; i < n; i++) {
+    const [x0, y0] = points[i - 1];
+    const [x1, y1] = points[i];
+    const d = Math.atan2(x0 * y1 - y0 * x1, x0 * x1 + y0 * y1);
+    if (d < -1e-9 || Math.hypot(x1 - x0, y1 - y0) > w) { end = i; break; }
+    turn.push(turn[i - 1] + d);
+    onHole = Math.abs(r[i] - holeR) < 1e-6 ? onHole + d : 0;
+    if (onHole > Math.PI) { end = i + 1; break; }
+  }
+  let outside = -Infinity;
+  let apart = 0;
+  let j = 0;
+  for (let i = 0; i < end; i++) {
+    const back = turn[i] - 2 * Math.PI;
+    if (back < 0) continue;
+    while (turn[j + 1] < back) j++;
+    const f = (back - turn[j]) / (turn[j + 1] - turn[j] || 1);
+    outside = Math.max(outside, r[i] - (r[j] + f * (r[j + 1] - r[j])));
+    // The nearest point of the lap before, over the stretch beside it.
+    if (Math.abs(r[i] - holeR) < 1e-6) continue;
+    let near = Infinity;
+    for (let s = j; s >= 0 && turn[s] > back - 0.5; s--) near = Math.min(near, segment(points[i], points[s], points[s + 1]));
+    for (let s = j + 1; s + 1 < end && turn[s] < back + 0.5; s++) near = Math.min(near, segment(points[i], points[s], points[s + 1]));
+    apart = Math.max(apart, near);
+  }
+  return { outside, apart, end };
+}
+
+function segment([x, y], [x0, y0], [x1, y1]) {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const l2 = dx * dx + dy * dy;
+  const t = l2 ? Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / l2)) : 0;
+  return Math.hypot(x - x0 - t * dx, y - y0 - t * dy);
+}
+
+for (const preset of presets) {
+  test(`${preset.meta.name}: with any Morph, the floor keeps out of a 20 mm hole and its laps stay in order`, () => {
+    // Every map as the app adds it, at its start strength and at 16 mm, and
+    // the preset's own Morph; 2 base layers; both infills; one and two walls.
+    const morphs = MORPH_MAPS.flatMap(({ id }) => [newMorph(id, null), { ...newMorph(id, null), strengthMm: 16 }]);
+    if (preset.form.morph) morphs.push(preset.form.morph);
+    for (const morph of morphs) {
+      for (const pattern of BASE_PATTERNS) {
+        for (const walls of [1, 2]) {
+          const raw = structuredClone(preset);
+          raw.form.morph = morph;
+          raw.base = { ...raw.base, layers: BASE_START_LAYERS, pattern, hole: { diameter: 20 } };
+          raw.finish.walls = walls;
+          const design = normaliseDesign(raw);
+          const tp = buildToolpath(design, library, { walls });
+          const w = design.layers.beadWidthMm;
+          const step = design.base.spacingRatio * w;
+          const holeR = 10 + w / 2;
+          const what = `${morph.map} at ${morph.strengthMm} mm, ${pattern}, ${walls} wall${walls > 1 ? 's' : ''}`;
+          for (let k = 0; k < BASE_START_LAYERS; k++) {
+            const points = infillPoints(tp, k);
+            // Where no curve fits between the ring and the hole's lap, the layer gets no infill, as before
+            // this fix: two walls on the Oval flask's first layer with Facets (strips at its long ends stay open).
+            if (points.length < 2) continue;
+            const nearest = Math.min(...points.map(([x, y]) => Math.hypot(x, y)));
+            assert.ok(nearest >= holeR - 1e-6, `${what}: layer ${k}: a bead ${nearest.toFixed(2)} mm from the axis, the hole is ${(2 * nearest - w).toFixed(1)} mm open`);
+            // Where the spiral starts and ends, two passes lie on one curve, a
+            // point here and a point there: at a tight bend one is up to 0.2 mm
+            // outside the other. Laps that turn back cross by 0.4 to 4.6 mm.
+            // On a square floor the spiral reaches a corner a little late, 4 %
+            // over a spacing without a Morph too.
+            const { outside, apart } = laps(points, w, holeR);
+            assert.ok(outside < 0.25, `${what}: layer ${k}: a lap ${outside.toFixed(2)} mm outside the one before it`);
+            assert.ok(apart < 1.05 * step, `${what}: layer ${k}: a lap ${apart.toFixed(2)} mm from the one before it, the spacing is ${step.toFixed(2)} mm`);
+          }
+        }
+      }
+    }
+  });
+}

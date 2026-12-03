@@ -8,6 +8,7 @@ import { defaultDesign, normaliseDesign } from '../core/design.js';
 import { newPattern } from '../core/layer-pattern.js';
 import { newMorph } from '../core/morph.js';
 import { gridOf, recipeOf } from '../core/bitmap.js';
+import { readRecipe } from '../core/patterns.js';
 import { library, presets } from './support/fixtures.js';
 
 const VIEWS = Object.keys(POT_VIEWS);
@@ -17,7 +18,6 @@ const INK = 28;
 const preview = (d) => computePreview(d, { library });
 const looked = (d) => { const n = normaliseDesign(d); return lookOf(n, preview(n)); };
 const classic = () => normaliseDesign(presets[0]);
-const dark = (g) => g.data.reduce((n, v) => n + (v < 100), 0);
 const px = (img, x, y) => img.data[3 * (y * img.width + x)];
 
 /** The Classic vase with a 6 mm Morph, a Pattern 4 mm deep, both or neither. */
@@ -292,7 +292,7 @@ test('a drawing view shows every cell', () => {
   const g = drawingView(recipe, { cell: 16, repeat: 2 });
   const grid = gridOf(recipe);
   assert.equal(g.width, Math.min(PICTURE_SIDE, grid.columns * 16 * 2));
-  assert.ok(dark(g) > 0);
+  assert.ok(g.data.some((v) => v === 158));
 });
 test('a drawing view puts each tone in its cell, with grid lines and a repeated tile', () => {
   const recipe = recipeOf({ columns: 3, rows: 2, cells: Int8Array.from([1, 0, -1, -1, 1, 0]) });
@@ -300,20 +300,43 @@ test('a drawing view puts each tone in its cell, with grid lines and a repeated 
   assert.equal(g.width, 48);
   assert.equal(g.height, 32);
   const at = (c, r) => g.data[(r * 8 + 4) * g.width + c * 8 + 4];
-  const tones = [40, 200, 120, 120, 40, 200];
+  // The top row of the picture is the grid's top row, its row 1.
+  const tones = [158, 252, 212, 252, 212, 158];
   for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) {
     assert.equal(at(c, r), tones[r * 3 + c]);
     assert.equal(at(c + 3, r), at(c, r));
     assert.equal(at(c, r + 2), at(c, r));
   }
-  assert.equal(g.data[4 * g.width + 8], 255);
-  assert.equal(g.data[8 * g.width + 4], 255);
+  assert.equal(g.data[4 * g.width + 8], 128);
+  assert.equal(g.data[8 * g.width + 4], 128);
+});
+test('a drawing view shows the drawing as it was written: top row at the top, in the app\'s tones (D127)', () => {
+  // An AI writes rows top row first; Vasecreator keeps them bottom row first.
+  const { recipe } = readRecipe({ kind: 'bitmap', rows: ['+00+', '00++', '0++0', '++00'] });
+  const g = drawingView(recipe, { cell: 8, repeat: 2 });
+  const at = (c, r) => g.data[(r * 8 + 4) * g.width + c * 8 + 4];
+  const row = (r) => [0, 1, 2, 3].map((c) => at(c, r));
+  const plus = at(0, 0);
+  const zero = at(1, 0);
+  assert.deepEqual(row(0), [plus, zero, zero, plus], 'the top row reads + 0 0 +');
+  assert.deepEqual(row(1), [zero, zero, plus, plus], 'the second row reads 0 0 + +');
+  assert.deepEqual(row(3), [plus, plus, zero, zero], 'the fourth row reads + + 0 0');
+  assert.deepEqual(row(4), row(0), 'the tile below starts again with the top row');
+  // Out light, In dark, as the app's editor and swatches and the wall picture show them.
+  const three = drawingView(readRecipe({ kind: 'bitmap', rows: ['+0-'] }).recipe, { cell: 8, repeat: 1 });
+  const [out, flat, inward] = [0, 1, 2].map((c) => three.data[4 * three.width + c * 8 + 4]);
+  assert.equal(out, plus);
+  assert.equal(flat, zero);
+  assert.ok(out > flat && flat > inward, `+ ${out}, 0 ${flat}, - ${inward}`);
+  const line = g.data[4 * g.width + 8];
+  assert.equal(g.data[8 * g.width + 4], line, 'the lines between rows and between columns are one tone');
+  assert.ok(![out, flat, inward].includes(line), `the lines (${line}) differ from the cells`);
 });
 test('a very wide tile still shows its drawing', () => {
   const cols = 300;
   const cells = new Int8Array(cols * 2).map((_, i) => (i % 2 ? 1 : -1));
   const g = drawingView(recipeOf({ columns: cols, rows: 2, cells }), { cell: 16, repeat: 2 });
   assert.equal(g.width, PICTURE_SIDE);
-  assert.ok(dark(g) > 0);
-  assert.ok(g.data.some((v) => v === 120));
+  assert.ok(g.data.some((v) => v === 252));
+  assert.ok(g.data.some((v) => v === 158));
 });

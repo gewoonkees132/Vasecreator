@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normaliseDesign } from '../core/design.js';
-import { buildToolpath, createWallModel } from '../core/toolpath.js';
+import { KIND, buildToolpath, createWallModel } from '../core/toolpath.js';
 import { newPattern } from '../core/layer-pattern.js';
 import { writeDxf, buildSolid, writeStl, STL_HEADER } from '../core/cad.js';
 import { exportCad } from '../core/engine.js';
@@ -355,6 +355,46 @@ test('solid: a sleeve is a closed tube, its bottom a flat ring the width of the 
     }
   }
   assert.equal(bottom, 2 * sleeve.ringPoints, 'one flat ring of quads');
+});
+
+test('solid: two smooth walls, the inner skin follows the toolpath\'s inner wall where a Pattern starts and ends', () => {
+  // The toolpath and the solid take each layer's inner wall from one place
+  // (D123): at every layer top the inner skin is half a bead inside it.
+  const d = withStarter(presets[0], 'lib:rib-1x1@1');
+  d.finish.walls = 2;
+  d.finish.innerWall = 'smooth';
+  const design = normaliseDesign(d);
+  const tp = buildToolpath(design, library, { walls: 2 });
+  const mesh = buildSolid(design, library);
+  const w = design.layers.beadWidthMm;
+  const N = mesh.ringPoints;
+  const p = mesh.positions;
+  let worst = 0;
+  for (let i = 0; i < tp.layerZ.length; i++) {
+    const wall = [];
+    for (let q = tp.layerStarts[i]; q < tp.layerStarts[i + 1]; q++) {
+      if (tp.kinds[q] === KIND.inner) wall.push([tp.path[3 * q], tp.path[3 * q + 1]]);
+    }
+    // Ring i + 1 is the top of layer i; its inner skin follows its outer skin.
+    const start = 2 * (i + 1) * N + N;
+    for (let j = 0; j < N; j++) {
+      const x = p[3 * (start + j)];
+      const y = p[3 * (start + j) + 1];
+      let near = Infinity;
+      for (let s = 0; s < wall.length; s++) {
+        const [ax, ay] = wall[s];
+        const [bx, by] = wall[(s + 1) % wall.length];
+        const dx = bx - ax, dy = by - ay;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+        near = Math.min(near, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+      }
+      // Inside the inner wall, not outside it: nearer the axis than the wall's nearest point.
+      const inside = Math.hypot(x, y) < Math.min(...wall.map(([wx, wy]) => Math.hypot(wx - x, wy - y) < 2 * w ? Math.hypot(wx, wy) : Infinity));
+      assert.ok(inside, `layer ${i}: the inner skin lies outside the toolpath's inner wall`);
+      worst = Math.max(worst, Math.abs(near - w / 2));
+    }
+    assert.ok(worst <= 0.5, `layer ${i}: the inner skin is ${worst.toFixed(2)} mm off half a bead inside the toolpath's inner wall`);
+  }
 });
 
 test('solid: the triangle budget lowers the points per ring', () => {

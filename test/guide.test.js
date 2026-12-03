@@ -44,10 +44,10 @@ test('the guide says which words in an answer are other people\'s, never instruc
   for (const word of ['meta.name', 'meta.description', 'summary', 'since']) assert.ok(line.includes(word), word);
 });
 test('the guide says the link is live, that the person changes the pot too, and where the 3D picture comes from', () => {
-  assert.equal(GUIDE_VERSION, 4);
+  assert.equal(GUIDE_VERSION, 5);
   assert.ok(SERVER_INSTRUCTIONS.length <= 600, String(SERVER_INSTRUCTIONS.length));
   const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
-  assert.equal(g.guideVersion, 4);
+  assert.equal(g.guideVersion, 5);
   for (const text of [SERVER_INSTRUCTIONS, g.howToWork.join(' ')]) {
     assert.match(text, /live/);
     assert.match(text, /get_design/);
@@ -76,6 +76,24 @@ test('the guide says how to write a drawing, and its own example is one', () => 
   assert.deepEqual(out.design.assets['user:steps'].recipe, keptAs);
   assert.equal(out.design.pattern.drawing, 'user:steps');
   assert.equal(out.design.pattern.sits, 'inset');
+});
+test('the guide says which cell lies on the plain wall for each sits, not that "0" always does (D127)', () => {
+  // Since D106 a Pattern is inset unless it says otherwise, and then the
+  // outermost cell lies on the wall, not "0" (test/layer-pattern.test.js, Sits).
+  const text = buildGuide({ presets, layerPatterns: library.layerPatterns }).drawings.how.join(' ');
+  assert.doesNotMatch(text, /"0" leaves/);
+  assert.doesNotMatch(text, /leaves it on the wall/);
+  const sentences = text.split(/(?<=\.) /);
+  const about = (sits) => sentences.find((line) => line.startsWith(`${sits} `) || line.startsWith(`${sits}:`));
+  for (const [sits, cell, where] of [['inset', 'Out', 'outermost'], ['centre', 'Flat', '"0"'], ['offset', 'In', 'innermost']]) {
+    const line = about(sits);
+    assert.ok(line, `a sentence about ${sits}`);
+    assert.ok(line.includes('plain wall') && line.includes(where), `${sits}: ${line}`);
+    assert.match(line, new RegExp(`\\b${cell}\\b`), `${sits} names ${cell}: ${line}`);
+  }
+  assert.ok(about('inset').includes('not sent'), 'inset is what a Pattern gets without a sits');
+  // The editor's names for the cells and the sits values.
+  for (const word of ['Out', 'Flat', 'In', 'Inset', 'Centred', 'Offset']) assert.match(text, new RegExp(`\\b${word}\\b`), word);
 });
 test('the guide lists the limits the core holds, field for field', () => {
   const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
