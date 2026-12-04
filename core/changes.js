@@ -117,6 +117,7 @@ export function describeChange(before, after, { drawingName } = {}) {
   const mapAfter = valueAt(after, 'form.morph.map');
   let edited = false;
   let mapEdited = false;
+  let mapRemoved = false;
 
   for (const d of differences(before, after)) {
     const { path, field } = d;
@@ -132,10 +133,15 @@ export function describeChange(before, after, { drawingName } = {}) {
         say(d, 'Pattern drawing edited');
       }
       // A map of your own (D116): its levels changed, under the Morph or beside it. One that is
-      // gone was refused, and took its Morph with it: "Morph removed" says that (review round 1).
+      // gone was refused (neither the app nor a null removes one), and is told, with "Morph
+      // removed" if it was in use: one kept beside the Morph went without a word before review round 2.
       if (id.startsWith('map:') && !mapEdited && !(id === mapAfter && mapBefore !== mapAfter) && after.assets?.[id] !== undefined) {
         mapEdited = true;
         say(d, 'Morph map edited');
+      }
+      if (id.startsWith('map:') && !mapRemoved && before.assets?.[id] !== undefined && after.assets?.[id] === undefined) {
+        mapRemoved = true;
+        say(d, 'Morph map removed');
       }
     } else if (field.type === 'points') {
       if (!followsHeight(before, after)) say(d, pointsLine(before, after));

@@ -373,13 +373,34 @@ test('a refused map under the Morph\'s own id removes the Morph, says so, and is
     ['assets.map:band', 'row 1 has 4 levels, row 2 has 3: every row needs the same number'],
     ['form.morph', 'its map was refused; the correction at assets.map:band says why'],
   ]);
-  assert.deepEqual(describeChange(d, out.design), [{ part: 'shape', lines: ['Morph removed'] }]);
+  // Review round 2: the map that went is told too.
+  assert.deepEqual(describeChange(d, out.design), [{ part: 'shape', lines: ['Morph removed', 'Morph map removed'] }]);
   // A good map under the same id is an edit, and the Morph stays.
   const good = applyPatch(d, { assets: { 'map:band': { ...bad, rows: [...BAND].reverse() } } });
   assert.deepEqual(good.corrections, []);
   assert.deepEqual(describeChange(d, good.design), [{ part: 'shape', lines: ['Morph map edited'] }]);
   // A change that leaves the Morph be tells nothing of it.
   assert.deepEqual(applyPatch(d, { form: { height: 180 } }).corrections, []);
+});
+
+// Review round 2: a map kept beside the Morph, sent again and refused, went with applied [] and no line
+// in the history. It says "Morph map removed" now, and the Morph, on its own map, stays.
+test('a refused map that was kept beside the Morph is told as removed (D116)', () => {
+  const d = normaliseDesign(withMap(structuredClone(presets[0]), BAND, { strengthMm: 8 }, 'map:band'));
+  d.assets['map:other'] = { kind: 'levels', name: 'Other', rows: ['09'] };
+  const out = applyPatch(d, { assets: { 'map:other': { kind: 'levels', name: 'Other', rows: ['0123', '012'] } } });
+  assert.deepEqual(out.corrections.map((c) => [c.path, c.reason]), [['assets.map:other', 'row 1 has 4 levels, row 2 has 3: every row needs the same number']]);
+  assert.equal(out.design.assets['map:other'], undefined);
+  assert.deepEqual(out.design.form.morph, d.form.morph);
+  assert.deepEqual(describeChange(d, out.design), [{ part: 'shape', lines: ['Morph map removed'] }]);
+  // One line for any number of maps gone, as for any number edited.
+  const both = structuredClone(d);
+  delete both.assets['map:other'];
+  delete both.assets['map:band'];
+  both.form.morph = null;
+  assert.deepEqual(describeChange(d, both), [{ part: 'shape', lines: ['Morph removed', 'Morph map removed'] }]);
+  // A refused map that was never kept goes without a line, as before.
+  assert.deepEqual(describeChange(d, applyPatch(d, { assets: { 'map:new': { kind: 'levels', name: 'New', rows: ['0123', '012'] } } }).design), []);
 });
 
 test('a strong step in a map of your own is a warning, not a crash (D116)', () => {

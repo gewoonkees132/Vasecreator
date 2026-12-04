@@ -589,7 +589,7 @@ test('a refused Morph map says why through change_design, and no Morph comes of 
   assert.equal(same.s.corrections.length, 2, JSON.stringify(same.s.corrections));
   assert.ok(same.s.corrections.some((t) => /^Asked Morph \{.*"map":"map:band".*\}, made nothing: its map was refused; the correction at assets\.map:band says why$/.test(t)),
     JSON.stringify(same.s.corrections));
-  assert.deepEqual(same.s.applied, [{ part: 'shape', lines: ['Morph removed'] }]);
+  assert.deepEqual(same.s.applied, [{ part: 'shape', lines: ['Morph removed', 'Morph map removed'] }]);
   const gone = await call(c, 'get_design', { room: a.s.room });
   assert.equal(gone.s.design.form.morph, undefined);
   assert.equal(gone.s.design.assets, undefined);
