@@ -117,6 +117,7 @@ export function describeChange(before, after, { drawingName } = {}) {
   const mapAfter = valueAt(after, 'form.morph.map');
   let edited = false;
   let mapEdited = false;
+  let mapAdded = false;
   let mapRemoved = false;
 
   for (const d of differences(before, after)) {
@@ -136,9 +137,14 @@ export function describeChange(before, after, { drawingName } = {}) {
       // gone is told, with "Morph removed" if it was in use. A map goes when it is refused, or
       // with an undo or another design opened; neither the app nor a null removes one. One kept
       // beside the Morph and refused went without a word before review round 2.
-      if (id.startsWith('map:') && !mapEdited && !(id === mapAfter && mapBefore !== mapAfter) && after.assets?.[id] !== undefined) {
-        mapEdited = true;
-        say(d, 'Morph map edited');
+      // One that came in beside the one picked, or with no Morph at all, is added, not edited (the audit of 2026-12-04).
+      if (id.startsWith('map:') && !(id === mapAfter && mapBefore !== mapAfter) && after.assets?.[id] !== undefined) {
+        const added = before.assets?.[id] === undefined;
+        if (added ? !mapAdded : !mapEdited) {
+          if (added) mapAdded = true;
+          else mapEdited = true;
+          say(d, added ? 'Morph map added' : 'Morph map edited');
+        }
       }
       if (id.startsWith('map:') && !mapRemoved && before.assets?.[id] !== undefined && after.assets?.[id] === undefined) {
         mapRemoved = true;

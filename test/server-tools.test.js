@@ -5,6 +5,7 @@ import { EXAMPLES, SERVER_INSTRUCTIONS } from '../core/guide.js';
 import { normaliseDesign } from '../core/design.js';
 import { computePreview } from '../core/engine.js';
 import { patternReadout } from '../core/layer-pattern.js';
+import { potNumbers } from '../core/numbers.js';
 import { readLinkHash } from '../core/link.js';
 import { designLink, unpackDesign } from '../store/link.js';
 import { memoryRooms } from './support/memory-rooms.js';
@@ -509,6 +510,21 @@ test('numbers.pattern says where a Pattern holds back on a slim wall, as the pan
   // Seed reaches 5.33 mm in, which the neck has room for.
   const seed = await call(c, 'change_design', { room: a.s.room, changes: { pattern: { drawing: 'lib:seed@1' } }, summary: 'Seed' });
   assert.equal(seed.s.numbers.pattern.lessDeep, '');
+});
+
+// The audit of 2026-12-04: every answer with a pot built the wall model twice, once for the preview's
+// warnings and once more in potNumbers for lessDeep, the hold-back and all: on a 3 m pot of 0.2 mm
+// layers 180 to 454 ms of a tool call. The room hands potNumbers the preview it has.
+test('numbers.pattern.lessDeep comes from the preview the room has made, not from a second wall model (D114)', () => {
+  const design = normaliseDesign({ ...structuredClone(presets.find((p) => p.meta.name === 'Bud vase')), pattern: null });
+  design.pattern = normaliseDesign({ ...design, pattern: { drawing: 'lib:knit@1' } }).pattern;
+  const preview = computePreview(design, { library });
+  assert.equal(potNumbers(design, library, preview).pattern.lessDeep, preview.pattern.lessDeep);
+  // What it reads is the preview's: given another, it says that one.
+  const other = { ...preview, pattern: { ...preview.pattern, lessDeep: 'Less deep at 1–2 mm' } };
+  assert.equal(potNumbers(design, library, other).pattern.lessDeep, 'Less deep at 1–2 mm');
+  // Without a preview it works it out itself, as before.
+  assert.equal(potNumbers(design, library).pattern.lessDeep, preview.pattern.lessDeep);
 });
 
 // D116, issue #21: a Morph of the AI's own, from get_guide alone. What this test writes comes

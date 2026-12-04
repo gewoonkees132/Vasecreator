@@ -18,6 +18,7 @@ const r1 = (n) => Math.round(n * 10) / 10;
 /**
  * @param {object} design normalised
  * @param {object} library with layerPatterns
+ * @param {{ pattern?: { lessDeep?: string } | null }} [preview] computePreview's result for this design, when the caller has one: its lessDeep is taken as it is
  * @returns {{
  *   beadWidthMm: number, layerHeightMm: number, layers: number, baseLayers: number, wallLayers: number,
  *   limits: { leanMm: number, leanDeg: number, radiusMinMm: number, patternDepthMaxMm: number, spacingMm: { min: number, max: number } },
@@ -32,7 +33,7 @@ const r1 = (n) => Math.round(n * 10) / 10;
  *   morphMap is what a Morph map of your own is stretched over (D116), and
  *   with one in use, its columns and rows and what one level comes to
  */
-export function potNumbers(design, library) {
+export function potNumbers(design, library, preview) {
   const w = design.layers.beadWidthMm;
   const h = design.layers.layerHeightMm;
   const layers = Math.max(1, Math.round(design.form.height / h));
@@ -91,7 +92,9 @@ export function potNumbers(design, library) {
       // Where the wall is too slim for the depth asked and the Pattern holds
       // back by itself (D114), as the panel says it: "Less deep at 120–160 mm",
       // or '' where it keeps its depth all the way.
-      lessDeep: lessDeepText(createWallModel(design, library)),
+      // From the preview when the caller has one (the room does), so the wall
+      // model is not built twice for one answer (the audit of 2026-12-04).
+      lessDeep: typeof preview?.pattern?.lessDeep === 'string' ? preview.pattern.lessDeep : lessDeepText(createWallModel(design, library)),
     };
   }
   out.morphMap = morphMapNumbers(design, profile, unit, layers);

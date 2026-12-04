@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultDesign, normaliseDesign, designsEqual } from '../core/design.js';
-import { HOLD_SLACK_MM, KIND, MAX_POINTS_PER_LAYER, buildToolpath } from '../core/toolpath.js';
+import { HOLD_SLACK_MM, KIND, MAX_POINTS_PER_LAYER, MAX_PREVIEW_POINTS, buildToolpath } from '../core/toolpath.js';
 import { ISSUE, designChecks } from '../core/checks.js';
 import { normalisePrinter } from '../core/printer.js';
 import { computePreview } from '../core/engine.js';
@@ -240,6 +240,49 @@ test('a wall at two bead widths, or a hair over, holds the Pattern back to nothi
   // The straight pot has no room anywhere: every layer keeps none of its depth.
   const lp = buildToolpath(pots['a straight pot at two bead widths'](), library).model.pattern;
   for (let i = lp.first; i <= lp.last; i++) assert.equal(lp.held(i), 0, `layer ${i}`);
+});
+
+// The audit of 2026-12-04: the hold-back measured an inner loop's room against two bead widths, but
+// the inner loop may come in to max(2 bead widths − spacing, half a bead) (innerPoint), which is half a
+// bead once the walls are more than 1.5 bead widths apart. Then a loop `spacing` inside the wall needs
+// more room than the outer wall: on a 100 mm cylinder of radius 30 with walls 20 mm apart, Knit's 10.66 mm
+// in left 384 inner points narrow in the print, while the preview said nothing and held nothing.
+test('two walls far apart hold the Pattern back for the inner loop too, as the preview says (D114)', () => {
+  for (const innerWall of ['followPattern', 'smooth']) {
+    const d = defaultDesign();
+    d.form.height = 100;
+    d.form.profile = { interp: 'linear', tension: 0.5, cornerMm: 0, knots: [{ z: 0, r: 30 }, { z: 100, r: 30 }] };
+    d.base.layers = 2;
+    d.finish = { ...d.finish, walls: 2, wallSpacingMm: 20, innerWall };
+    const design = withStarter(normaliseDesign(d), 'lib:knit@1');
+    const tp = buildToolpath(design, library, { walls: 2 });
+    let narrow = 0;
+    for (let q = 0; q < tp.pointCount; q++) if (tp.issues[q] & ISSUE.narrow) narrow++;
+    assert.equal(narrow, 0, `${innerWall}: ${narrow} points of the print are narrow`);
+    assert.notEqual(computePreview(design, { library, printer }).pattern.lessDeep, '', innerWall);
+  }
+});
+
+// The audit of 2026-12-04: the outer wall's hold-back read the points of a layer as many as a layer
+// may have (1600), but on a pot of thousands of layers the preview lays fewer (its point budget,
+// MAX_PREVIEW_POINTS), and Soften's curve dips between the points read: on a 3 m pot of 0.5 mm layers
+// with Rib 2×2 the preview laid 224 points a layer, the hold-back read 280, and 42,069 of the
+// preview's points were narrow where the print's had none.
+test('the hold-back reads the points the preview lays on a pot of thousands of layers (D114)', () => {
+  const d0 = shapeOnly(normaliseDesign(presets[0]));
+  setLayerPattern(d0, findLayerEntry(library, 'lib:rib-2x2@1'));
+  d0.form.height = 3000;
+  d0.form.profile = { interp: 'linear', tension: 0.5, cornerMm: 0, knots: [{ z: 0, r: 150 }, { z: 900, r: 150 }, { z: 1500, r: 19 }, { z: 3000, r: 19 }] };
+  d0.form.morph = null;
+  d0.layers.layerHeightMm = 0.5;
+  d0.pattern.fromLayer = 1;
+  d0.pattern.toLayer = 15000;
+  d0.pattern.softenCells = 1;
+  const d = normaliseDesign(d0);
+  const preview = buildToolpath(d, library, { walls: 1, maxPoints: MAX_PREVIEW_POINTS });
+  let narrow = 0;
+  for (let q = 0; q < preview.pointCount; q++) if (preview.issues[q] & ISSUE.narrow) narrow++;
+  assert.equal(narrow, 0, `${narrow} points of the preview are narrow`);
 });
 
 test('two smooth walls on an oval or a slant keep every inner loop off two bead widths, as the preview says (D114)', () => {
