@@ -306,6 +306,57 @@ const starterPotsOnBase = presets.filter(({ meta }) => ['Classic vase', 'Petal b
     return [`${preset.meta.name} on a base of 2 with ${id}`, normaliseDesign(d)];
   }));
 
+// Short cylinders at the Classic vase's 5 mm layer and 8 mm bead, on the bed
+// and on a base of two: 4 to 10 layers, too few for the six laps that catch
+// up with the ramp and the eight under the rim (D113).
+const shortPots = [0, 2].flatMap((baseLayers) => [20, 25, 30, 35, 40, 45, 50].map((height) => {
+  const d = structuredClone(presets[0]);
+  d.form.height = height;
+  d.form.profile = { ...d.form.profile, interp: 'linear', knots: [{ z: 0, r: 40 }, { z: height, r: 40 }] };
+  d.base.layers = baseLayers;
+  return [`a ${height} mm cylinder${baseLayers ? ' on a base of 2' : ''}`, d];
+}));
+
+test('a short pot: no bead has air under it, the rim is level, and only the top seam steps up, by what the climb could not reach (D113)', () => {
+  for (const [name, d] of shortPots) {
+    const { design, tp } = build(d);
+    const h = design.layers.layerHeightMm;
+    const L = tp.layerStarts.length - 1;
+    const first = Math.max(tp.model.baseLayers, 1);
+    const top = L - 1;
+    for (let p = tp.layerStarts[top]; p < tp.layerStarts[L]; p++) {
+      if (tp.kinds[p] === KIND.outer) assert.equal(tp.path[3 * p + 2], L * h, `${name}: the top layer's bead ${p} is below the rim`);
+    }
+    // Too short for a body, every wall bead follows the gap under it: the
+    // growing bead's over the flat layer up to a full layer, and the top
+    // bead's under the level rim, over a layer where the climb fell short.
+    let read = 0;
+    for (const { ends, layer: k, p } of outerGaps(tp, design.layers.beadWidthMm, true)) {
+      if (k < first || Number.isNaN(ends)) continue;
+      assert.ok(Math.abs(ends - tp.heights[p]) < 0.03 * h, `${name}, layer ${k}, point ${p}: a bead ${(tp.heights[p] / h).toFixed(3)} h high in a gap of ${(ends / h).toFixed(3)} h`);
+      if (k === first) assert.ok(tp.heights[p] <= h + 1e-9, `${name}, point ${p}: the growing bead is ${(tp.heights[p] / h).toFixed(3)} h high`);
+      read += 1;
+    }
+    assert.ok(read > 20 * (L - first), `${name}: ${read} beads read`);
+    // The line under the rim rises 1 + 1/CLIMB_LAYERS layers a lap from the
+    // growing bead's top, a layer over the flat one: at the top layer's seam
+    // it is short of the rim by 1 − (top − first − 1)/CLIMB_LAYERS layers,
+    // and the top layer steps up that. Every other move straight up keeps
+    // to a quarter of a layer, as on a taller pot.
+    const short = h * Math.max(0, 1 - (top - first - 1) / CLIMB_LAYERS);
+    let step = 0;
+    for (let p = Math.max(tp.layerStarts[first], 1); p < tp.pointCount; p++) {
+      const up = tp.path[3 * p + 2] - tp.path[3 * p - 1];
+      const across = Math.hypot(tp.path[3 * p] - tp.path[3 * p - 3], tp.path[3 * p + 1] - tp.path[3 * p - 2]);
+      if (tp.kinds[p] !== KIND.none && across >= up / 10) continue;
+      if (tp.layerOf[p] === top) step = Math.max(step, up);
+      else assert.ok(up <= h / 4 + 1e-9, `${name}, layer ${tp.layerOf[p]}: a step straight up of ${(up / h).toFixed(2)} h`);
+    }
+    if (short > h / 4) assert.ok(Math.abs(step - short) < 1e-9, `${name}: the top seam steps up ${(step / h).toFixed(3)} h, not ${(short / h).toFixed(3)} h`);
+    else assert.ok(step <= h / 4 + 1e-9, `${name}: the top seam steps up ${(step / h).toFixed(3)} h`);
+  }
+});
+
 test('each preset with each starter, and four on a base: every outer bead sits about one layer height on the bead below (D113)', () => {
   // A Rib's range starts on the second lap that catches up with the ramp,
   // and its first row walks back a bead width to the Pattern's column (D65):
@@ -339,7 +390,7 @@ test('no move straight up at the seam is larger than a quarter of a layer, on an
 });
 
 test('the rim stays level, and the first wall layer stands on the bed or the base with no gap under it (D113)', () => {
-  for (const [name, d, walls = 1] of everyPot) {
+  for (const [name, d, walls = 1] of [...everyPot, ...shortPots]) {
     const { design, tp } = build(d, walls);
     const h = design.layers.layerHeightMm;
     const L = tp.layerStarts.length - 1;

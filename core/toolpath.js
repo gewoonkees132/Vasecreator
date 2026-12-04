@@ -511,9 +511,11 @@ const HOLE_FADE_SAMPLES = 360;
  * Under the rim, a line rising 1 + 1/CLIMB_LAYERS layer heights a lap, then
  * one layer height over the last lap, ends exactly at the rim where the top
  * layer starts; each layer takes the higher of its ramp and that line. On a
- * pot too short for both, the line from the flat layer's top rising
- * 1 + 1/CLIMB_LAYERS layers a lap caps the rim's, and the top layer steps up
- * the rest at its seam (the seam check warns past half a layer).
+ * pot too short for both, a line rising 1 + 1/CLIMB_LAYERS layers a lap from
+ * where the growing bead's layer ends, a layer over the flat one, caps the
+ * rim's: so the growing bead climbs a full layer and no more, and the top
+ * layer steps up the rest at its seam, 1 − (top − first − 1)/CLIMB_LAYERS of
+ * a layer (the seam check warns past half a layer).
  *
  * Each of the four shapes rises between one and 1 + 1/CLIMB_LAYERS layer
  * heights from one layer to the next at the same θ, so the lowest and
@@ -533,7 +535,7 @@ export function wallHeight(m, i, theta, ramp) {
   const s = i + theta;
   const grow = i * h + h * (theta + (i - first) / K);
   const rim = (top + 1) * h - h * (top - s) - (h / K) * Math.max(0, top - 1 - s);
-  const cap = first * h + (1 + 1 / K) * h * (s - first);
+  const cap = (first + 1) * h + (1 + 1 / K) * h * (s - first - 1);
   return Math.max(Math.min(ramped, grow), Math.min(rim, cap));
 }
 
@@ -1031,7 +1033,9 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
         // The bead as high as the gap under it: the climb over the layer
         // below's outer wall at the same place, 1 to 1 + 1/CLIMB_LAYERS
         // layers on the laps that catch up with the ramp and under the rim,
-        // and thinning out to nothing on the level top layer. This layer
+        // and thinning out to nothing on the level top layer (on a pot too
+        // short for the climb, from up to two layers where the layer under
+        // it fell short of the rim: no air is left under it). This layer
         // starts `lead` round from where that layer ended, and that layer is
         // `short` of a full turn where its seam moved back; a place before
         // its start lies on the layer below it, where it starts, and one
@@ -1040,7 +1044,6 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
         // is at the same angle round the axis.
         const lead = Math.max(ahead, 0);
         const short = 1 - under.span;
-        const most = i === top ? h : Infinity;
         bead = (a, z) => {
           const at = lead + a - short;
           let zb = underAt(at);
@@ -1069,7 +1072,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
             }
             zb = underAt((lo + hi) / 2);
           }
-          return Math.min(Math.max(z - zb, 0), most);
+          return Math.max(z - zb, 0);
         };
       }
       outerLoop(i, u0, uS + 1, n, climb, KIND.outer, KIND.none, true, true, bead, own);
