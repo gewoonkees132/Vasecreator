@@ -25,6 +25,11 @@ test('computePreview returns the PreviewResult contract', () => {
   assert.ok(r.heights.some((v) => v > 5.75), 'the catch-up laps lay more than a layer');
   // The standard layer (D62): 170 mm in 34 layers of 5 mm, and no base (#13).
   assert.equal(r.seamLine.length, 3 * 34);
+  // Each layer's first point, and the point count after the last.
+  assert.ok(r.layerStarts instanceof Uint32Array);
+  assert.equal(r.layerStarts.length, 34 + 1);
+  assert.equal(r.layerStarts[0], 0);
+  assert.equal(r.layerStarts[34], r.pointCount);
   assert.equal(r.beadWidthMm, 8);
   assert.equal(r.layerHeightMm, 5);
   assert.ok(Array.isArray(r.warnings));
@@ -34,9 +39,9 @@ test('computePreview returns the PreviewResult contract', () => {
   assert.equal(typeof r.computeMs, 'number');
   assert.ok(r.kinds.every((k) => k <= 3), 'one wall in the design view');
   // Every array has its own buffer, so all can be transferred.
-  const arrays = [r.positions, r.kinds, r.issues, r.heights, r.profileLine, r.seamLine];
+  const arrays = [r.positions, r.kinds, r.issues, r.heights, r.layerStarts, r.profileLine, r.seamLine];
   const buffers = arrays.map((a) => a.buffer);
-  assert.equal(new Set(buffers).size, 6);
+  assert.equal(new Set(buffers).size, 7);
   assert.ok(buffers.every((b, i) => b.byteLength === arrays[i].byteLength));
 });
 

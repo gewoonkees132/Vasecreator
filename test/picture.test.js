@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PICTURE_KINDS, PICTURE_SIDE, POT_VIEWS, VIEW_SIDE, drawingView, frameOf, lookOf, marksOf, potView, reliefOf, wallView } from '../core/picture.js';
+import { PICTURE_KINDS, PICTURE_SIDE, POT_VIEWS, VIEW_SIDE, drawingView, frameOf, layersOf, lookOf, marksOf, potView, reliefOf, wallView } from '../core/picture.js';
 import { drawText, isGray, newRgb, textWidth } from '../core/pixels.js';
 import { GLYPHS, GLYPH_WIDTH, glyphOf } from '../core/glyphs.js';
 import { computePreview } from '../core/engine.js';
+import { KIND, buildToolpath } from '../core/toolpath.js';
 import { defaultDesign, normaliseDesign } from '../core/design.js';
 import { newPattern } from '../core/layer-pattern.js';
 import { newMorph } from '../core/morph.js';
@@ -235,6 +236,24 @@ test('the notes and the warnings take their colours from the preview\'s own chec
   const marks = marksOf(p);
   assert.deepEqual(marks.list.map((m) => m.id), ['bed', 'overhang', 'support']);
   assert.deepEqual(marks.masks, { error: 8, warning: 1, info: 16 });
+});
+
+test('a picture counts each point in the layer the toolpath laid it in, not by its height (D113)', () => {
+  // Under the rim a layer climbs past its own top, (k + 1)·h, by up to a
+  // layer: read by its height, 259 of the Classic vase's 2607 outer points
+  // (on layers 26 to 32, all of layer 32's) counted as the layer above, and
+  // a picture that keeps every few layers thinned by that.
+  const d = classic();
+  const r = preview(d);
+  const tp = buildToolpath(d, library, { walls: 1 });
+  assert.equal(r.pointCount, tp.pointCount);
+  const layer = layersOf(r.layerStarts, r.pointCount);
+  let above = 0;
+  for (let p = 0; p < r.pointCount; p++) {
+    assert.equal(layer[p], tp.layerOf[p], `point ${p}`);
+    if (tp.kinds[p] === KIND.outer && r.positions[3 * p + 2] / r.layerHeightMm - 1e-3 > tp.layerOf[p] + 1) above++;
+  }
+  assert.equal(above, 259, 'outer points above their own layer\'s top');
 });
 
 test('the heaviest pot draws every view quickly', () => {
