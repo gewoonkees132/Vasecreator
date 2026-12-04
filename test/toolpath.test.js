@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { leanLimitMm, normaliseDesign } from '../core/design.js';
-import { CLIMB_LAYERS, KIND, buildToolpath, onBody } from '../core/toolpath.js';
+import { CLIMB_LAYERS, KIND, buildToolpath, innerWallDepths, onBody } from '../core/toolpath.js';
 import { newPattern } from '../core/layer-pattern.js';
 import { TILES, cylinder, distance, library, presets, withPattern } from './support/fixtures.js';
 
@@ -706,20 +706,23 @@ function outerBeside(tp, i) {
 // The Patterns a person starts with, and a row of "+" under a row of "-",
 // whose rows have different deepest grooves.
 const smoothWallPatterns = [...library.layerPatterns.map(({ id }) => id), 'user:tile'];
-function twoSmoothWalls(preset, drawing) {
+function twoSmoothWalls(preset, drawing, rampPoints = preset.layers.seam.rampPoints) {
   const d = normaliseDesign(structuredClone(preset));
   d.finish.walls = 2;
   d.finish.innerWall = 'smooth';
+  d.layers.seam.rampPoints = rampPoints;
   if (drawing === 'user:tile') d.assets = { 'user:tile': { kind: 'recipe', name: 'Rows', recipe: TILES.rows } };
   d.pattern = drawing ? newPattern(d, drawing) : null;
   return normaliseDesign(d);
 }
 
-for (const preset of presets) {
-  test(`${preset.meta.name}: two smooth walls step in and out of a Pattern no more than a layer may lean`, () => {
-    const plain = buildToolpath(twoSmoothWalls(preset, null), library, { walls: 2 });
+// The presets' seam ramp of 4 points, and longer ones: a ramp's points from
+// the row below rise beside the inner loop further round (rampBeside).
+for (const preset of presets) for (const rampPoints of [preset.layers.seam.rampPoints, 12, 40]) {
+  test(`${preset.meta.name}, a ${rampPoints}-point seam ramp: two smooth walls step in and out of a Pattern no more than a layer may lean`, () => {
+    const plain = buildToolpath(twoSmoothWalls(preset, null, rampPoints), library, { walls: 2 });
     for (const drawing of smoothWallPatterns) {
-      const design = twoSmoothWalls(preset, drawing);
+      const design = twoSmoothWalls(preset, drawing, rampPoints);
       const tp = buildToolpath(design, library, { walls: 2 });
       const limit = leanLimitMm(design);
       const spacing = design.finish.wallSpacingMm;
@@ -767,3 +770,35 @@ for (const preset of presets) {
     }
   });
 }
+
+test('the highest inner loop stands a lean out from the Pattern\'s last row, further in only where a longer seam ramp rises beside it (D123)', () => {
+  // A deep starter's range ends two layers under the rim, where its rows are
+  // 10.66 mm deep. The highest inner loop's layer climbs its whole lap under
+  // the rim, so its ramp's first points, still on the last row, lie beside
+  // the inner loop below. With the presets' 4-point ramp it stands a lean
+  // (6 mm) out from that row on every preset, 4.66 mm in, as before D113;
+  // a shallower starter's (5.33 mm) is back on the plain wall. A 40-point
+  // ramp's later points rise beside it, and it stands further in.
+  for (const preset of presets) {
+    for (const drawing of library.layerPatterns.map(({ id }) => id)) {
+      const tp = buildToolpath(twoSmoothWalls(preset, drawing), library, { walls: 2 });
+      const m = tp.model;
+      const L = m.layerCount;
+      const depths = innerWallDepths(m);
+      const name = `${preset.meta.name} with ${drawing}`;
+      assert.ok(depths[L - 3] < -5, `${name}: the Pattern's last row is ${depths[L - 3].toFixed(2)} mm deep`);
+      assert.ok(Math.abs(depths[L - 2] - Math.min(0, depths[L - 3] + m.stepLimit)) < 1e-9, `${name}: the highest inner loop stands ${(-depths[L - 2]).toFixed(2)} mm in`);
+      // The toolpath's inner loop stands there: the plain pot's moved in by that much.
+      const plain = wallByAngle(buildToolpath(twoSmoothWalls(preset, null), library, { walls: 2 }), L - 2, KIND.inner);
+      const inner = wallByAngle(tp, L - 2, KIND.inner);
+      const offsets = inner.points.map(([angle, r]) => r - plain.at(angle)).filter((v) => !Number.isNaN(v)).sort((a, b) => a - b);
+      assert.ok(Math.abs(offsets[offsets.length >> 1] - depths[L - 2]) < 0.05, `${name}: the inner loop stands ${offsets[offsets.length >> 1].toFixed(2)} mm off the plain one`);
+    }
+    const deeper = library.layerPatterns.filter(({ id }) => {
+      const m = buildToolpath(twoSmoothWalls(preset, id, 40), library, { walls: 2 }).model;
+      const depths = innerWallDepths(m);
+      return depths[m.layerCount - 2] < Math.min(0, depths[m.layerCount - 3] + m.stepLimit) - 1;
+    });
+    assert.ok(deeper.length >= 4, `${preset.meta.name}: a 40-point ramp takes ${deeper.length} starters' highest inner loop further in`);
+  }
+});

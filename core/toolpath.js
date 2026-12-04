@@ -83,6 +83,11 @@ export const CLIMB_LAYERS = 6;
 // Steps across the turn over three layers when a twisted layer looks for
 // the place on the layer below under its bead (buildToolpath).
 const SAME_PLACE_STEPS = 64;
+// The share of a layer an outer bead rises into an inner loop's height
+// before it counts as beside it (rampBeside): a bead's rounded top corner
+// against the inner bead's bottom one. The tests read the outer wall beside
+// an inner loop so too.
+const BESIDE_SHARE = 0.05;
 
 // Widest radius of the profile curve over the layer tops (and the ends).
 function widestProfileRadius(profile, H, h) {
@@ -579,32 +584,49 @@ function topHasInnerLoop(m) {
  * 0 on the base and without a Pattern. buildToolpath's inner loop and
  * buildSolid's inner skin (core/cad.js) both read it, so the two agree.
  *
- * A layer's inner wall stands behind the deepest point of its outer wall:
- * of its own row, and of the row below, which its seam ramp starts on (D60),
- * so the walls never come closer than the wall spacing. Where that changes
- * by more than a layer may lean (leanLimitMm, D101), as where a Pattern
- * starts and ends, the inner wall moves in over the layers below and back
- * out over the layers above, by at most that much a layer. The first wall
- * layer stands on the bed or the floor and needs no ramp. Off the wall's
- * body (onBody, D113), where a layer climbs more of its lap than the ramp,
- * the bead of the layer above comes down beside its inner loop over most of
- * the lap, not only over the ramp, where the row changes (D60); there the
- * inner loop stands behind that row too. The top layer has no inner loop of
- * its own when the layer under it ends at the rim, and takes that layer's.
+ * A layer's inner wall stands behind the deepest point of the outer wall
+ * beside it, so the walls never come closer than the wall spacing: of its
+ * own row, and of the row below, which its seam ramp starts on (D60). Where
+ * that changes by more than a layer may lean (leanLimitMm, D101), as where
+ * a Pattern starts and ends, the inner wall moves in over the layers below
+ * and back out over the layers above, by at most that much a layer. The
+ * first wall layer stands on the bed or the floor and needs no ramp.
+ *
+ * Off the wall's body (onBody, D113), where a layer climbs more of its lap
+ * than the ramp, the bead of the layer above comes down beside its inner
+ * loop over most of the lap, not only over the ramp, where the row changes
+ * (D60): the inner loop stands behind that row too. And there the row below
+ * counts only where the layer's ramp rises beside the inner loop
+ * (rampBeside): under the rim the ramp's first points lie beside the inner
+ * loop below, so the highest inner loop stands a lean out from the
+ * Pattern's last row, 4.66 mm in on every preset with a deep starter, and
+ * further in only where a longer ramp needs it. On the body the whole row
+ * below counts, as before: the ramp of the layer above, which starts on
+ * this row and changes to its own, comes down beside the inner loop there
+ * too, and reading only this layer's own ramp put the inner wall 3.1–3.2 mm
+ * inside the outer wall on the Diamond's shallow row, under that ramp. The
+ * top layer has no inner loop of its own when the layer under it ends at
+ * the rim, and takes that layer's.
  * @param {ReturnType<typeof createWallModel>} m
+ * @param {number} [cap] the toolpath's cap on points a layer (pointsAround),
+ *   which sets how far round a ramp of rampPoints points runs; the solid
+ *   reads it uncapped, as every usual pot's toolpath is
  * @returns {Float64Array} per layer, at most the deepest push of the layer
  */
-export function innerWallDepths(m) {
+export function innerWallDepths(m, cap = MAX_POINTS_PER_LAYER) {
   const { layerCount: L, baseLayers: nb, pattern: lp, stepLimit } = m;
   const depths = new Float64Array(L);
   if (!lp) return depths;
+  const seams = seamPositions(m);
   // Off the Pattern's range a row is 0, so the layer below a base's top or
   // the range's first layer counts as plain.
   let below = 0;
   for (let i = nb; i < L; i++) {
     const own = rowLeast(lp, i);
-    // Every layer but layer 0 starts on the row below (outerLoop, D60).
-    depths[i] = i > 0 ? Math.min(own, below) : own;
+    // Every layer but layer 0 starts on the row below (outerLoop, D60): off
+    // the body where its ramp rises beside the inner loop, on it all of it.
+    if (i === 0 || below >= own) depths[i] = own;
+    else depths[i] = Math.min(own, onBody(m, i) ? below : rampBeside(m, i, seams, cap));
     if (besideAbove(m, i)) depths[i] = Math.min(depths[i], rowLeast(lp, i + 1));
     below = own;
   }
@@ -613,6 +635,57 @@ export function innerWallDepths(m) {
   for (let i = L - 2; i >= nb; i--) depths[i] = Math.min(depths[i], depths[i + 1] + stepLimit);
   if (L - 2 >= nb && !topHasInnerLoop(m)) depths[L - 1] = depths[L - 2];
   return depths;
+}
+
+/**
+ * The deepest push of wall layer i's seam ramp beside its own inner loop
+ * (innerWallDepths), Infinity where none is. The ramp starts on the row
+ * below and changes to the layer's own over its points (outerLoop, D60), at
+ * the start of the layer: the points are laid out here as buildToolpath lays
+ * them. A ramp point counts where its bead rises more than BESIDE_SHARE of a
+ * layer into the inner loop's height, which runs from where the layer below
+ * ended up to where this one ends (D113); below that it lies beside the
+ * layer below's inner loop. On the laps that catch up with the ramp it
+ * climbs a layer over its points, so all but its start count. Under the rim
+ * a layer climbs its whole lap, so its first points have hardly risen there:
+ * with the presets' 4-point ramp none of those still on the row below has
+ * (up to 0.05 h, at pushes down to 8 mm on a Rib 2×2), with 12 or 40 points
+ * the later ones have.
+ * @param {ReturnType<typeof createWallModel>} m
+ * @param {Float64Array} seams seamPositions(m)
+ * @param {number} cap the toolpath's cap on points a layer
+ */
+function rampBeside(m, i, seams, cap) {
+  const { h, layerCount: L, pattern: lp } = m;
+  const top = L - 1;
+  // Where the layer starts: its seam, or where the layer below ended where the seam moved back.
+  let ahead = seams[i] - seams[i - 1];
+  ahead -= Math.round(ahead);
+  const u0 = ahead < 0 ? seams[i] - ahead : seams[i];
+  const span = seams[i] + 1 - u0;
+  const { n } = pointsAround(m, i * h, (i + 1) * h, cap);
+  const bottom = layerTop(m, i - 1);
+  let least = Infinity;
+  const look = (u, theta, ramp) => {
+    const z = i < top ? wallHeight(m, i, theta, ramp) : (i + 1) * h;
+    if (z - bottom > BESIDE_SHARE * h) least = Math.min(least, lp.at(i, u, 1 - ramp));
+  };
+  if (lp.inRange(i) && n <= MAX_POINTS_PER_LAYER) {
+    // On the Pattern's grid, turned with the slant (outerLoop's gridPoints): whole cells.
+    const cells = patternRampCells(m);
+    const off = lp.turn(i);
+    for (let g = Math.floor((u0 - off) * n + 1e-7) + 1; g < (u0 + span - off) * n - 1e-7; g++) {
+      const u = g / n + off;
+      const ramp = ((u - u0) * lp.nodes) / cells;
+      if (ramp >= 1) break;
+      look(u, (u - u0) / span, ramp);
+    }
+  } else {
+    const count = Math.max(1, Math.round(n * span));
+    const steps = Math.max(1, Math.min(m.design.layers.seam.rampPoints, Math.floor(n / 2)));
+    for (let j = 1; j < Math.min(steps, count); j++) look(u0 + (span * j) / count, j / count, j / steps);
+  }
+  return least;
 }
 
 /**
@@ -683,7 +756,6 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   const { h, w, layerCount: L, baseLayers: nb, profile, plan, rMin, stepLimit, supportLimit, pattern: lp } = m;
   const spacing = design.finish.wallSpacingMm;
   const innerWall = design.finish.innerWall;
-  const innerDepths = walls === 2 && innerWall === 'smooth' ? innerWallDepths(m) : null;
   const rampPoints = design.layers.seam.rampPoints;
   const seams = seamPositions(m);
 
@@ -691,6 +763,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   // and a spacing along the base infill, both untouched for any usual pot.
   const layerCap = Math.min(MAX_POINTS_PER_LAYER,
     Math.max(MIN_POINTS_PER_LAYER, Math.floor((0.75 * maxPoints) / (Math.max(L - nb, 1) * walls))));
+  const innerDepths = walls === 2 && innerWall === 'smooth' ? innerWallDepths(m, layerCap) : null;
   let basePoints = 0;
   for (let k = 0; k < nb; k++) {
     const r = profile.at((k + 1) * h);
