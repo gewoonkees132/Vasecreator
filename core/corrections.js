@@ -5,7 +5,7 @@
 
 import { LIMITS, MAX_ASSETS, MAX_KNOTS, MIN_KNOTS, assetFault, layerCounts, normaliseDesign, rangeInMm, readAsset } from './design.js';
 import { fieldAt, formatNumber, withUnit } from './fields.js';
-import { FACETS_MAP, FACETS_MIN_AROUND } from './morph.js';
+import { FACETS_MAP, FACETS_MIN_AROUND, isOwnMap } from './morph.js';
 
 /** @typedef {{ path: string, asked: unknown, made: unknown, reason: string }} Correction */
 
@@ -77,6 +77,7 @@ function reasonFor(path, field, asked, made, d) {
   if (path === 'form.morph.repeats' && d.form.morph?.map === FACETS_MAP && made === FACETS_MIN_AROUND && asked < made) {
     return `facets need at least ${FACETS_MIN_AROUND} around`;
   }
+  if (path === 'form.morph.repeats' && isOwnMap(d.form.morph?.map)) return 'a map of your own goes once round the pot';
   const limit = LIMITS[field.limit];
   if (limit && made === limit.max && asked > made) return `at most ${withUnit(limit.max, field.unit)}`;
   if (limit && made === limit.min && asked < made) return `at least ${withUnit(limit.min, field.unit)}`;
@@ -124,6 +125,13 @@ function knotCorrections(asked, made, d) {
   return asked.flatMap((k, i) => pointCorrections(k, i, made[became.get(i)], d));
 }
 
+// Why a Morph naming a map of your own has none: the map was sent and refused, or never sent.
+function ownMapMissing(json, id) {
+  return isObject(json.assets) && Object.hasOwn(json.assets, id)
+    ? `its map was refused; the correction at assets.${id} says why`
+    : 'a map of your own needs its levels in assets under the same id';
+}
+
 /**
  * normaliseDesign, with what it changed and why.
  * @param {unknown} json
@@ -141,7 +149,10 @@ export function normaliseDesignReport(json) {
       if (grouped.has(parent)) continue;
       grouped.add(parent);
       const whole = valueAt(json, parent.split('.'));
-      if (whole !== null) corrections.push({ path: parent, asked: whole, made: null, reason: NULLABLE[parent] });
+      // A map of your own lives in assets (D116): without it there, the Morph has nothing to draw. When
+      // it was there and refused, its own correction says why (review round 1).
+      const reason = parent === 'form.morph' && isOwnMap(whole?.map) ? ownMapMissing(json, whole.map) : NULLABLE[parent];
+      if (whole !== null) corrections.push({ path: parent, asked: whole, made: null, reason });
       continue;
     }
     if (startsWith(keys, ['form', 'profile', 'knots'])) {
@@ -155,7 +166,7 @@ export function normaliseDesignReport(json) {
       // A drawing sent as rows (#8) is kept as cells: what it was read as is what was asked.
       if (same(asked, made) || (made !== undefined && same(readAsset(keys[1], asked), made))) continue;
       const reason = made !== undefined ? 'not allowed here'
-        : assetFault(keys[1], asked) ?? `at most ${MAX_ASSETS} drawings and images`;
+        : assetFault(keys[1], asked) ?? `at most ${MAX_ASSETS} drawings, maps and images`;
       corrections.push({ path, asked, made, reason });
       continue;
     }

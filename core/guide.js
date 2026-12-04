@@ -4,8 +4,8 @@
 
 import { QUESTIONS, HOW_TO_ASK } from './questions.js';
 import { buildDesignSchema } from './schema.js';
-import { MORPH_MAPS } from './morph.js';
-import { LIMITS, MAX_KNOTS, MIN_KNOTS } from './design.js';
+import { MAX_MAP_CELLS, MORPH_DEFAULTS, MORPH_MAPS, MORPH_START_STRENGTH_MM } from './morph.js';
+import { LIMITS, MAX_ASSETS, MAX_KNOTS, MIN_KNOTS } from './design.js';
 import { FIELDS } from './fields.js';
 import { MAX_BITMAP_CELLS } from './patterns.js';
 
@@ -20,7 +20,8 @@ import { MAX_BITMAP_CELLS } from './patterns.js';
 // 6: numbers.pattern.fromMm is where From's layer starts, no longer its top; toMm is where To's ends, as before (D125).
 // 7: a Pattern that bridges for more than three bead widths is a warning, no longer a note (D115); on a wall too
 // slim for its depth a Pattern holds back by itself, and numbers.pattern.lessDeep says where (D114).
-export const GUIDE_VERSION = 7;
+// 8: a Morph map of your own, levels 0 to 9 in assets under "map:" (maps), and numbers.morphMap (D116).
+export const GUIDE_VERSION = 8;
 
 // Sent with initialize / server/discover, so an AI knows to call get_guide.
 export const SERVER_INSTRUCTIONS = 'Vasecreator designs clay pots for 3D printing. Call get_guide once before designing: it has the design schema, the questions to ask the person, the presets and worked examples. Every pot lives in a room: start_design makes one, change_design changes it, and every answer carries corrections and warnings to fix your own work. Give the person the link from the answer: it opens the pot live, and they see every change you make. They may change the pot too, so call get_design before you change it after a pause. get_picture with pot is the real 3D view while they have the pot open.';
@@ -30,7 +31,7 @@ const HOW_TO_WORK = Object.freeze([
   'start_design from the preset closest to what they want, then change_design with only the fields you want to change. Send done: true when a round of changes is finished.',
   'Read every answer: corrections say what Vasecreator changed and why, warnings say what would print badly. Fix them before you hand the pot over; notes, when there are any, are things to know, not to fix. A Pattern bridges where its beads hang free of the beads below for more than three bead widths along the path: make it shallower, or let its rows step less from one to the next.',
   'A pot starts without a base, open at the bottom. For a pot that holds something, set base.layers to 2 or more (in pairs), and base.hole.diameter for a hole in it.',
-  'For a Pattern of your own, read drawings first. limits lists the least and the most of every setting, so you can stay inside them; a value outside is corrected, never refused.',
+  'For a Morph of your own, read maps first. For a Pattern of your own, read drawings first. limits lists the least and the most of every setting, so you can stay inside them; a value outside is corrected, never refused.',
   'Every answer with a pot has numbers: what the limits come to for this pot\'s bead and layers (how far it may lean, the deepest Pattern, the spacing range), its layers, and its grid (points round × layers, and the size of one cell in mm). With a Pattern, numbers.pattern is the Pattern\'s own grid. Draw to those sizes. Where the wall is too slim for the depth you set, the Pattern holds back by itself there, so no bead comes under two bead widths from the middle: numbers.pattern.lessDeep says where ("Less deep at 120–160 mm"), and is empty where it keeps its depth.',
   'For a picture: set the size first (it sets what controls in the answer shows; size in the answer is the outer size, a little larger), then four to six points read from the outline at even heights, then compare get_picture front and side with the picture and adjust. Their rulers are in mm to the outside of the clay, as size is; the points (form.profile.knots) are the nozzle path, half a bead width inside.',
   'Hand the person the link from the answer. It opens the pot live: they see every change you make from then on, and they can change the pot too.',
@@ -70,6 +71,15 @@ export const EXAMPLES = Object.freeze([
     },
   },
   {
+    ask: 'Four soft lobes round the middle, from a map of my own',
+    from: 'Classic vase',
+    // A Morph map of the AI's own (maps): 8 levels round by 4 up, written as it looks, top row first.
+    changes: {
+      assets: { 'map:four-lobes': { kind: 'levels', name: 'Four lobes', rows: ['55555555', '90909090', '90909090', '55555555'] } },
+      form: { morph: { map: 'map:four-lobes', strengthMm: 4, softnessMm: 12, blend: 1 } },
+    },
+  },
+  {
     ask: 'A planter with a closed base and a drainage hole',
     from: 'Square planter',
     changes: { base: { layers: 2, hole: { diameter: 20 } } },
@@ -100,6 +110,30 @@ const DRAWINGS = Object.freeze({
     assets: { 'user:steps': { kind: 'recipe', name: 'Steps', recipe: { kind: 'bitmap', rows: ['+00+', '00++', '0++0', '++00'] } } },
     pattern: { drawing: 'user:steps' },
     keptAs: Object.freeze({ kind: 'bitmap', columns: 4, rows: 4, cells: '++000++000+++00+' }),
+  }),
+});
+
+// How an AI writes a Morph map of its own (D116, #21). The schema only says that assets is an object.
+const MAPS = Object.freeze({
+  how: Object.freeze([
+    'A Morph pushes the whole wall in and out, following a map. Besides the maps in morphs, you can write a map of your own: a small grid of levels, stretched once round the pot and from the foot to the rim.',
+    'Put it in assets under an id of your own that starts with "map:", as { "kind": "levels", "name": ..., "rows": [...] }, and name that id in form.morph.map, in the same change_design call. See the example below and the one in examples.',
+    'Write rows as a list of strings, one string per row, TOP row first: the top row lies at the rim, the bottom row at the foot. Each character is one level, a digit: 0 is furthest in, 9 furthest out. Every row has the same number of digits, with no spaces. Vasecreator keeps the rows as you wrote them.',
+    'The levels push both ways from the map\'s own average: the level furthest from it pushes the wall form.morph.strengthMm (times form.morph.blend) in or out, and the others less, in step. A map of one level all over changes nothing.',
+    'The average lies on the plain wall, so on a map mostly of one level, that level moves a little too: on a field of 0s with a ridge of 9s, the ridge pushes out strengthMm × blend and the 0s move in a little. strengthMm × blend is the largest push from the average, not the height of a ridge above the wall beside it.',
+    `A Morph turned on starts at strengthMm ${MORPH_START_STRENGTH_MM}, softnessMm ${MORPH_DEFAULTS.softnessMm} and blend ${MORPH_DEFAULTS.blend}, unless you send them. A Morph already on keeps its own, except from Facets: a map in place of Facets starts again at these. softnessMm blurs the map over about that many mm, round the pot and up it, so ${MORPH_DEFAULTS.softnessMm} wipes out a small detail. For a detailed map, send a small softnessMm, about 0 to 6, and blend 1 for the full strength.`,
+    'Each level lies at its cell\'s middle, and the wall slopes straight from one middle to the next. The first column covers angle 0 to one column\'s width on, so its middle is half a column past angle 0.',
+    'Angle 0 is the pot\'s right side in the front picture. The columns run on counter-clockwise as seen from above, and the last one meets the first again at angle 0. The wall picture reads the same way, left to right, but it starts at "back": angle 0 is at "right", three quarters across it. With form.twist.degrees the map turns with the pot; the seam does not move it.',
+    'A map goes once round: form.morph.repeats stays 1.',
+    'A row finer than a layer prints unevenly: it shows on a layer it lies on, hardly between two, and the seam\'s climb between layers can catch it. 64 rows on the Classic vase are 2.66 mm each, against its 5 mm layers. Keep a row at least a layer high (numbers.morphMap.cellMm.high against numbers.layerHeightMm), or soften the map by about a layer (softnessMm about layers.layerHeightMm). numbers.morphMap in every answer gives the round and the height a map is stretched over, and with a map of your own its columns, rows and the size of one level in mm. A level is seldom square. A big step from one row to the next tips the wall over: the answer warns, so keep the rows close or soften them.',
+    `At most ${MAX_MAP_CELLS} levels a side. A map Vasecreator cannot read is dropped, and the Morph that names it with it, so the wall has no Morph; the correction says why (for example "row 3 has 3 levels, the others have 4"): fix that and send it again.`,
+    `To change a map, send it again under the same id: it replaces the old one, and if it is refused, the old one is gone too. Maps stay in the design, which holds at most ${MAX_ASSETS} drawings, maps and images together.`,
+    'Afterwards, look at get_picture front and wall to see that the pot took the form you meant. The person can pick your map in the app\'s Morph list; they cannot edit it there.',
+  ]),
+  // A map as it is sent: levels, rows top row first, with the softness and the blend it means.
+  example: Object.freeze({
+    assets: { 'map:four-lobes': { kind: 'levels', name: 'Four lobes', rows: ['55555555', '90909090', '90909090', '55555555'] } },
+    form: { morph: { map: 'map:four-lobes', strengthMm: 4, softnessMm: 12, blend: 1 } },
   }),
 });
 
@@ -141,6 +175,7 @@ export function buildGuide({ presets, layerPatterns }) {
     patterns: layerPatterns.map((p) => ({ id: p.id, name: p.name })),
     morphs: MORPH_MAPS.map((m) => ({ id: m.id, name: m.name })),
     drawings: DRAWINGS,
+    maps: MAPS,
     limits: limits(),
     limitNotes: [...LIMIT_NOTES],
     examples: EXAMPLES,

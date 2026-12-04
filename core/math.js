@@ -188,3 +188,27 @@ export function dexp(x) {
   else for (let i = 0; i < -k; i++) scale /= 2;
   return sum * scale;
 }
+
+// Abramowitz and Stegun 7.1.26.
+const ERF_P = 0.3275911;
+const ERF_A1 = 0.254829592;
+const ERF_A2 = -0.284496736;
+const ERF_A3 = 1.421413741;
+const ERF_A4 = -1.453152027;
+const ERF_A5 = 1.061405429;
+
+/**
+ * The error function from + − × ÷ and dexp (Abramowitz and Stegun 7.1.26),
+ * to within 1.5e-7. Odd by construction, so erf(x) + erf(−x) is 0 and a
+ * blur built from it keeps its weights summing to 1. For Gaussian blurs
+ * worked in closed form (a map of your own's Softness, D116).
+ * @param {number} x
+ * @returns {number}
+ */
+export function derf(x) {
+  if (x !== x) return x;
+  const a = x < 0 ? -x : x;
+  const t = 1 / (1 + ERF_P * a);
+  const y = 1 - t * (ERF_A1 + t * (ERF_A2 + t * (ERF_A3 + t * (ERF_A4 + t * ERF_A5)))) * dexp(-a * a);
+  return x < 0 ? -y : y;
+}

@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EXAMPLES, GUIDE_VERSION, SERVER_INSTRUCTIONS, buildGuide } from '../core/guide.js';
 import { QUESTIONS } from '../core/questions.js';
-import { MORPH_MAPS } from '../core/morph.js';
+import { FACETS_MAP, MORPH_DEFAULTS, MORPH_MAPS, MORPH_START_STRENGTH_MM } from '../core/morph.js';
 import { applyPatch } from '../core/patch.js';
-import { LIMITS, normaliseDesign } from '../core/design.js';
+import { LIMITS, MAX_ASSETS, normaliseDesign } from '../core/design.js';
 import { FIELDS } from '../core/fields.js';
 import { readRecipe, recipeFault, validateRecipe } from '../core/patterns.js';
 import { computePreview } from '../core/engine.js';
@@ -53,10 +53,10 @@ test('the guide says a long bridge is a warning, and that a Pattern holds back o
   assert.match(text, /numbers\.pattern\.lessDeep says where \("Less deep at 120–160 mm"\)/);
 });
 test('the guide says the link is live, that the person changes the pot too, and where the 3D picture comes from', () => {
-  assert.equal(GUIDE_VERSION, 7);
+  assert.equal(GUIDE_VERSION, 8);
   assert.ok(SERVER_INSTRUCTIONS.length <= 600, String(SERVER_INSTRUCTIONS.length));
   const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
-  assert.equal(g.guideVersion, 7);
+  assert.equal(g.guideVersion, 8);
   for (const text of [SERVER_INSTRUCTIONS, g.howToWork.join(' ')]) {
     assert.match(text, /live/);
     assert.match(text, /get_design/);
@@ -117,4 +117,74 @@ test('the guide lists the limits the core holds, field for field', () => {
   // What the range's heights in numbers.pattern are (D125, guide version 6).
   assert.ok(g.limitNotes.some((n) => /numbers\.pattern\.fromMm .*starts.* numbers\.pattern\.toMm .*ends/.test(n)));
   assert.ok(g.howToWork.some((l) => l.includes('notes')) && g.howToWork.some((l) => l.includes('without a base')));
+});
+// D116, issue #21: how an AI writes a Morph map of its own, and the guide's own example is one.
+test('the guide says how to write a Morph map of your own, and its own example is one (D116)', () => {
+  const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
+  const text = g.maps.how.join(' ');
+  for (const word of ['"map:"', '"levels"', 'form.morph.map', 'TOP row first', 'average', 'strengthMm', 'angle 0', 'once round', 'softnessMm',
+    'At most 64', 'says why', 'numbers.morphMap', 'get_picture']) assert.ok(text.includes(word), word);
+  const { assets, form } = g.maps.example;
+  const out = applyPatch(normaliseDesign(presets[0]), { assets, form });
+  assert.deepEqual(out.corrections, []);
+  assert.equal(out.design.form.morph.map, form.morph.map);
+  assert.deepEqual(out.design.assets[form.morph.map], assets[form.morph.map], 'kept as written');
+  assert.ok(computePreview(out.design, { library }).size.widthMm !== computePreview(normaliseDesign(presets[0]), { library }).size.widthMm);
+  // One of the worked examples writes one too.
+  assert.ok(EXAMPLES.some((ex) => typeof ex.changes.form?.morph?.map === 'string' && ex.changes.form.morph.map.startsWith('map:')));
+});
+
+// Review round 1 of D116 and a fresh AI's run: what a Morph turned on starts at, how to keep a detailed
+// map's detail, where a level lies and which way round, what strengthMm measures, and how to change a map.
+test('the guide says what a Morph of your own starts at, where a level lies and which way round, and how to change one (D116)', () => {
+  const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
+  const line = (...words) => g.maps.how.find((l) => words.every((w) => l.includes(w)));
+  const classic = normaliseDesign(presets[0]);
+  // The numbers it gives are the code's: a Morph turned on, with nothing else sent, and the Classic vase's rows and layers.
+  const { assets, form } = g.maps.example;
+  const turnedOn = applyPatch(classic, { assets, form: { morph: { map: form.morph.map } } }).design.form.morph;
+  assert.deepEqual([turnedOn.strengthMm, turnedOn.softnessMm, turnedOn.blend], [MORPH_START_STRENGTH_MM, MORPH_DEFAULTS.softnessMm, MORPH_DEFAULTS.blend]);
+  assert.ok(line(`strengthMm ${MORPH_START_STRENGTH_MM}`, `softnessMm ${MORPH_DEFAULTS.softnessMm}`, `blend ${MORPH_DEFAULTS.blend}`), 'what a Morph starts at');
+  assert.ok(line('detailed', 'softnessMm', '0 to 6', 'blend 1'), 'how to keep the detail');
+  assert.equal(classic.layers.layerHeightMm, 5);
+  assert.ok(line('finer than a layer', `${(classic.form.height / 64).toFixed(2)} mm`, '5 mm layers'), 'rows finer than a layer');
+  assert.ok(line('middle', 'half a column past angle 0'), 'where a level lies');
+  assert.ok(line('counter-clockwise', 'from above', '"back"', '"right"'), 'which way round');
+  assert.ok(line('average', 'a little too', 'not the height'), 'what strengthMm measures');
+  assert.ok(line('same id', 'replaces', `at most ${MAX_ASSETS} drawings, maps and images`), 'how to change a map');
+  // The example sends the softness and the blend it means, under a name of its own, and needs no fixing.
+  assert.equal(form.morph.softnessMm, 12);
+  assert.equal(form.morph.blend, 1);
+  assert.ok(!MORPH_MAPS.some((m) => m.name === assets[form.morph.map].name), assets[form.morph.map].name);
+  const out = applyPatch(classic, { assets, form });
+  assert.deepEqual(out.corrections, []);
+  assert.deepEqual(computePreview(out.design, { library }).warnings.filter((w) => w.severity !== 'ok' && w.severity !== 'info').map((w) => w.id), []);
+  const worked = EXAMPLES.find((ex) => typeof ex.changes.form?.morph?.map === 'string' && ex.changes.form.morph.map.startsWith('map:'));
+  assert.deepEqual(worked.changes, { assets, form });
+});
+
+// Review round 2 of D116: three of the guide's words were untrue. A row finer than a layer does print,
+// unevenly (row 24 of 64 on the Classic vase, on the 105 mm layer, pushes it 7.76 mm at Softness 0; row
+// 23, between two layers, moves them 0.59 mm at most, but a point of the seam's climb 7.76 mm). From
+// Facets a map starts again at the defaults. And the ridge pushes out strengthMm times the blend.
+test('the guide says a row finer than a layer prints unevenly, what a Morph from Facets starts at, and the blend in a push (D116)', () => {
+  const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
+  const line = (...words) => g.maps.how.find((l) => words.every((w) => l.includes(w)));
+  assert.ok(!g.maps.how.some((l) => l.includes('does not print')), 'a fine row does print');
+  assert.ok(line('finer than a layer', 'prints unevenly', 'seam', 'numbers.morphMap.cellMm.high', 'numbers.layerHeightMm', 'soften'), 'how a fine row prints');
+  // What the guide says a Morph turned on keeps is what the code does: from a built-in map its own numbers,
+  // from Facets the defaults.
+  const { assets } = g.maps.example;
+  const from = (morph) => {
+    const d = structuredClone(presets[0]);
+    d.form.morph = morph;
+    const m = applyPatch(normaliseDesign(d), { assets, form: { morph: { map: Object.keys(assets)[0] } } }).design.form.morph;
+    return [m.strengthMm, m.softnessMm, m.blend];
+  };
+  const starts = [MORPH_START_STRENGTH_MM, MORPH_DEFAULTS.softnessMm, MORPH_DEFAULTS.blend];
+  assert.deepEqual(from({ map: FACETS_MAP, strengthMm: 7, softnessMm: 2, repeats: 6, blend: 1 }), starts);
+  assert.deepEqual(from({ map: MORPH_MAPS[0].id, strengthMm: 9, softnessMm: 10, repeats: 4, blend: 0.6 }), [9, 10, 0.6]);
+  assert.ok(line(`strengthMm ${MORPH_START_STRENGTH_MM}`, 'keeps its own', 'Facets', 'starts again'), 'from Facets');
+  assert.ok(line('ridge', 'pushes out strengthMm × blend'), 'the ridge pushes out strength times blend');
+  assert.ok(line('strengthMm × blend is the largest push'), 'the largest push is strength times blend');
 });

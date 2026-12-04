@@ -15,10 +15,24 @@
 // itself (createFacets), so they stay flat when the shape changes. Their
 // push is in mm and doesn't use the strength; the swatch shows them on a
 // plain cylinder (SHAPES).
+//
+// A map of your own (D116, issue #21) is a bitmap of levels, one digit 0–9
+// a cell, in design.assets under a 'map:' id, written as rows, top row
+// first. It is stretched once over the whole pot: its columns round from
+// angle 0 (u = 0, so the seam never moves it, and it turns with the
+// twist), its rows from the rim down to the foot. Its own average lies on
+// the outline and the level furthest from it pushes by the strength, so it
+// is −1…1 as the built-in maps are and a map of one level is no Morph.
+// Softness is a Gaussian blur of it in mm (σ = softness / 2), mirrored at
+// the rim and the foot, worked in closed form on a fine table
+// (softenedLevels), so it acts from the first half millimetre on a map of
+// any size.
 
-import { PI, TAU, dcos, dsin, smoothstep } from './math.js';
-import { preparedRaster } from './raster.js';
+import { PI, TAU, dcos, derf, dexp, dsin, smoothstep } from './math.js';
+import { gridFeatures, gridSampler, preparedRaster } from './raster.js';
 import { createProfile } from './profile.js';
+import { createPlan } from './plan.js';
+import { MAX_BITMAP_CELLS } from './patterns.js';
 
 export const FACETS_MAP = 'lib:facets@1';
 
@@ -65,7 +79,298 @@ export function newMorph(map, was) {
   const start = { ...defaults, strengthMm: MORPH_START_STRENGTH_MM };
   if (map === FACETS_MAP) return { ...start, ...FACETS_START, map, facets: { ...FACETS_DEFAULTS } };
   const { facets: _facets, ...rest } = was || {};
-  return { ...start, ...(was?.map === FACETS_MAP ? {} : rest), map };
+  const kept = was?.map === FACETS_MAP ? {} : rest;
+  // A map of your own goes once round (D116); a built-in map after one starts from its own repeats.
+  if (isOwnMap(map)) return { ...start, ...kept, map, repeats: 1 };
+  if (isOwnMap(was?.map)) kept.repeats = start.repeats;
+  return { ...start, ...kept, map };
+}
+
+// ---------------------------------------------------------------------------
+// A map of your own (D116)
+
+/** The id of a map of your own starts with this; its asset is { kind: 'levels', name, rows }. */
+export const OWN_MAP_PREFIX = 'map:';
+/** The most levels a map of your own has across or up (D116): as many as a drawing's cells. */
+export const MAX_MAP_CELLS = MAX_BITMAP_CELLS;
+
+/** Whether an id names a map of your own (it may still be missing from the design's assets). */
+export function isOwnMap(id) {
+  return typeof id === 'string' && id.length > OWN_MAP_PREFIX.length && id.startsWith(OWN_MAP_PREFIX);
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/**
+ * Why a map's rows can't be read, in words an AI can act on (as recipeFault
+ * says it for a drawing), or null. `rows` is a list of strings of digits
+ * 0–9, top row first; row numbers count from the top, as written.
+ * @param {unknown} rows
+ * @returns {string | null}
+ */
+export function levelsFault(rows) {
+  if (!Array.isArray(rows)) return 'rows is a list of strings of digits 0 to 9, top row first';
+  if (rows.length === 0) return 'rows is an empty list: write one string of digits per row, top row first';
+  if (rows.length > MAX_MAP_CELLS) return `at most ${MAX_MAP_CELLS} levels a side: rows has ${rows.length} rows`;
+  for (let i = 0; i < rows.length; i++) {
+    if (typeof rows[i] !== 'string') return `row ${i + 1} is not a string of digits 0 to 9`;
+  }
+  // The length most rows share is the map's; the first row off it is named.
+  const counts = new Map();
+  for (const row of rows) counts.set(row.length, (counts.get(row.length) ?? 0) + 1);
+  let width = rows[0].length;
+  for (const [length, n] of counts) if (n > counts.get(width)) width = length;
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i].length !== width) {
+      return rows.length === 2
+        ? `row 1 has ${plural(rows[0].length, 'level')}, row 2 has ${rows[1].length}: every row needs the same number`
+        : `row ${i + 1} has ${plural(rows[i].length, 'level')}, the others have ${width}`;
+    }
+  }
+  if (width === 0) return 'the rows are empty strings: write one digit per level';
+  if (width > MAX_MAP_CELLS) return `at most ${MAX_MAP_CELLS} levels a side: the rows have ${width} levels`;
+  for (let i = 0; i < rows.length; i++) {
+    const bad = rows[i].match(/[^0-9]/);
+    if (bad) return `only digits 0 to 9 are levels: row ${i + 1} has ${JSON.stringify(bad[0])}`;
+  }
+  return null;
+}
+
+/**
+ * A map's levels as values round their own average (D116): each level less
+ * the average of all, over the largest distance from it, so the furthest
+ * level is ±1 and a map of one level is 0 everywhere. Row 0 is the top row.
+ * @param {string[]} rows readable (levelsFault is null)
+ * @returns {{ columns: number, rows: number, values: Float32Array, spread: number }} spread 0 for one level
+ */
+export function levelValues(rows) {
+  const R = rows.length;
+  const W = rows[0].length;
+  const values = new Float32Array(W * R);
+  let sum = 0;
+  for (let r = 0; r < R; r++) {
+    for (let c = 0; c < W; c++) {
+      const level = rows[r].charCodeAt(c) - 48;
+      values[r * W + c] = level;
+      sum += level;
+    }
+  }
+  const average = sum / (W * R);
+  let spread = 0;
+  for (let i = 0; i < values.length; i++) spread = Math.max(spread, Math.abs(values[i] - average));
+  for (let i = 0; i < values.length; i++) values[i] = spread > 0 ? (values[i] - average) / spread : 0;
+  return { columns: W, rows: R, values, spread };
+}
+
+// The pot's widest round at r = 1 times its widest radius, sampled at fixed
+// heights: what a map's softness in mm is read against round the pot, as an
+// image map's is against the widest layer, but the same at every layer
+// height (the toolpath's widest is read at the layer tops).
+function widestRoundMm(design) {
+  const profile = createProfile(design.form.profile);
+  const H = design.form.height;
+  let widest = 0;
+  for (const k of design.form.profile.knots) widest = Math.max(widest, profile.at(k.z));
+  for (let i = 0; i <= 256; i++) widest = Math.max(widest, profile.at((H * i) / 256));
+  return widest * createPlan(design.form.plan).unitPerimeter;
+}
+
+// Softness of a map of your own (D116, review rounds 1 and 2). The sharp
+// map is its levels held at their cells' middles with straight runs
+// between: a sum of tents, one a cell, that wrap round the pot and are
+// mirrored at the rim and the foot (so the blur keeps the map's average on
+// the outline; held there instead, a large softness pulled it off, by
+// 4.66 mm at Softness 300 on a map of 0s at the ends). A Gaussian blur of
+// a tent is known in closed form, so the blurred map is worked exactly at
+// the points of a fine table and read bilinearly between them. Each cell
+// has an odd number of points, so its middle is one of them, and as the
+// softness goes to 0 the table goes to the sharp map with no step.
+// (Blurring the map's own few cells, as an image's pixels are, did nothing
+// to a small map until σ reached a quarter cell, then jumped.) The table's
+// step is σ / 4 or finer, within 1024 points a side. Measured in review
+// round 3 (the reviewer's accuracy.mjs, 2,003 × 41 points a case against a
+// Gaussian of the mirrored map), any map reads within about 0.18 mm of 10,
+// 1.8 % of strength × blend. It is worst where the 1024 points hold the
+// step, at about a cell / 15 on a map of 64: at Softness 0.5 to 2 on the
+// Classic vase, up to about 10 on a pot 3 m wide. (3 points a cell, before
+// review round 2, read up to 0.83 mm off.)
+
+/** About the fewest points a side of the softened table has. */
+const SOFT_TABLE_SIDE = 256;
+/** About the most: a table of 1024 × 1024 is 4 MB. */
+const SOFT_TABLE_MOST = 1024;
+/**
+ * Table points to σ, within SOFT_TABLE_MOST. Read bilinearly between them,
+ * one change of slope Δ at a cell's middle reads about 0.05 × Δ × step² / σ
+ * off the Gaussian: 0.003 × Δ × σ at this step, more where the cap holds it.
+ */
+const POINTS_PER_SIGMA = 4;
+// Past 8.5 σ the Gaussian's tail is under 1e-16, so a ramp there is its own blur.
+const TAIL = 8.5;
+const INV_SQRT2 = 0.7071067811865476;
+const INV_SQRT_TAU = 0.3989422804014327;
+
+// The ramp max(s, 0) blurred by a Gaussian of σ: s Φ(s/σ) + σ φ(s/σ).
+function blurredRamp(s, sigma) {
+  const x = s / sigma;
+  if (x > TAIL) return s;
+  if (x < -TAIL) return 0;
+  return 0.5 * s * (1 + derf(x * INV_SQRT2)) + sigma * INV_SQRT_TAU * dexp(-0.5 * x * x);
+}
+
+// A tent 1 at 0 and 0 from ±h, blurred by σ, at s: the ramps' second difference over h.
+function blurredTent(s, h, sigma) {
+  return (blurredRamp(s + h, sigma) - 2 * blurredRamp(s, sigma) + blurredRamp(s - h, sigma)) / h;
+}
+
+// Points a cell, odd so that a cell's middle is a point: about
+// SOFT_TABLE_SIDE a side, or more, for a step of σ / POINTS_PER_SIGMA,
+// within SOFT_TABLE_MOST.
+function pointsPerCell(cells, sigmaCells) {
+  const odd = (n) => (n % 2 ? n : n - 1);
+  const least = odd(Math.max(1, Math.floor(SOFT_TABLE_SIDE / cells)));
+  const most = Math.max(least, odd(Math.floor(SOFT_TABLE_MOST / cells)));
+  const want = Math.ceil(POINTS_PER_SIGMA / sigmaCells);
+  return want <= least ? least : Math.min(most, want % 2 ? want : want + 1);
+}
+
+// A tent blurred and repeated every `period` points: at d points from its middle.
+function periodicTent(period, h, sigma) {
+  const tent = new Float64Array(period);
+  // A blur as wide as the period leaves the tent's average, h / period: the
+  // next term of its Fourier series is under e^(−2π²), 3e-9 of it.
+  if (sigma >= period) return tent.fill(h / period);
+  const reach = h + TAIL * sigma;
+  for (let d = 0; d < period; d++) {
+    let sum = 0;
+    for (let k = Math.ceil((d - reach) / period); k <= Math.floor((d + reach) / period); k++) sum += blurredTent(d - k * period, h, sigma);
+    tent[d] = sum;
+  }
+  return tent;
+}
+
+const nonzero = (w) => w > 1e-15 || w < -1e-15;
+
+// A periodic tent as weights for the points `start`, `start` + 1, … on from
+// a middle (start ≤ 0), to add up without wrapping and fold once after.
+function tentKernel(tent) {
+  const N = tent.length;
+  let reach = 0;
+  for (let d = 1; d < N; d++) if (nonzero(tent[d])) reach = Math.max(reach, Math.min(d, N - d));
+  if (2 * reach + 1 >= N) return { weights: tent, start: 0 };
+  const weights = new Float64Array(2 * reach + 1);
+  for (let t = 0; t <= 2 * reach; t++) weights[t] = tent[(t - reach + N) % N];
+  return { weights, start: -reach };
+}
+
+const softened = new Map();
+
+/**
+ * A map's values blurred by σ round the pot and up it (as fractions of the
+ * round and of the height), on a table of columns·sx × rows·sy points, row
+ * 0 at the rim, where point c·sx + (sx − 1)/2 is column c's middle and the
+ * same up. Cached, as a drag reuses it.
+ * @returns {{ values: Float32Array, width: number, height: number }}
+ */
+function softenedLevels(rows, grid, sigmaRound, sigmaUp) {
+  const key = `${sigmaRound}|${sigmaUp}|${rows.join('/')}`;
+  const hit = softened.get(key);
+  if (hit) return hit;
+  const W = grid.columns;
+  const R = grid.rows;
+  const v = grid.values;
+  // A map one cell wide (or high) is the same all round (or all the way up).
+  const sx = W === 1 ? 1 : pointsPerCell(W, sigmaRound * W);
+  const sy = R === 1 ? 1 : pointsPerCell(R, sigmaUp * R);
+  const NX = W * sx;
+  const NY = R * sy;
+  // Round the pot, in table points: a column's tent blurred, d points on
+  // from its middle, with the turns either side that reach it.
+  const { weights: kernel, start } = tentKernel(periodicTent(NX, sx, sigmaRound * NX));
+  const L = kernel.length;
+  // Up the pot the rows are mirrored at the rim and the foot (row −1 is row
+  // 0 again, row R is row R − 1, and so on), so a blur of any size keeps
+  // the map's average on the outline, as round the pot the wrap does. On
+  // the sharp map this is the same as holding the top and bottom rows to
+  // the rim and the foot. In table points the rim is at −0.5, so a middle
+  // m has its mirror image at −1 − m, and the whole repeats every 2·NY.
+  // One row mirrored is the same level everywhere. Each table row keeps the
+  // map rows that reach it, and their weights.
+  const period = 2 * NY;
+  const tentUp = periodicTent(period, sy, sigmaUp * NY);
+  const tentAt = (d) => tentUp[((d % period) + period) % period];
+  const upFrom = new Int32Array(NY + 1);
+  const upRows = [];
+  const upWeights = [];
+  for (let j = 0; j < NY; j++) {
+    for (let r = 0; r < R; r++) {
+      const middle = r * sy + (sy - 1) / 2;
+      const w = R === 1 ? 1 : tentAt(j - middle) + tentAt(j + 1 + middle);
+      if (nonzero(w)) {
+        upRows.push(r);
+        upWeights.push(w);
+      }
+    }
+    upFrom[j + 1] = upRows.length;
+  }
+  // Round the pot: levels at the columns' middles, blurred into `line`.
+  const unwrapped = new Float64Array(NX + L);
+  const blurRound = (levels, at, line) => {
+    unwrapped.fill(0);
+    for (let c = 0; c < W; c++) {
+      const level = levels[at + c];
+      if (level === 0) continue;
+      const base = c * sx + (sx - 1) / 2;
+      for (let t = 0; t < L; t++) unwrapped[base + t] += level * kernel[t];
+    }
+    line.fill(0);
+    for (let k = 0; k < NX + L; k++) {
+      const i = k + start;
+      line[i < 0 ? i + NX : i >= NX ? i - NX : i] += unwrapped[k];
+    }
+  };
+  // The blur is separable: round the map's own rows and then up the table,
+  // or up the map's own columns and then round the table, whichever is less.
+  const values = new Float32Array(NX * NY);
+  const line = new Float64Array(NX);
+  const upCount = upRows.length;
+  if (R * (W * L + NX) + upCount * NX <= upCount * W + NY * (W * L + NX)) {
+    const round = new Float64Array(R * NX);
+    for (let r = 0; r < R; r++) blurRound(v, r * W, round.subarray(r * NX, (r + 1) * NX));
+    for (let j = 0; j < NY; j++) {
+      line.fill(0);
+      for (let k = upFrom[j]; k < upFrom[j + 1]; k++) {
+        const w = upWeights[k];
+        const from = upRows[k] * NX;
+        for (let i = 0; i < NX; i++) line[i] += w * round[from + i];
+      }
+      values.set(line, j * NX);
+    }
+  } else {
+    const column = new Float64Array(W);
+    for (let j = 0; j < NY; j++) {
+      column.fill(0);
+      for (let k = upFrom[j]; k < upFrom[j + 1]; k++) {
+        const w = upWeights[k];
+        const from = upRows[k] * W;
+        for (let c = 0; c < W; c++) column[c] += w * v[from + c];
+      }
+      blurRound(column, 0, line);
+      values.set(line, j * NX);
+    }
+  }
+  const entry = { values, width: NX, height: NY };
+  // The last eight kept, as a drag back and forth comes by them again, within
+  // 16 MB: a table of a small blur can be 4 MB, one of a wide blur 150 kB.
+  softened.set(key, entry);
+  let bytes = 0;
+  for (const kept of softened.values()) bytes += kept.values.byteLength;
+  while (softened.size > 8 || (softened.size > 1 && bytes > 16 * 1024 * 1024)) {
+    const [oldest, kept] = softened.entries().next().value;
+    softened.delete(oldest);
+    bytes -= kept.values.byteLength;
+  }
+  return entry;
 }
 
 // Integer hash to [0, 1): a fixed pseudo-random layout, never Math.random.
@@ -319,6 +624,25 @@ export function createMorph(design, { images, perimeterMm }) {
     };
   }
   const asset = design.assets?.[morph.map];
+  if (isOwnMap(morph.map)) {
+    // normaliseDesign drops a Morph whose map is not in assets; a design not normalised prints plain.
+    if (asset?.kind !== 'levels' || levelsFault(asset.rows)) return null;
+    const grid = levelValues(asset.rows);
+    // One level everywhere pushes nowhere: the pot as it was (D116).
+    if (!(grid.spread > 0)) return null;
+    // Softness is a Gaussian blur of σ = softness / 2 mm, round the widest layer and up the height;
+    // at 0 the map is read as it is.
+    const sigmaMm = morph.softnessMm / 2;
+    const { values, width, height } = sigmaMm > 0
+      ? softenedLevels(asset.rows, grid, sigmaMm / Math.max(widestRoundMm(design), 1e-6), sigmaMm / H)
+      : { values: grid.values, width: grid.columns, height: grid.rows };
+    const sample = gridSampler(values, width, height, false);
+    return {
+      amplitude, repeats: 1, featuresAround: Math.max(1, gridFeatures(values, width, height).around), missingImage: false,
+      // Once round from u = 0, up from the foot (v 0) to the rim (v 1, the top row).
+      at: (z, u) => amplitude * sample(u, z / H),
+    };
+  }
   const hash = asset?.kind === 'image' ? asset.hash : String(morph.map).slice(4);
   const raster = String(morph.map).startsWith('img:') ? images?.get?.(hash) : undefined;
   if (!raster) return { amplitude: 0, repeats, featuresAround: 0, missingImage: String(morph.map).startsWith('img:'), at: () => 0 };
