@@ -187,11 +187,13 @@ function widestRoundMm(design) {
 // softness goes to 0 the table goes to the sharp map with no step.
 // (Blurring the map's own few cells, as an image's pixels are, did nothing
 // to a small map until σ reached a quarter cell, then jumped.) The table's
-// step is σ / 4 or finer, within 1024 points a side: a random map of 64 ×
-// 64 reads within 0.06 mm of 10 of a Gaussian at any softness, and 0s and
-// 9s side by side, 64 round a wide pot, within 0.17 mm at Softness 0.5 to
-// 2, where the 1024 points hold the step (3 points a cell, before review
-// round 2, read up to 0.83 mm off).
+// step is σ / 4 or finer, within 1024 points a side. Measured in review
+// round 3 (the reviewer's accuracy.mjs, 2,003 × 41 points a case against a
+// Gaussian of the mirrored map), any map reads within about 0.18 mm of 10,
+// 1.8 % of strength × blend. It is worst where the 1024 points hold the
+// step, at about a cell / 15 on a map of 64: at Softness 0.5 to 2 on the
+// Classic vase, up to about 10 on a pot 3 m wide. (3 points a cell, before
+// review round 2, read up to 0.83 mm off.)
 
 /** About the fewest points a side of the softened table has. */
 const SOFT_TABLE_SIDE = 256;
@@ -199,8 +201,8 @@ const SOFT_TABLE_SIDE = 256;
 const SOFT_TABLE_MOST = 1024;
 /**
  * Table points to σ, within SOFT_TABLE_MOST. Read bilinearly between them,
- * the blurred map is within about 0.05 × Δ × step² / σ of the Gaussian,
- * Δ the change of slope at a cell's middle: 0.003 × Δ × σ at this step.
+ * one change of slope Δ at a cell's middle reads about 0.05 × Δ × step² / σ
+ * off the Gaussian: 0.003 × Δ × σ at this step, more where the cap holds it.
  */
 const POINTS_PER_SIGMA = 4;
 // Past 8.5 σ the Gaussian's tail is under 1e-16, so a ramp there is its own blur.

@@ -133,8 +133,9 @@ export function describeChange(before, after, { drawingName } = {}) {
         say(d, 'Pattern drawing edited');
       }
       // A map of your own (D116): its levels changed, under the Morph or beside it. One that is
-      // gone was refused (neither the app nor a null removes one), and is told, with "Morph
-      // removed" if it was in use: one kept beside the Morph went without a word before review round 2.
+      // gone is told, with "Morph removed" if it was in use. A map goes when it is refused, or
+      // with an undo or another design opened; neither the app nor a null removes one. One kept
+      // beside the Morph and refused went without a word before review round 2.
       if (id.startsWith('map:') && !mapEdited && !(id === mapAfter && mapBefore !== mapAfter) && after.assets?.[id] !== undefined) {
         mapEdited = true;
         say(d, 'Morph map edited');
