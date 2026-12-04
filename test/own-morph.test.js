@@ -370,9 +370,10 @@ test('a refused map says why, and the Morph with it (D116)', () => {
   assert.deepEqual(once.corrections.map((c) => [c.path, c.reason]), [['form.morph.repeats', 'a map of your own goes once round the pot']]);
 });
 
-// Review round 1: a refused map sent under the id of the map in use. As a refused drawing drops its
-// Pattern, the Morph goes; the AI is told so though its change did not name form.morph, and the
-// history says the Morph went, not that its map was edited.
+// Review round 1: a refused map sent under the id of the map in use. The Morph goes with it (the
+// lead's call; a refused drawing, unlike it, leaves its Pattern naming a drawing that is gone, an older
+// finding still open); the AI is told so though its change did not name form.morph, and the history
+// says the Morph and its map went, not that the map was edited.
 test('a refused map under the Morph\'s own id removes the Morph, says so, and is not an edit (D116)', () => {
   const d = normaliseDesign(withMap(structuredClone(presets[0]), BAND, { strengthMm: 8 }, 'map:band'));
   const bad = { kind: 'levels', name: 'Band', rows: ['0123', '012'] };

@@ -571,8 +571,9 @@ test('a refused Morph map says why through change_design, and no Morph comes of 
   const now = await call(c, 'get_design', { room: a.s.room });
   assert.equal(now.s.design.form.morph, undefined);
   assert.equal(now.s.design.assets, undefined);
-  // On a pot whose Morph is a map of its own, a refused map in its place drops the Morph, as a
-  // refused drawing drops its Pattern (guide, maps); the map it had stays in assets to pick again.
+  // On a pot whose Morph is a map of its own, a refused map in its place drops the Morph (guide,
+  // maps; a refused drawing, unlike it, leaves its Pattern naming a drawing that is gone); the map
+  // it had stays in assets to pick again.
   const band = { kind: 'levels', name: 'Band', rows: BAND_ROWS };
   await call(c, 'change_design', { room: a.s.room, changes: { assets: { 'map:band': band }, form: { morph: { map: 'map:band' } } }, summary: 'Band' });
   const bad = { assets: { 'map:bad': { kind: 'levels', name: 'Bad', rows: ['0123', '012'] } }, form: { morph: { map: 'map:bad' } } };
