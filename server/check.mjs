@@ -300,11 +300,15 @@ if (addressOnly) {
   process.exit(0);
 }
 
-await check('GET /: the app, noindex', async () => {
-  const response = await get('/');
+// The app's own files are the site's, served without the Worker. Since the swap
+// index.html is the page to be found and _headers leaves the app findable, so
+// these two ask for no noindex (D124): on the preview it is /robots.txt, the
+// Worker's own, that keeps search engines out. Every answer the Worker makes
+// (the address, the rooms, a 404) is still asked for it, through get().
+await check('GET /: the app', async () => {
+  const response = await fetch(`${base}/`);
   const html = await response.text();
   expect(response.status === 200, `HTTP ${response.status}`);
-  expect(html.includes('<meta name="robots" content="noindex">'), 'the HTML has no robots noindex');
   expect(html.includes('main.js'), 'not the app');
 });
 
@@ -313,11 +317,8 @@ await check('GET /server/worker.js: 404', async () => {
   expect(response.status === 404, `HTTP ${response.status}`);
 });
 
-// Assets are served without the Worker, so their noindex came from v2/_headers.
-// Since the swap _headers is the site's own and leaves the app findable: this
-// check fails on the preview until the preview gets a header file of its own.
-await check('GET /main.js: a static file, noindex', async () => {
-  const response = await get('/main.js');
+await check('GET /main.js: a static file', async () => {
+  const response = await fetch(`${base}/main.js`);
   expect(response.status === 200, `HTTP ${response.status}`);
   await response.text();
 });

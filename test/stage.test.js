@@ -5,11 +5,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normaliseDesign, cloneDesign } from '../core/design.js';
-import { pxPerStep, dragPosition, snapToStep, wrapNear, wrap } from '../ui/dial.js';
+import { pxPerStep, dragPosition, snapToStep, wrapNear, wrap, typedValue, dragValue } from '../ui/dial.js';
 import { DOCK_TOOLS, toolsFor, currentTool, drawingInfo, chipValue, openGroup } from '../ui/dock-tools.js';
-import { findLayerEntry, setLayerPattern } from '../ui/pattern-actions.js';
+import { findLayerEntry, setLayerPattern, rangeText, readoutOf, slantText, slantAngle } from '../ui/pattern-actions.js';
 import { shapeOnly } from '../ui/steps.js';
-import { library, presets } from './support/fixtures.js';
+import { library, presets, cylinder } from './support/fixtures.js';
 
 const state = (design, view = {}) => ({ design, view: { step: 'shape', tools: {}, sizeLocked: true, ...view } });
 const env = { library };
@@ -35,6 +35,34 @@ test('dial: values land on the grid of whole steps', () => {
   assert.equal(snapToStep(172.4, 1), 172);
   assert.equal(snapToStep(0.30000000000000004, 0.1), 0.3);
   assert.equal(snapToStep(20.2, 1.5), 19.5);   // a tile height in whole 1.5 mm layers
+});
+
+test('dial: typing sends nothing when nothing was typed, so a value past the range stays (D119)', () => {
+  // Tap the value of a twist of 400° and tap away, press Enter or pick another chip: nothing is sent.
+  assert.equal(typedValue('400', false, 0), null);
+  // A number typed is sent, rounded to the dial's decimals; the dial holds it to its range,
+  // so 400 typed gives 180, as in the panel's field.
+  assert.equal(typedValue('400', true, 0), 400);
+  assert.equal(typedValue('12,345', true, 1), 12.3);
+  assert.equal(typedValue('', true, 0), null);
+  assert.equal(typedValue('abc', true, 0), null);
+});
+
+test('dial: from past an end, a drag sends nothing until it has moved into the range (D119)', () => {
+  const twist = { min: -180, max: 180, step: 5 };
+  // A twist of 400° with the ruler resting at 180: further out, or a jitter, sends nothing.
+  assert.equal(dragValue(400, 181, twist), null);
+  assert.equal(dragValue(400, 180, twist), null);
+  assert.equal(dragValue(400, 179, twist), null);         // under a quarter step in
+  assert.equal(dragValue(400, 178.5, twist), 180);        // a quarter step in: the end first
+  assert.equal(dragValue(400, 177, twist), 175);
+  assert.equal(dragValue(-400, -183, twist), null);
+  assert.equal(dragValue(-400, -179, twist), null);
+  assert.equal(dragValue(-400, -178.5, twist), -180);
+  // Inside the range, as before: on the grid, held to the ends.
+  assert.equal(dragValue(180, 183, twist), 180);
+  assert.equal(dragValue(100, 102, twist), 100);
+  assert.equal(dragValue(100, 103, twist), 105);
 });
 
 test('dial: a wrapped angle takes the short way round', () => {
@@ -176,6 +204,25 @@ test('dock: tools edit the design like the sheet does', () => {
   close(pr.pattern.fade.amount, 0.35);
 });
 
+test('dock: Twist takes −180° to 180°, and a saved twist past that shows as it is (D119)', () => {
+  const twist = DOCK_TOOLS.shape.find((t) => t.id === 'twist');
+  // A pot saved, or made by an AI, with 400°: the design keeps it (LIMITS.twist is ±720°).
+  const d = normaliseDesign({ ...presets[0], form: { ...presets[0].form, twist: { degrees: 400 } } });
+  assert.equal(d.form.twist.degrees, 400);
+  const s = state(d);
+  assert.equal(twist.value(s), '400°');
+  const spec = twist.dial(s);
+  assert.deepEqual([spec.min, spec.max, spec.value], [-180, 180, 400], 'the dial keeps its range and shows 400');
+  // What the dial sends is held to the range, also typed.
+  const e = cloneDesign(d);
+  twist.set(e, 400, s);
+  assert.equal(e.form.twist.degrees, 180);
+  twist.set(e, -200, s);
+  assert.equal(e.form.twist.degrees, -180);
+  twist.set(e, 95, s);
+  assert.equal(e.form.twist.degrees, 95);
+});
+
 test('dock: the hole dial is off without a floor', () => {
   const d = normaliseDesign(presets[2]);
   d.base.layers = 0;
@@ -201,4 +248,71 @@ test('shapeOnly keeps the whole form, the Morph included, and leaves out only th
   assert.deepEqual(shape.form, d.form);
   assert.equal(shape.form.morph.map, 'lib:lobes@1');
   assert.equal(d.pattern.drawing, 'lib:knit@1', 'the design given is not changed');
+});
+
+// D125: From shows where its layer starts, To where its layer ends, as the blue bracket runs.
+test('the Pattern\'s range reads where From\'s layer starts and To\'s ends, in the panel and the dock (D125)', () => {
+  const d = normaliseDesign(presets[0]);   // the Classic vase: 170 mm, 5 mm layers, no base
+  setLayerPattern(d, findLayerEntry(library, 'lib:knit@1'));
+  assert.deepEqual([d.pattern.fromLayer, d.pattern.toLayer], [3, 32], 'its starting range');
+  assert.equal(rangeText(d), 'Wall layers 3 to 32 of 34, at 10–160 mm');
+  const s = state(d, { step: 'pattern' });
+  const tool = (id) => DOCK_TOOLS.pattern.find((t) => t.id === id);
+  assert.equal(tool('from').value(s), '3 · 10 mm');
+  assert.equal(tool('to').value(s), '32 · 160 mm');
+  assert.equal(tool('from').dial(s).note, 'layer 3 (10 mm). Or drag the bracket beside the pot');
+  assert.equal(tool('to').dial(s).note, 'layer 32 (160 mm). Or drag the bracket beside the pot');
+  // Above a base of two layers the same wall layers start and end 10 mm higher.
+  const b = normaliseDesign({ ...d, base: { ...d.base, layers: 2 } });
+  assert.equal(rangeText(b), 'Wall layers 3 to 32 of 32, at 20–170 mm');
+  // One layer is one layer.
+  const one = normaliseDesign({ ...d, pattern: { ...d.pattern, fromLayer: 5, toLayer: 5 } });
+  assert.equal(rangeText(one), 'Wall layer 5 of 34, at 20–25 mm');
+  // The dock's chips give the heights as the line does, to the half mm of a 2.5 mm layer.
+  const fine = normaliseDesign({ ...d, layers: { ...d.layers, layerHeightMm: 2.5 }, pattern: { ...d.pattern, fromLayer: 2, toLayer: 9 } });
+  const f = state(fine, { step: 'pattern' });
+  assert.equal(rangeText(fine), 'Wall layers 2 to 9 of 68, at 2.5–22.5 mm');
+  assert.deepEqual([tool('from').value(f), tool('to').value(f)], ['2 · 2.5 mm', '9 · 22.5 mm']);
+  assert.deepEqual([tool('from').dial(f).note, tool('to').dial(f).note],
+    ['layer 2 (2.5 mm). Or drag the bracket beside the pot', 'layer 9 (22.5 mm). Or drag the bracket beside the pot']);
+});
+
+// D126: Slant's angle is measured from upright, as every other lean in the app is.
+test('Slant reads how far the Pattern leans from upright, in the panel and the dock (D126)', () => {
+  // The angle from upright is 90° less the one from the horizontal: a layer
+  // up for the turn's length across.
+  for (const [deg, h, perimeter] of [[2, 5, 720], [8, 5, 300], [-3, 1.5, 200], [0.5, 2, 1000]]) {
+    const across = (Math.abs(deg) / 360) * perimeter;
+    close(slantAngle(deg, h, perimeter), 90 - (Math.atan(h / across) * 180) / Math.PI, 1e-9);
+  }
+  assert.equal(slantAngle(0, 5, 720), 0, 'without slant the lines stand upright');
+  const slanted = (design, degrees) => {
+    const d = normaliseDesign(design);
+    setLayerPattern(d, findLayerEntry(library, 'lib:knit@1'));
+    d.pattern.slant.degrees = degrees;
+    const n = normaliseDesign(d);
+    return { n, r: readoutOf(n, library) };
+  };
+  // A cylinder of 8 mm beads and 5 mm layers, 2° a layer: 51° from the horizontal, 39° from upright.
+  const pot = cylinder({ height: 170, radius: 115, baseLayers: 0 });
+  pot.layers.beadWidthMm = 8;
+  pot.layers.layerHeightMm = 5;
+  const right = slanted(pot, 2);
+  assert.equal(slantText(right.n, right.r), 'The Pattern leans 39° right of upright · turns 2° per layer');
+  assert.equal(slantText(right.n, right.r, { compact: true }), 'Leans 39° right · turns 2° per layer');
+  const left = slanted(pot, -2);
+  assert.equal(slantText(left.n, left.r), 'The Pattern leans 39° left of upright · turns 2° per layer');
+  assert.equal(slantText(left.n, left.r, { compact: true }), 'Leans 39° left · turns 2° per layer');
+  // The Classic vase at 8° a layer: from its narrowest layer to its widest.
+  const vase = slanted(presets[0], 8);
+  assert.equal(slantText(vase.n, vase.r), 'The Pattern leans 40°–60° right of upright · turns 8° per layer');
+  assert.equal(slantText(vase.n, vase.r, { compact: true }), 'Leans 40°–60° right · turns 8° per layer');
+  // Per facet, the turns the faces take.
+  const facets = slanted(pot, -2);
+  facets.n.pattern.slant = { degrees: -2, perFacet: true, toDegrees: 3 };
+  assert.equal(slantText(facets.n, facets.r, { perFacet: true }), 'Each facet takes its own slant, turning -2° to 3° per layer');
+  assert.equal(slantText(facets.n, facets.r, { perFacet: true, compact: true }), 'Each facet turns -2° to 3° per layer');
+  // The dock's Slant dial carries the compact words.
+  const dial = DOCK_TOOLS.pattern.find((t) => t.id === 'slant').dial(state(right.n, { step: 'pattern' }), env);
+  assert.equal(dial.note, 'Leans 39° right · turns 2° per layer');
 });

@@ -21,10 +21,11 @@
 
 import { BASE_START_LAYERS, LIMITS, setHeight, setWidth, setDepth } from '../core/design.js';
 import { DEPTH_BEADS } from '../core/layer-pattern.js';
+import { formatNumber } from '../core/fields.js';
 import { footprintAt, depthLocked, TWIST_SNAP, TWIST_TRACK } from './sections/shape.js';
 import { curveType } from './sections/curve.js';
 import morph from './sections/morph.js';
-import { findLayerEntry, readoutOf, densityText, softenText, slantText, densityLimits, seamStepDeg, wrapAngle, layerText, layerTopMm, topLayer } from './pattern-actions.js';
+import { findLayerEntry, readoutOf, densityText, softenText, slantText, densityLimits, seamStepDeg, wrapAngle, layerText, layerStartMm, layerTopMm, topLayer } from './pattern-actions.js';
 import { FACETS_MAP } from '../core/morph.js';
 
 const round1 = (v) => Math.round(v * 10) / 10;
@@ -166,21 +167,23 @@ const PATTERN_TOOLS = [
   {
     id: 'from', name: 'From', kind: 'dial',
     applies: hasPattern,
-    // One wall layer at a time, with its height beside it (#20).
-    value: (s) => `${pat(s).fromLayer} · ${fmt(layerTopMm(s.design, pat(s).fromLayer), 0)} mm`,
+    // One wall layer at a time, with the height where it starts beside it, as
+    // the panel's range line gives it (#20, D125).
+    value: (s) => `${pat(s).fromLayer} · ${formatNumber(layerStartMm(s.design, pat(s).fromLayer))} mm`,
     dial: (s) => ({
       label: 'Pattern from layer', unit: '', min: 1, max: topLayer(s.design), step: 1, decimals: 0, value: pat(s).fromLayer,
-      note: `${layerText(s.design, pat(s).fromLayer)}. Or drag the bracket beside the pot`,
+      note: `${layerText(s.design, pat(s).fromLayer, 'from')}. Or drag the bracket beside the pot`,
     }),
     set: (d, v) => { if (d.pattern) d.pattern.fromLayer = Math.max(1, Math.min(Math.round(v), d.pattern.toLayer)); },
   },
   {
     id: 'to', name: 'To', kind: 'dial',
     applies: hasPattern,
-    value: (s) => `${pat(s).toLayer} · ${fmt(layerTopMm(s.design, pat(s).toLayer), 0)} mm`,
+    // With the height where its layer ends (D125).
+    value: (s) => `${pat(s).toLayer} · ${formatNumber(layerTopMm(s.design, pat(s).toLayer))} mm`,
     dial: (s) => ({
       label: 'Pattern to layer', unit: '', min: 1, max: topLayer(s.design), step: 1, decimals: 0, value: pat(s).toLayer,
-      note: `${layerText(s.design, pat(s).toLayer)}. Or drag the bracket beside the pot`,
+      note: `${layerText(s.design, pat(s).toLayer, 'to')}. Or drag the bracket beside the pot`,
     }),
     set: (d, v) => { if (d.pattern) d.pattern.toLayer = Math.min(topLayer(d), Math.max(Math.round(v), d.pattern.fromLayer)); },
   },
@@ -309,16 +312,13 @@ export const DOCK_TOOLS = {
     {
       id: 'twist', name: 'Twist', kind: 'dial',
       value: (s) => `${fmt(s.design.form.twist.degrees, 0)}°`,
-      // In steps of 5° over half a turn either way (#16); a twist set past that keeps its place on the dial.
-      dial: (s) => {
-        const v = s.design.form.twist.degrees;
-        const reach = Math.min(LIMITS.twist.max, Math.max(TWIST_TRACK, Math.ceil(Math.abs(v) / TWIST_SNAP) * TWIST_SNAP));
-        return {
-          label: 'Twist', unit: '°', min: -reach, max: reach, step: TWIST_SNAP, decimals: 0, value: v,
-          note: twistHidden(s.design) ? 'Shows once there’s a pattern, a corner or a morph' : '',
-        };
-      },
-      set: (d, v) => { d.form.twist.degrees = v; },
+      // In steps of 5° over half a turn either way (#16), typed in the same range (D119). A
+      // twist past it from a saved pot or an AI shows as it is; the dial's first change lands inside.
+      dial: (s) => ({
+        label: 'Twist', unit: '°', min: -TWIST_TRACK, max: TWIST_TRACK, step: TWIST_SNAP, decimals: 0, value: s.design.form.twist.degrees,
+        note: twistHidden(s.design) ? 'Shows once there’s a pattern, a corner or a morph' : '',
+      }),
+      set: (d, v) => { d.form.twist.degrees = Math.min(TWIST_TRACK, Math.max(-TWIST_TRACK, v)); },
     },
     {
       id: 'curve', name: 'Curve', kind: 'options',

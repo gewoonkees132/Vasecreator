@@ -30,9 +30,9 @@ In a second terminal: `node server/check.mjs http://localhost:8787`. It runs twe
 6. `GET /mcp/server-card`: no card while discovery is off (`core/discovery.js`, `DISCOVERY_ON`); once it is on, the card, naming `https://vasecreator.com/mcp`;
 7. the address answers under each base: with `--bases <list>` (the Worker's `BASE_PATH`, `,/v2` from the swap on) under each one, else under the base given;
 8. `GET /` (the app) and `GET /server/worker.js` (404);
-9. `GET /main.js` (a static file, with `noindex`), and 404 for the files left out: `/test/…`, `/package.json`, `/ARCHITECTURE.md`, `/server/node_modules/…` and `/_headers`.
+9. `GET /main.js` (a static file), and 404 for the files left out: `/test/…`, `/package.json`, `/ARCHITECTURE.md`, `/server/node_modules/…`, `/_headers` and `/.assetsignore`.
 
-Every HTTP check also asks for `X-Robots-Tag: noindex`. With `--address-only` after the address, the run stops after the card and the bases: use it where the Worker serves the address and not the app's files.
+Every HTTP check of an answer the Worker makes also asks for `X-Robots-Tag: noindex`: the address, the rooms, the card and the 404s. `GET /` and `GET /main.js` do not, as a header or in the HTML: they are the site's own files, which `_headers` leaves to be found since the swap, and on the preview `/robots.txt` keeps them out of search. With `--address-only` after the address, the run stops after the card and the bases: use it where the Worker serves the address and not the app's files.
 
 `http://localhost:8787/` is the app. A `link` from a tool opens there, live: the page joins the pot's room.
 

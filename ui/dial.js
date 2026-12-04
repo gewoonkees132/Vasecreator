@@ -54,6 +54,37 @@ export function wrapNear(v, around, period) {
 /** v in [0, period). */
 export const wrap = (v, period) => ((v % period) + period) % period;
 
+/**
+ * What typing sends: the number typed, rounded to `decimals`, or null for
+ * nothing. A box nobody typed in sends nothing, as the panel's number field
+ * does, so a tap on the value and away (or Enter, or another chip) keeps a
+ * value past the range as it is, a twist of 400° on the ±180° dial (D119).
+ * @param {string} text @param {boolean} edited whether the box had any input @param {number} decimals
+ * @returns {number | null}
+ */
+export function typedValue(text, edited, decimals) {
+  if (!edited) return null;
+  const parsed = parseNumber(text);
+  if (!Number.isFinite(parsed)) return null;
+  const f = 10 ** decimals;
+  return Math.round(parsed * f) / f;
+}
+
+/**
+ * Where a drag of the ruler to position `raw` takes the value: on the grid,
+ * held to the range, or null for nothing. From a value past an end (D119),
+ * the ruler resting at that end, a drag sends nothing until it has moved a
+ * quarter step into the range, and then lands on the end first; a drag
+ * further out, or a jitter, sends nothing.
+ * @param {number} value @param {number} raw @param {{ min: number, max: number, step: number }} range
+ * @returns {number | null}
+ */
+export function dragValue(value, raw, { min, max, step }) {
+  if (value > max && raw > max - step / 4) return null;
+  if (value < min && raw < min + step / 4) return null;
+  return snapToStep(Math.min(max, Math.max(min, raw)), step);
+}
+
 const decimalsOf = (x) => {
   const s = String(Math.round(x * 1e6) / 1e6);
   const i = s.indexOf('.');
@@ -87,6 +118,7 @@ export function createDial({ onInput, onCommit }) {
   let drag = null;
   let anim = 0;
   let typing = false;
+  let edited = false;  // the typing box had input since it opened
   let repeatTimer = 0;
   let drawFrame = 0;
 
@@ -108,6 +140,12 @@ export function createDial({ onInput, onCommit }) {
 
   const period = () => spec.wrap || 0;
   const clamp = (v) => (period() ? v : Math.min(spec.max, Math.max(spec.min, v)));
+  // A value from the store shows as it is, also past an end of the range (a
+  // twist of 400° on the ±180° Twist dial, D119); the ruler then rests at that
+  // end, and a gesture starts from there. What a gesture sends is clamped.
+  const rest = () => (period() ? value : clamp(value));
+  // Where the ruler at position raw takes the value, or null (dragValue).
+  const dragTo = (raw) => (period() ? snapToStep(raw, spec.step) : dragValue(value, raw, spec));
   const out = (v) => {
     const d = spec.decimals ?? 0;
     const f = 10 ** d;
@@ -171,7 +209,8 @@ export function createDial({ onInput, onCommit }) {
     num.textContent = format(shown, d);
     unit.textContent = spec.unit ? ` ${spec.unit}` : '';
     const text = `${format(shown, d)}${spec.unit ? ` ${spec.unit}` : ''}`;
-    ruler.setAttribute('aria-valuenow', String(shown));
+    // A value past an end is announced as it is, but valuenow stays inside the range (D119).
+    ruler.setAttribute('aria-valuenow', String(period() ? shown : clamp(shown)));
     ruler.setAttribute('aria-valuetext', text);
     if (period()) {
       ruler.setAttribute('aria-valuemin', '0');
@@ -208,7 +247,7 @@ export function createDial({ onInput, onCommit }) {
     if (!anim) return;
     cancelAnimationFrame(anim);
     anim = 0;
-    pos = value;
+    pos = rest();
     redraw();
     endGesture();
   }
@@ -225,11 +264,12 @@ export function createDial({ onInput, onCommit }) {
   });
   ruler.addEventListener('pointermove', (e) => {
     if (!drag || e.pointerId !== drag.id) return;
-    const p = clamp(dragPosition(drag.start, e.clientX - drag.x, px, spec.step));
-    pos = p;
+    const raw = dragPosition(drag.start, e.clientX - drag.x, px, spec.step);
+    pos = clamp(raw);
     drag.samples.push({ t: e.timeStamp, x: e.clientX });
     while (drag.samples.length > 2 && e.timeStamp - drag.samples[0].t > SAMPLE_MS) drag.samples.shift();
-    moveTo(snapToStep(p, spec.step));
+    const next = dragTo(raw);
+    if (next != null) moveTo(next);
     redraw();
   });
   const release = (e) => {
@@ -242,7 +282,7 @@ export function createDial({ onInput, onCommit }) {
     const dt = b.t - a.t;
     let v = dt > 0 && e.type === 'pointerup' ? (b.x - a.x) / dt : 0;   // px/ms, + = ticks moving right
     if (Math.abs(v) < MOMENTUM_MIN) {
-      pos = value;
+      pos = rest();
       redraw();
       endGesture();
       return;
@@ -252,13 +292,15 @@ export function createDial({ onInput, onCommit }) {
       const ms = Math.min(48, now - last);
       last = now;
       const before = pos;
-      pos = clamp(dragPosition(pos, v * ms, px, spec.step));
-      moveTo(snapToStep(pos, spec.step));
+      const raw = dragPosition(pos, v * ms, px, spec.step);
+      pos = clamp(raw);
+      const next = dragTo(raw);
+      if (next != null) moveTo(next);
       v *= FRICTION ** (ms / 16);
       redraw();
       if (Math.abs(v) < MOMENTUM_STOP || pos === before) {
         anim = 0;
-        pos = value;
+        pos = rest();
         redraw();
         endGesture();
         return;
@@ -279,9 +321,11 @@ export function createDial({ onInput, onCommit }) {
     else if (e.key === 'End' && !period()) target = spec.max;
     if (target == null) return;
     e.preventDefault();
+    // From past an end, a step further out does nothing, as − and + are disabled there.
+    if (n && !period() && (n > 0 ? value >= spec.max : value <= spec.min)) return;
     stopMomentum();
     moveTo(target);
-    pos = value;
+    pos = rest();
     redraw();
     endGesture();
   });
@@ -290,7 +334,7 @@ export function createDial({ onInput, onCommit }) {
 
   const stepBy = (n) => {
     if (moveTo(snapToStep(value, spec.step) + n * spec.step)) {
-      pos = value;
+      pos = rest();
       redraw();
     }
   };
@@ -327,6 +371,7 @@ export function createDial({ onInput, onCommit }) {
     stopMomentum();
     typing = true;
     input.value = format(out(value), spec.decimals ?? 0);
+    edited = false;
     input.setAttribute('aria-label', spec.label);
     valueBtn.hidden = true;
     input.hidden = false;
@@ -336,16 +381,15 @@ export function createDial({ onInput, onCommit }) {
   const finishTyping = (keep) => {
     if (!typing) return;
     typing = false;
-    const parsed = parseNumber(input.value);
+    // A box nobody typed in sends nothing (typedValue), so a value past the range stays.
+    const typed = typedValue(input.value, edited, spec.decimals ?? 0);
     input.hidden = true;
     valueBtn.hidden = false;
-    if (keep && Number.isFinite(parsed)) {
-      const d = spec.decimals ?? 0;
-      const f = 10 ** d;
-      let v = Math.round(parsed * f) / f;
+    if (keep && typed != null) {
+      let v = typed;
       if (period()) v = wrapNear(wrap(v, period()), value, period());
       if (moveTo(v)) {
-        pos = value;
+        pos = rest();
         redraw();
       }
       endGesture();
@@ -356,6 +400,7 @@ export function createDial({ onInput, onCommit }) {
     if (e.key === 'Enter') { e.preventDefault(); finishTyping(true); valueBtn.focus(); }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finishTyping(false); valueBtn.focus(); }
   });
+  input.addEventListener('input', () => { edited = true; });
   input.addEventListener('blur', () => finishTyping(true));
 
   // ---------- API ----------
@@ -373,8 +418,8 @@ export function createDial({ onInput, onCommit }) {
       spec = { decimals: 0, unit: '', ...next };
       px = pxPerStep(spec.min, spec.max, spec.step, !!spec.wrap);
       disabled = !!spec.disabled;
-      value = period() ? spec.value : clamp(spec.value);
-      pos = value;
+      value = spec.value;
+      pos = rest();
       ruler.setAttribute('aria-label', spec.label);
       minus.setAttribute('aria-label', `Decrease ${spec.label}`);
       plus.setAttribute('aria-label', `Increase ${spec.label}`);
@@ -385,25 +430,25 @@ export function createDial({ onInput, onCommit }) {
       redraw();
     },
     /**
-     * A new range from the store between gestures (a twist past half a turn
-     * that came in by redo, the sheet or an AI widens the Twist dial), so
-     * set() does not clamp the value to the old one. Ignored while busy.
+     * A new range from the store between gestures (the From and To dials' top
+     * layer follows the height, the Pattern depth's end the bead). The value
+     * stays as it is. Ignored while busy.
      */
     setRange(min, max) {
       if (busy() || !Number.isFinite(min) || !Number.isFinite(max) || (min === spec.min && max === spec.max)) return;
       spec = { ...spec, min, max };
       px = pxPerStep(spec.min, spec.max, spec.step, !!spec.wrap);
-      if (!period()) value = pos = clamp(value);
+      pos = rest();
       show();
       redraw();
     },
-    /** A value from the store; ignored while a gesture or typing is on. */
+    /** A value from the store, shown as it is, past an end too; ignored while a gesture or typing is on. */
     set(v) {
       if (busy() || !Number.isFinite(v)) return;
-      const next = period() ? wrapNear(v, value, period()) : clamp(v);
+      const next = period() ? wrapNear(v, value, period()) : v;
       if (Math.abs(next - value) < 1e-9) return;
       value = next;
-      pos = value;
+      pos = rest();
       show();
       redraw();
     },

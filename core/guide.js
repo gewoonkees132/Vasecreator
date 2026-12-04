@@ -17,7 +17,8 @@ import { MAX_BITMAP_CELLS } from './patterns.js';
 // the Pattern's range in wall layers, pattern.fromLayer and pattern.toLayer (#20, design version 7);
 // the pictures Vasecreator draws itself, several in one call, and what their rulers measure (#23).
 // 5: which cell lies on the plain wall for each pattern.sits, in the editor's names, and how a drawing is kept (D127).
-export const GUIDE_VERSION = 5;
+// 6: numbers.pattern.fromMm is where From's layer starts, no longer its top; toMm is where To's ends, as before (D125).
+export const GUIDE_VERSION = 6;
 
 // Sent with initialize / server/discover, so an AI knows to call get_guide.
 export const SERVER_INSTRUCTIONS = 'Vasecreator designs clay pots for 3D printing. Call get_guide once before designing: it has the design schema, the questions to ask the person, the presets and worked examples. Every pot lives in a room: start_design makes one, change_design changes it, and every answer carries corrections and warnings to fix your own work. Give the person the link from the answer: it opens the pot live, and they see every change you make. They may change the pot too, so call get_design before you change it after a pause. get_picture with pot is the real 3D view while they have the pot open.';
@@ -120,6 +121,7 @@ const LIMIT_NOTES = Object.freeze([
   'Some limits follow the bead width (layers.beadWidthMm): a point of the outline has a radius of at least two bead widths; pattern.depthMm is at most two thirds of a bead width; pattern.density.spacingMm is half a bead width to three, on the Pattern\'s average layer.',
   `The outline has ${MIN_KNOTS} to ${MAX_KNOTS} points, a layer height apart at least, each with z from 0 to ${LIMITS.knotZ.max} mm and r up to ${LIMITS.knotR.max} mm. The first is at z 0 and the last at the height.`,
   'pattern.fromLayer and pattern.toLayer are wall layers, counted from 1 at the bottom of the wall (above a base) to numbers.wallLayers at the rim; From is no higher than To. Layer n reaches up to (numbers.baseLayers + n) × layers.layerHeightMm.',
+  'numbers.pattern.fromMm is the height where layer pattern.fromLayer starts and numbers.pattern.toMm the height where layer pattern.toLayer ends, so the Pattern covers fromMm to toMm, as the app shows its range.',
   'A layer height between 0.3 and 0.65 of the bead width is usual; outside it the pot warns.',
   'rules.restShare sets how far the pot may lean: with a quarter of a bead resting, 8 mm beads and 5 mm layers lean up to about 50° from upright.',
 ]);

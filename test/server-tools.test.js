@@ -33,6 +33,23 @@ test('corrections come back as words', async () => {
   const b = await call(c, 'change_design', { room: a.s.room, changes: { form: { height: 5000 } }, summary: 'Taller' });
   assert.deepEqual(b.s.corrections, ['Asked Height 5000 mm, made 3000 mm: at most 3000 mm']);
 });
+// D124: a design from before #10 keeps no overhang limit in degrees, and nothing is said of it,
+// as of a range in mm from before version 7; in a change to a pot now, it is not part of a design.
+test('an old design\'s overhang limit in degrees is dropped without a word; a change that sends one is told', async () => {
+  const old = { ...structuredClone(presets[0]), version: 6, rules: { overhangLimitDeg: 45, supportRatio: 0.5, curveRatio: 0.5 },
+    pattern: { drawing: 'lib:knit@1', fromMm: 10, toMm: 160 } };
+  const c = ctx();
+  const started = await call(c, 'start_design', { design: old });
+  assert.deepEqual(started.s.corrections, []);
+  assert.equal(started.s.design.rules.restShare, 0.25);
+  assert.ok(!('overhangLimitDeg' in started.s.design.rules));
+  const joined = await call(c, 'join_design', { link: await designLink(old, 'https://preview.example/') });
+  assert.deepEqual(joined.s.corrections, []);
+  const changed = await call(c, 'change_design', { room: started.s.room, changes: { rules: { overhangLimitDeg: 30 } }, summary: 'Steeper' });
+  assert.deepEqual(changed.s.corrections, ['Asked rules.overhangLimitDeg 30, made nothing: not part of a design']);
+  const moved = await call(c, 'change_design', { room: started.s.room, changes: { pattern: { fromMm: 20 } }, summary: 'Higher' });
+  assert.deepEqual(moved.s.corrections, ['Asked pattern.fromMm 20, made nothing: not part of a design'], 'as a range in mm is');
+});
 test('a picture is a PNG', async () => {
   const c = ctx();
   const a = await call(c, 'start_design', {});
@@ -468,6 +485,8 @@ test('every answer with a pot carries the pot\'s own numbers, and its Pattern\'s
   assert.equal(p.cellMm.high, 5);
   assert.ok(p.cellMm.roundNarrowest <= p.cellMm.round && p.cellMm.round <= p.cellMm.roundWidest);
   assert.match(p.text, /points round × \d+ layers; one cell is .* the tile \(\d+ × \d+ cells\) goes \d+ times round and [\d.]+ times up$/);
+  // Its range: wall layers 3 to 32, from where layer 3 starts to where layer 32 ends, as the app shows it (D125).
+  assert.deepEqual([p.fromLayer, p.toLayer, p.fromMm, p.toMm], [3, 32, 10, 160]);
   // The numbers follow the bead: a 12 mm bead leans further and draws deeper.
   const d = await call(c, 'change_design', { room: a.s.room, changes: { layers: { beadWidthMm: 12 } }, summary: 'Wider bead' });
   assert.deepEqual([d.s.numbers.limits.leanMm, d.s.numbers.limits.patternDepthMaxMm, d.s.numbers.limits.spacingMm.min], [9, 8, 6]);

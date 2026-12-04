@@ -20,6 +20,8 @@ const UNCHECKED = new Set(['schema', 'version', 'units', 'meta']);
 const MAX_DEPTH = 6;
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+// A design saved before version 7 says so: its version is a number under 7 (D124).
+const savedBefore7 = (json) => typeof json.version === 'number' && json.version < 7;
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 const startsWith = (keys, parent) => parent.every((k, i) => keys[i] === k);
 
@@ -159,6 +161,10 @@ export function normaliseDesignReport(json) {
     }
     // A range in mm from before version 7 is now the layers it printed on (#20): nothing to correct.
     if ((path === 'pattern.fromMm' || path === 'pattern.toMm') && design.pattern && rangeInMm(json)) continue;
+    // So is the overhang limit in degrees of a design saved before #10, which the rest share replaced:
+    // normaliseDesign drops it for the standard share (D124). Such a design names version 6 or older
+    // (#10 kept 6; 7 came with #20); in one naming 7, or none (an AI's), it is not part of a design.
+    if (path === 'rules.overhangLimitDeg' && savedBefore7(json)) continue;
     // A slant in cells is now the degrees that lean as far (#19), unless degrees were asked too.
     if (design.pattern && (path === 'pattern.slant.cells' || path === 'pattern.slant.toCells')
       && !finite(json.pattern?.slant?.[path.endsWith('toCells') ? 'toDegrees' : 'degrees'])) continue;

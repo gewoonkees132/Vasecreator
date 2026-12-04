@@ -140,7 +140,8 @@ export function numberField(o) {
     setAria('aria-valuemin', Number.isFinite(min) ? String(min) : null);
     setAria('aria-valuemax', Number.isFinite(max) ? String(max) : null);
     const known = Number.isFinite(value);
-    setAria('aria-valuenow', known ? String(roundTo(value, decimals)) : null);
+    // A value past an end is announced as it is (valuetext), but valuenow stays inside the range (D119).
+    setAria('aria-valuenow', known ? String(roundTo(Math.min(max, Math.max(min, value)), decimals)) : null);
     setAria('aria-valuetext', known ? `${formatNumber(value, decimals)}${unitText}` : null);
   };
   const show = () => {
@@ -176,6 +177,9 @@ export function numberField(o) {
   const stepBy = (n, mods) => {
     if (disabled) return;
     const base = Number.isFinite(value) ? value : 0;
+    // A value shown past an end (a saved twist of 400° on a ±180° field, D119)
+    // comes back to the range by a step towards it; a step further out does nothing.
+    if (n > 0 ? base >= max : base <= min) return;
     if (emitInput(clampRound(stepOnGrid(base, n, stepSize(mods))))) gestureDirty = true;
   };
   const endGesture = () => {
@@ -264,7 +268,9 @@ export function numberField(o) {
       e.preventDefault();
     }
     scrub = {
-      x: e.clientX, start: Number.isFinite(value) ? value : 0, active: false, id: e.pointerId, onValue,
+      // From past an end, a scrub starts at that end (D119); past: 1 above the range, −1 below it.
+      x: e.clientX, start: Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : 0, active: false, id: e.pointerId, onValue,
+      past: value > max ? 1 : value < min ? -1 : 0,
       deadzone: e.pointerType === 'mouse' ? SCRUB_DEADZONE : SCRUB_DEADZONE_TOUCH,
     };
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -282,7 +288,13 @@ export function numberField(o) {
       // Typed-but-uncommitted text would be lost; commit it first.
       if (typingInField()) input.blur();
     }
-    const steps = Math.trunc((e.clientX - scrub.x) / SCRUB_PX);
+    let steps = Math.trunc((e.clientX - scrub.x) / SCRUB_PX);
+    if (scrub.past) {
+      // From past an end the first step towards the range lands on the end; while the
+      // value is still past it, a scrub further out sends nothing (D119).
+      steps += scrub.past;
+      if ((value > max || value < min) && steps * scrub.past > 0) return;
+    }
     if (emitInput(clampRound(stepOnGrid(scrub.start, steps, stepSize(e))))) gestureDirty = true;
   };
   const onScrubUp = (e) => {
@@ -423,8 +435,9 @@ export function snapTo(v, min, max, snap, decimals) {
  * of `snap`, shown as tick marks under the track (when there are few enough
  * to read), and holding Shift drags in the finer `step`. Arrow keys and the
  * number field always use `step`. `fieldMin` and `fieldMax` let the number
- * field take values past the ends of the track (a twist of 400° on a track
- * that runs to 180°): the thumb then rests at the end.
+ * field take values past the ends of the track: the thumb then rests at the
+ * end. A value set() past the field's own ends shows as it is (a saved twist
+ * of 400° on the ±180° Twist control, D119), with the thumb at the end.
  * @param {object} o see numberField
  * @param {number} [o.snap] coarse step for dragging the thumb
  * @param {number} [o.fieldMin] the least the number field takes (default: min)

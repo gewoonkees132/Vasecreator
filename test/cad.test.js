@@ -7,6 +7,7 @@ import { KIND, buildToolpath, createWallModel } from '../core/toolpath.js';
 import { newPattern } from '../core/layer-pattern.js';
 import { writeDxf, buildSolid, writeStl, STL_HEADER } from '../core/cad.js';
 import { exportCad } from '../core/engine.js';
+import { CAD_HINT } from '../ui/print.js';
 import { library, presets, cylinder, withPattern, TILES } from './support/fixtures.js';
 
 // ---------- DXF ----------
@@ -424,6 +425,16 @@ test('STL: binary layout, one record per triangle, outward normals', () => {
   const nx = view.getFloat32(84, true), ny = view.getFloat32(88, true);
   const cx = view.getFloat32(96, true), cy = view.getFloat32(100, true);
   assert.ok(nx * cx + ny * cy > 0);
+});
+
+// D123: the solid keeps filling the space between two walls, and the download's hint says
+// so, and that the STL is not the print (the G-code is). The solid review §8, fix 4 and 7.
+test('the hint beside the Solid (.stl) download says it fills between two walls and is not the print', () => {
+  const solid = CAD_HINT.slice(CAD_HINT.indexOf('Solid:'));
+  assert.ok(CAD_HINT.indexOf('Solid:') > 0, 'the Toolpath comes first, then the Solid');
+  assert.match(solid, /two walls.*between/);
+  assert.match(solid, /not the print/);
+  assert.match(solid, /G-code/);
 });
 
 test('exportCad: both formats come back as chunks with their type', () => {

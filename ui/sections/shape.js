@@ -100,7 +100,13 @@ export function footprintControls(store, opts = {}) {
 const LOCK_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor"/><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
 const UNLOCK_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor"/><path d="M5 7V5a3 3 0 0 1 5.8-1" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
 
-/** The Twist slider's track, either way, and what its thumb snaps to, in degrees (#16). */
+/**
+ * The Twist control's range either way, and what the slider's thumb snaps to,
+ * in degrees (#16). A person sets and types twist from −180° to 180° (D119),
+ * in the panel and on the phone's dial; the design holds LIMITS.twist (±720°),
+ * so a saved pot or an AI's keeps a twist past that: it shows as it is, and
+ * the first change the person makes lands inside the range.
+ */
 export const TWIST_TRACK = 180;
 export const TWIST_SNAP = 5;
 
@@ -172,8 +178,7 @@ const section = {
     depth.el.insertBefore(lock, depth.el.querySelector('.nf-box'));
 
     const fp = footprintControls(store, { hideLabel: true });
-    // A slider from −180° to 180° that snaps every 5° (#16); typing takes any whole degree in the design's range.
-    const twistLimits = limit(['twist'], { min: -720, max: 720, step: 1 });
+    // A slider from −180° to 180° that snaps every 5° (#16); typing takes any whole degree in the same range (D119).
     const twist = slider({
       label: 'Twist',
       unit: '°',
@@ -181,8 +186,6 @@ const section = {
       max: TWIST_TRACK,
       step: 1,
       snap: TWIST_SNAP,
-      fieldMin: twistLimits.min,
-      fieldMax: twistLimits.max,
       decimals: 0,
       value: d0.form.twist.degrees,
       onInput: (v) => store.change('Twist', (d) => { d.form.twist.degrees = v; }),

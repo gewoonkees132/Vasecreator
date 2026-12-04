@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openFromHash, LINK_FAILED } from '../ui/link-open.js';
-import { unpackDesign } from '../store/link.js';
+import { packDesign, unpackDesign } from '../store/link.js';
 import { WORDS } from '../ui/codesign-words.js';
+import { presets } from './support/fixtures.js';
 
 const run = async (hash) => {
   const calls = [];
@@ -20,6 +21,22 @@ test('a design link opens, corrected, and leaves the address bar', async () => {
   assert.deepEqual(await run(hashOf({ schema: 'vasecreator/design', meta: { name: 'Tall' }, form: { height: 5000 } })),
     ['opened', [['open', 3000, 'Tall', 1], ['clear']]]);
   assert.deepEqual(await run(hashOf({ form: { height: 120 } })), ['opened', [['open', 120, 'Design from a link', 0], ['clear']]]);
+});
+// D124: a link from before #10 (design version 6) holds the overhang limit in degrees. It is
+// dropped without a word, as its range in mm is turned into layers without one.
+test('a link from before #10 opens with no correction for its overhang limit in degrees', async () => {
+  const old = { ...structuredClone(presets[0]), version: 6, rules: { overhangLimitDeg: 45, supportRatio: 0.5, curveRatio: 0.5 },
+    pattern: { drawing: 'lib:knit@1', fromMm: 10, toMm: 160 } };
+  const hash = `#design=${await packDesign(old)}`;
+  assert.match(hash, /^#design=z\./, 'a packed link, as the app hands them out');
+  const seen = [];
+  const result = await openFromHash(hash, {
+    unpack: unpackDesign, open: (design, name, corrections) => seen.push({ design, name, corrections }), say: () => {}, clear: () => {},
+  });
+  assert.equal(result, 'opened');
+  assert.deepEqual(seen[0].corrections, []);
+  assert.deepEqual(seen[0].design.rules, { restShare: 0.25, supportRatio: 0.5, curveRatio: 0.5 });
+  assert.deepEqual([seen[0].design.pattern.fromLayer, seen[0].design.pattern.toLayer], [3, 32]);
 });
 test('what is not a design, or newer than this app, leaves the last design open', async () => {
   for (const json of [{ hello: 1 }, { schema: 'vasecreator/design', version: 99, form: {} }, { schema: 'other', form: {} }]) {
