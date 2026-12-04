@@ -20,7 +20,9 @@ export { Room };
 const presets = presetsFile.presets;
 const NOINDEX = Object.freeze({ 'X-Robots-Tag': 'noindex' });
 const SERVER_INFO = Object.freeze({ name: 'vasecreator', title: 'Vase Creator', version: String(PROTOCOL_VERSION) });
+// The MCP inspector's page, allowed as an origin only where the Worker itself runs on this machine (wrangler dev).
 const INSPECTOR = 'http://localhost:6274';
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const ROBOTS = 'User-agent: *\nDisallow: /\n';
 const ROOM_PATH = /^\/room\/([^/]+)$/;
 const TOO_MANY = JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: 'Too many requests. Wait a minute.' } });
@@ -87,7 +89,10 @@ const plain = (status, more = {}) => new Response(null, { status, headers: { ...
 async function socket(request, env, url, id) {
   const answer = async () => {
     if (request.method !== 'GET') return plain(405, { Allow: 'GET' });
-    if (readLinkHash(`with=${id}`)?.kind !== 'with') return plain(404);
+    // The whole of the path's last part is the room: a link's reader cuts what a chat app adds
+    // after an id, but the room is opened by this text, so a path with more is no room (the audit
+    // of 2026-12-04: /room/<id>. passed as <id> and opened another, empty room).
+    if (readLinkHash(`with=${id}`)?.room !== id) return plain(404);
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return plain(426, { Upgrade: 'websocket' });
     const origin = request.headers.get('Origin');
     const allowed = [url.origin, ...(env.APP_ORIGINS ?? '').split(',').map((o) => o.trim()).filter(Boolean)];
@@ -133,7 +138,7 @@ async function mcp(request, env, url) {
       call: (name, args, client) => callTool(name, args, { client, rooms, limits, appUrl, presets, library }),
       instructions: SERVER_INSTRUCTIONS,
       serverInfo: SERVER_INFO,
-      allowedOrigins: [url.origin, INSPECTOR],
+      allowedOrigins: LOCAL_HOSTS.has(url.hostname) ? [url.origin, INSPECTOR] : [url.origin],
       newId: newRoomId,
     },
   );

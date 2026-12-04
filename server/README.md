@@ -42,7 +42,7 @@ To try it with Claude Code without changing its settings, write a file such as `
 { "mcpServers": { "vasecreator-local": { "type": "http", "url": "http://localhost:8787/mcp" } } }
 ```
 
-Then run `claude -p "Design a tall bottle with a narrow neck in Vasecreator and give me the link." --mcp-config mcp.json --strict-mcp-config --allowedTools mcp__vasecreator-local`. The MCP inspector (`npx @modelcontextprotocol/inspector`, Streamable HTTP, `http://localhost:8787/mcp`) is allowed as an origin too.
+Then run `claude -p "Design a tall bottle with a narrow neck in Vasecreator and give me the link." --mcp-config mcp.json --strict-mcp-config --allowedTools mcp__vasecreator-local`. The MCP inspector (`npx @modelcontextprotocol/inspector`, Streamable HTTP, `http://localhost:8787/mcp`) is allowed as an origin too, where the Worker sees itself on `localhost` (`npx wrangler dev` with `wrangler.jsonc`, as here); the live address does not allow it, nor does `wrangler.production.jsonc` under `wrangler dev`, which gives requests its routes' host.
 
 `npx wrangler deploy --dry-run --outdir dist` bundles without deploying. It shows what goes up: `../core/`, `../store/link.js` and the two library files are inside the bundle.
 
