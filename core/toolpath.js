@@ -274,40 +274,50 @@ export const HOLD_SLACK_MM = 0.01;
  * The hold-back (D114): where the wall is too slim for the drawing's full
  * depth, every node of a layer keeps the same share of it, so no bead of
  * the Pattern comes nearer the axis than two bead widths (rMin) and none is
- * clamped there (`narrow`). The share is read on every outer wall point as
- * buildToolpath lays it, at its own height: a layer starts on the row
- * below and changes to its own over the seam ramp (D60), so a point there
- * holds both rows. Layers are read from the top down: a layer keeps as
- * much as its own points let it, and the row below it as much as what is
- * left on the ramp lets it, so the share is never less than one point
- * needs. A share holds the deepest the drawing goes at each place round
- * the layer, over every row (deepestAt), as well as the layer's own row:
- * the rows at one height are held alike, the drawing keeps its proportions,
- * and the depth changes from layer to layer only as fast as the wall's room
- * does. With two walls (finish.walls, so the preview holds as the print
- * does) the inner loops stand behind the rows next to them (innerWallDepths,
- * D123), and those rows fit at that loop's height too. Where the shape
- * itself is narrower than rMin the Pattern can't help, and that place
- * doesn't count. Computed, not stored: the design keeps its depth.
+ * clamped there (`narrow`). A row is held only for its own depth at each
+ * place, where its own beads, or those of the seam ramp of the layer above,
+ * which starts on it, would come under rMin: held for the deepest any row
+ * goes there, Herringbone's rows on the Oval flask's foot kept 2.2–4.4 mm
+ * clear of it. The share is read on every outer wall point as buildToolpath
+ * lays it, at its own height: a layer starts on the row below and changes to
+ * its own over the seam ramp (D60), so a point there holds both rows.
+ * Layers are read from the top down: a layer keeps as much as its own
+ * points let it, and the row below it as much as what is left on the ramp
+ * lets it, so the share is never less than one point needs. With two walls
+ * (finish.walls, so the preview holds as the print does) the inner loops
+ * stand behind the rows next to them (innerWallDepths, D123): those rows
+ * fit at each of the loop's own points too, and the rows that set a smooth
+ * loop, which also keeps within stepLimit of the next layer's, are held for
+ * it first. Where the shape itself is narrower than rMin the Pattern can't
+ * help, and that place doesn't count; at rMin, or within the slack of it,
+ * the Pattern keeps none of its depth. Computed, not stored: the design
+ * keeps its depth.
  * @param {ReturnType<typeof createWallModel>} m
  */
 function holdBack(m) {
-  const { pattern: lp, profile, plan, h, rMin, layerCount: L, design } = m;
+  const { pattern: lp, profile, plan, h, rMin, layerCount: L, baseLayers: nb, design } = m;
   const top = L - 1;
   const seams = seamPositions(m);
   const shares = new Float64Array(L).fill(1);
   const unit = new Float64Array(2);
   // The room for the Pattern at u, height z: how far in from the wall the
-  // deepest bead may go. At most 0 where the shape is narrow already.
+  // deepest bead may go, 0 where the wall is at rMin or within the slack of
+  // it. -1 where the shape is narrow already, as centrePoint reads it: the
+  // Pattern can't help there, and that place doesn't count.
   const roomAt = (u, z) => {
     plan.unitPoint(u, unit);
     const unitLength = Math.sqrt(unit[0] * unit[0] + unit[1] * unit[1]);
     let base = profile.at(z);
-    if (m.morph) base += m.morphAt(z, u);
-    return base * unitLength - rMin - HOLD_SLACK_MM;
+    if (m.morph) {
+      base += m.morphAt(z, u);
+      if (base < rMin) return -1;
+    }
+    const room = base * unitLength - rMin;
+    if (room < -1e-9) return -1;
+    return Math.max(room - HOLD_SLACK_MM, 0);
   };
-  // How far in layer i's row reaches at u, unheld: its own, or the deepest any row goes there.
-  const reachAt = (i, u) => (lp.inRange(i) ? Math.max(0, -lp.at(i, u), -lp.deepestAt(i, u)) : 0);
+  // How far in layer i's own row reaches at u, unheld.
+  const reachAt = (i, u) => (lp.inRange(i) ? Math.max(0, -lp.at(i, u)) : 0);
   const n2 = 2 * lp.pointsPerLayer;
   const gridU = (i, g) => g / n2 + lp.turn(i);
   // Each layer's furthest reach, and a quick look at whether its heights leave room for it.
@@ -331,27 +341,86 @@ function holdBack(m) {
     return least - rMin - HOLD_SLACK_MM - 0.5 >= wanted;
   };
 
-  // Two walls: the rows each inner loop stands behind fit at its height.
-  if (design.finish.walls === 2) {
-    const smooth = design.finish.innerWall === 'smooth';
-    for (let i = lp.first; i <= lp.last; i++) {
-      const heights = [layerTop(m, i)];
-      if (i - 1 >= 0 && besideAbove(m, i - 1)) heights.push(layerTop(m, i - 1));
-      if (smooth && i + 1 <= top) heights.push(layerTop(m, i + 1));
-      for (const z of heights) {
-        if (roomy(z, z, reach[i])) continue;
-        let least = Infinity;
-        for (let g = 0; g < n2; g++) {
-          const u = gridU(i, g);
-          const room = roomAt(u, z);
-          const r = reachAt(i, u);
-          // The smooth inner wall stands behind the row's deepest all round.
-          if (smooth) least = Math.min(least, room);
-          else if (room > 0 && r > 0) shares[i] = Math.min(shares[i], room / r);
-        }
-        if (smooth && least > 0 && reach[i] > 0) shares[i] = Math.min(shares[i], least / reach[i]);
+  // Two walls: the rows each inner loop stands behind fit at its height, at
+  // each of the loop's own points (innerLoop: from the layer's seam, at the
+  // print's points a layer). On an oval or a turned Pattern a place between
+  // the Pattern's own points is slimmer.
+  const walls2 = design.finish.walls === 2;
+  const smooth = walls2 && design.finish.innerWall === 'smooth';
+  const cap = layerCapOf(m, 2, MAX_TOOLPATH_POINTS);
+  const topInner = topHasInnerLoop(m);
+  const hasLoop = (j) => j >= nb && j <= top && (j < top || topInner);
+  if (walls2 && !smooth) {
+    // Following the Pattern, the loop stands behind its own row and, where
+    // the layer above comes down beside it (D113), that row too.
+    const fit = (i, j) => {
+      if (!hasLoop(j)) return;
+      const z = layerTop(m, j);
+      if (roomy(z, z, reach[i])) return;
+      const { n } = pointsAround(m, j * h, (j + 1) * h, cap);
+      for (let k = 0; k < n; k++) {
+        const u = seams[j] + k / n;
+        const room = roomAt(u, z);
+        const r = reachAt(i, u);
+        if (room >= 0 && r > 0) shares[i] = Math.min(shares[i], room / r);
       }
+    };
+    for (let i = lp.first; i <= lp.last; i++) {
+      fit(i, i);
+      if (i - 1 >= 0 && besideAbove(m, i - 1)) fit(i, i - 1);
     }
+  }
+
+  // Smooth, the loop stands behind the deepest point of the rows beside it
+  // all round, and within stepLimit of the next layer's (innerWallDepths,
+  // D123): where a loop has less room than that, the rows that set it keep
+  // what it has, by turns until every loop fits.
+  if (smooth) {
+    let most = 0;
+    for (let i = lp.first; i <= lp.last; i++) most = Math.max(most, reach[i], -rowLeast(lp, i));
+    const loopRoom = new Float64Array(L).fill(Infinity);
+    let any = false;
+    for (let j = nb; j <= top; j++) {
+      if (!hasLoop(j)) continue;
+      const z = layerTop(m, j);
+      if (roomy(z, z, most)) continue;
+      const { n } = pointsAround(m, j * h, (j + 1) * h, cap);
+      for (let k = 0; k < n; k++) {
+        const room = roomAt(seams[j] + k / n, z);
+        if (room >= 0 && room < loopRoom[j]) loopRoom[j] = room;
+      }
+      any = true;
+    }
+    const value = new Float64Array(L);
+    const source = new Int32Array(L);
+    const need = new Float64Array(L);
+    for (let pass = 0; any && pass < 64; pass++) {
+      lp.setHold(shares);
+      const { depths, from } = innerWallRows(m, cap);
+      // innerWallDepths' up and down passes, keeping the layer each value comes from.
+      for (let i = nb; i < L; i++) [value[i], source[i]] = [depths[i], i];
+      for (let i = nb + 1; i < L; i++) if (value[i - 1] + m.stepLimit < value[i]) [value[i], source[i]] = [value[i - 1] + m.stepLimit, source[i - 1]];
+      for (let i = L - 2; i >= nb; i--) if (value[i + 1] + m.stepLimit < value[i]) [value[i], source[i]] = [value[i + 1] + m.stepLimit, source[i + 1]];
+      // Each row once a pass, by the most any loop it sets needs.
+      need.fill(1);
+      for (let j = nb; j <= top; j++) {
+        if (!(loopRoom[j] < Infinity) || value[j] >= -loopRoom[j] - 1e-9) continue;
+        const k = source[j];
+        const f = Math.max((loopRoom[j] + Math.abs(j - k) * m.stepLimit) / -depths[k], 0);
+        const rows = from[k] === INNER_FROM.own ? [k] : from[k] === INNER_FROM.below ? [k - 1] : from[k] === INNER_FROM.ramp ? [k - 1, k] : [k + 1];
+        for (const r of rows) if (lp.inRange(r)) need[r] = Math.min(need[r], f);
+      }
+      let changed = false;
+      for (let i = lp.first; i <= lp.last; i++) {
+        if (need[i] < 1 && shares[i] > 0) {
+          shares[i] *= need[i];
+          changed = true;
+        }
+      }
+      if (!changed) break;
+    }
+    // The outer wall reads the rows unheld again.
+    lp.setHold(new Float64Array(L).fill(1));
   }
 
   // The outer wall, from the layer above the range down: each point's room,
@@ -401,12 +470,12 @@ function holdBack(m) {
     // The layer's own share first, as if the row below took no room; then
     // the row below's, from what is left.
     let own = shares[i];
-    for (let k = 0; k < c; k++) if (pRoom[k] > 0 && pOwn[k] > 0) own = Math.min(own, pRoom[k] / pOwn[k]);
+    for (let k = 0; k < c; k++) if (pRoom[k] >= 0 && pOwn[k] > 0) own = Math.min(own, pRoom[k] / pOwn[k]);
     own = Math.max(own, 0);
     if (lp.inRange(i)) shares[i] = own;
     let below = shares[i - 1];
     for (let k = 0; k < c; k++) {
-      if (pRoom[k] <= 0 || pBelow[k] <= 0) continue;
+      if (pRoom[k] < 0 || pBelow[k] <= 0) continue;
       below = Math.min(below, Math.max(pRoom[k] - own * pOwn[k], 0) / pBelow[k]);
     }
     if (lp.inRange(i - 1)) shares[i - 1] = below;
@@ -417,15 +486,22 @@ function holdBack(m) {
       const u = gridU(0, g);
       const room = roomAt(u, h);
       const r = reachAt(0, u);
-      if (room > 0 && r > 0) shares[0] = Math.min(shares[0], room / r);
+      if (room >= 0 && r > 0) shares[0] = Math.min(shares[0], room / r);
     }
   }
-  for (let i = lp.first; i <= lp.last; i++) {
-    if (shares[i] < 1) {
-      lp.setHold(shares);
-      return;
-    }
-  }
+  lp.setHold(shares);
+}
+
+/**
+ * The cap on points a wall layer the point budget allows (MAX_TOOLPATH_POINTS):
+ * MAX_POINTS_PER_LAYER for any usual pot.
+ * @param {ReturnType<typeof createWallModel>} m
+ * @param {number} walls
+ * @param {number} maxPoints
+ */
+function layerCapOf(m, walls, maxPoints) {
+  return Math.min(MAX_POINTS_PER_LAYER,
+    Math.max(MIN_POINTS_PER_LAYER, Math.floor((0.75 * maxPoints) / (Math.max(m.layerCount - m.baseLayers, 1) * walls))));
 }
 
 // Growable point buffer: Float64 positions (the canonical toolpath) plus
@@ -806,8 +882,33 @@ function topHasInnerLoop(m) {
  */
 export function innerWallDepths(m, cap = MAX_POINTS_PER_LAYER) {
   const { layerCount: L, baseLayers: nb, pattern: lp, stepLimit } = m;
-  const depths = new Float64Array(L);
+  const { depths } = innerWallRows(m, cap);
   if (!lp) return depths;
+  // Up, then down: never further out than stepLimit from the next layer.
+  for (let i = nb + 1; i < L; i++) depths[i] = Math.min(depths[i], depths[i - 1] + stepLimit);
+  for (let i = L - 2; i >= nb; i--) depths[i] = Math.min(depths[i], depths[i + 1] + stepLimit);
+  if (L - 2 >= nb && !topHasInnerLoop(m)) depths[L - 1] = depths[L - 2];
+  return depths;
+}
+
+/** Which rows set a layer's smooth inner loop (innerWallRows). */
+const INNER_FROM = Object.freeze({ own: 0, below: 1, ramp: 2, above: 3 });
+
+/**
+ * Where each layer's smooth inner loop stands for the rows beside it alone,
+ * before innerWallDepths keeps it within stepLimit of the next layer's, and
+ * which rows set that (INNER_FROM): its own row, the row below, the seam
+ * ramp's blend of the two, or the row above. The hold-back (D114) reads
+ * which, to hold those rows where the loop has no room.
+ * @param {ReturnType<typeof createWallModel>} m
+ * @param {number} cap
+ * @returns {{ depths: Float64Array, from: Uint8Array }}
+ */
+function innerWallRows(m, cap) {
+  const { layerCount: L, baseLayers: nb, pattern: lp } = m;
+  const depths = new Float64Array(L);
+  const from = new Uint8Array(L);
+  if (!lp) return { depths, from };
   const seams = seamPositions(m);
   // Off the Pattern's range a row is 0, so the layer below a base's top or
   // the range's first layer counts as plain.
@@ -816,16 +917,18 @@ export function innerWallDepths(m, cap = MAX_POINTS_PER_LAYER) {
     const own = rowLeast(lp, i);
     // Every layer but layer 0 starts on the row below (outerLoop, D60): off
     // the body where its ramp rises beside the inner loop, on it all of it.
-    if (i === 0 || below >= own) depths[i] = own;
-    else depths[i] = Math.min(own, onBody(m, i) ? below : rampBeside(m, i, seams, cap));
-    if (besideAbove(m, i)) depths[i] = Math.min(depths[i], rowLeast(lp, i + 1));
+    depths[i] = own;
+    if (i > 0 && below < own) {
+      const ramp = onBody(m, i) ? below : rampBeside(m, i, seams, cap);
+      if (ramp < own) [depths[i], from[i]] = [ramp, onBody(m, i) ? INNER_FROM.below : INNER_FROM.ramp];
+    }
+    if (besideAbove(m, i)) {
+      const above = rowLeast(lp, i + 1);
+      if (above < depths[i]) [depths[i], from[i]] = [above, INNER_FROM.above];
+    }
     below = own;
   }
-  // Up, then down: never further out than stepLimit from the next layer.
-  for (let i = nb + 1; i < L; i++) depths[i] = Math.min(depths[i], depths[i - 1] + stepLimit);
-  for (let i = L - 2; i >= nb; i--) depths[i] = Math.min(depths[i], depths[i + 1] + stepLimit);
-  if (L - 2 >= nb && !topHasInnerLoop(m)) depths[L - 1] = depths[L - 2];
-  return depths;
+  return { depths, from };
 }
 
 /**
@@ -952,8 +1055,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
 
   // The point budget (MAX_TOOLPATH_POINTS): a cap on points per wall layer,
   // and a spacing along the base infill, both untouched for any usual pot.
-  const layerCap = Math.min(MAX_POINTS_PER_LAYER,
-    Math.max(MIN_POINTS_PER_LAYER, Math.floor((0.75 * maxPoints) / (Math.max(L - nb, 1) * walls))));
+  const layerCap = layerCapOf(m, walls, maxPoints);
   const innerDepths = walls === 2 && innerWall === 'smooth' ? innerWallDepths(m, layerCap) : null;
   let basePoints = 0;
   for (let k = 0; k < nb; k++) {

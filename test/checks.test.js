@@ -62,16 +62,24 @@ test('the overhang limit follows the share of the bead that must rest, the bead 
   assert.equal(Math.round(leanLimitDeg(defaultDesign())), 50);
 });
 
-test('a needle is too narrow for the bead', () => {
-  // The Pattern's in cells pull the wall under two bead widths.
+test('a needle is too narrow for the bead where its shape is; a Pattern on it is held back instead (D114)', () => {
+  // At two bead widths (6 mm for the tests' 3 mm bead) the wall has no room for the
+  // Pattern's in cells: they used to pull it under, and the clamp said "Too narrow". Now
+  // every layer keeps none of its depth, and the Pattern panel says so.
   const d = withPattern(linearDesign([[0, 6], [80, 6]]), TILES.zigzag, { fromMm: 10, toMm: 70 });
   const r = computePreview(d, { library });
-  const w = warning(r, 'narrow');
+  assert.equal(warning(r, 'narrow'), undefined);
+  assert.equal(r.pattern.lessDeep, 'Less deep at 12–71 mm');
+  // A waist morphed under two bead widths is too narrow, Pattern or not.
+  const waist = withPattern(linearDesign([[0, 12], [80, 12]]), TILES.zigzag, { fromMm: 10, toMm: 70 });
+  waist.form.morph = { map: 'lib:waist@1', softnessMm: 0, strengthMm: 20, repeats: 1, blend: 1 };
+  const t = computePreview(waist, { library });
+  const w = warning(t, 'narrow');
   assert.ok(w);
   assert.match(w.message, /^Too narrow for the bead between 1\d and [67]\d mm$/);
   // The clamp holds the wall at two bead widths.
-  for (let p = 0; p < r.pointCount; p++) {
-    if (r.kinds[p] === 1) assert.ok(Math.hypot(r.positions[3 * p], r.positions[3 * p + 1]) >= 6 - 1e-4);
+  for (let p = 0; p < t.pointCount; p++) {
+    if (t.kinds[p] === 1) assert.ok(Math.hypot(t.positions[3 * p], t.positions[3 * p + 1]) >= 6 - 1e-4);
   }
 });
 

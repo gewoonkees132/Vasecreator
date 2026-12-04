@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultDesign, normaliseDesign, designsEqual } from '../core/design.js';
 import { HOLD_SLACK_MM, KIND, MAX_POINTS_PER_LAYER, buildToolpath } from '../core/toolpath.js';
-import { designChecks } from '../core/checks.js';
+import { ISSUE, designChecks } from '../core/checks.js';
 import { normalisePrinter } from '../core/printer.js';
 import { computePreview } from '../core/engine.js';
 import { validateRecipe, bitmapValues } from '../core/patterns.js';
@@ -93,11 +93,32 @@ test('every starter starts two thirds of a bead deep (D61): fine on a straight w
   assert.ok(designsEqual(normaliseDesign(defaultDesign()), { ...defaultPot(), meta: {} }));
 });
 
+// How far outside two bead widths the beads that carry layer i's row stay (D114): the
+// layer's own outer beads, and those of the next layer's seam ramp, which starts on this row
+// and changes to its own over patternRampCells cells (D60, D67), and its step onto the seam.
+function rowClearance(tp, i) {
+  const m = tp.model;
+  const lp = m.pattern;
+  const radius = (q) => Math.hypot(tp.path[3 * q], tp.path[3 * q + 1]);
+  let least = Infinity;
+  for (let q = tp.layerStarts[i]; q < tp.layerStarts[i + 1]; q++) if (tp.kinds[q] === KIND.outer) least = Math.min(least, radius(q));
+  const cells = Math.max(1, Math.min(Math.max(m.design.layers.seam.rampPoints, Math.ceil(4 * lp.turnCells - 1e-9)), Math.floor(lp.nodes / 2)));
+  const ramp = (cells * lp.pointsPerLayer) / lp.nodes + 2;
+  if (i + 1 < m.layerCount) {
+    for (let q = tp.layerStarts[i + 1], k = 0; k < ramp && q < tp.layerStarts[i + 2]; q++) {
+      if (tp.kinds[q] === KIND.outer) { least = Math.min(least, radius(q)); k++; }
+    }
+  }
+  return least - m.rMin;
+}
+
 test('the hold-back is only where the wall is too slim for the depth, and by no more than it needs (D114)', () => {
-  // Inset, a drawing reaches in by its depth times its highest less its lowest cell.
-  const reachOf = (d) => {
+  // Inset, a drawing's row reaches in by its depth times the drawing's highest cell less the row's lowest.
+  const reachOf = (d, row) => {
+    const { columns } = findLayerEntry(library, d.pattern.drawing).recipe;
     const cells = bitmapValues(findLayerEntry(library, d.pattern.drawing).recipe);
-    return d.pattern.depthMm * (Math.max(...cells) - Math.min(...cells));
+    const lowest = row === undefined ? Math.min(...cells) : Math.min(...cells.slice(row * columns, (row + 1) * columns));
+    return d.pattern.depthMm * (Math.max(...cells) - lowest);
   };
   // The Classic vase and a straight cylinder have room for every starter: no layer is held.
   for (const pot of [defaultPot, () => cylinder({ height: 60, radius: 40 })]) {
@@ -118,8 +139,6 @@ test('the hold-back is only where the wall is too slim for the depth, and by no 
     const m = tp.model;
     const lp = m.pattern;
     const reach = reachOf(d);
-    const { columns, rows } = findLayerEntry(library, p.id).recipe;
-    const cells = bitmapValues(findLayerEntry(library, p.id).recipe);
     const radius = (q) => Math.hypot(tp.path[3 * q], tp.path[3 * q + 1]);
     const held = [];
     for (let i = lp.first; i <= lp.last; i++) {
@@ -129,36 +148,17 @@ test('the hold-back is only where the wall is too slim for the depth, and by no 
       for (let z = i * m.h; z <= (i + 2) * m.h + 1e-9; z += m.h / 8) room = Math.min(room, m.profile.at(z) - m.rMin);
       if (lp.held(i) < 1) {
         held.push(i);
-        assert.ok(room < reach, `${p.name}: layer ${i} is held, with ${room.toFixed(2)} mm of room for ${reach.toFixed(2)} mm`);
+        assert.ok(room < reachOf(d, lp.rowOf(i)), `${p.name}: layer ${i} is held, with ${room.toFixed(2)} mm of room for its row's ${reachOf(d, lp.rowOf(i)).toFixed(2)} mm`);
+        // No more than it needs: some bead of its row touches the limit, on its own layer or on
+        // the ramp of the layer above.
+        assert.ok(rowClearance(tp, i) < HOLD_SLACK_MM + 0.02, `${p.name}: held layer ${i}'s row stays ${rowClearance(tp, i).toFixed(3)} mm outside the limit`);
       } else {
-        assert.ok(m.profile.at((i + 1) * m.h) - m.rMin >= reach - 1e-9, `${p.name}: layer ${i} needs holding and is not`);
+        assert.ok(m.profile.at((i + 1) * m.h) - m.rMin >= reachOf(d, lp.rowOf(i)) - 1e-9, `${p.name}: layer ${i} needs holding and is not`);
       }
       // Never nearer the axis than two bead widths and the slack.
       let least = Infinity;
       for (let q = tp.layerStarts[i]; q < tp.layerStarts[i + 1]; q++) if (tp.kinds[q] === KIND.outer) least = Math.min(least, radius(q));
       assert.ok(least >= m.rMin + HOLD_SLACK_MM - 1e-9, `${p.name}: layer ${i}'s deepest bead ${least.toFixed(3)} mm from the axis`);
-      // No more than it needs: a held row that goes as deep as the drawing does touches the
-      // limit, on its own beads or the next layer's ramp. Within 0.05 mm: a ramp bead is a
-      // blend of two rows, each held as the deepest the drawing goes at its place (deepestAt),
-      // which a row can stop short of there (0.043 mm on Herringbone, the most). The last
-      // row also prints on the plain layer above's ramp, whose points lie between its nodes,
-      // where the deepest the drawing goes is read between the nodes' deepest (0.22 mm off on
-      // Herringbone); it is not read here.
-      const row = cells.slice(lp.rowOf(i) * columns, (lp.rowOf(i) + 1) * columns);
-      if (lp.held(i) < 1 && i < lp.last && Math.min(...row) === Math.min(...cells)) {
-        for (let q = tp.layerStarts[i + 1], k = 0; k <= d.layers.seam.rampPoints + 1; q++) if (tp.kinds[q] === KIND.outer) { least = Math.min(least, radius(q)); k++; }
-        assert.ok(least < m.rMin + HOLD_SLACK_MM + 0.05, `${p.name}: held layer ${i}'s deepest bead ${(least - m.rMin).toFixed(3)} mm outside the limit`);
-      }
-    }
-    // The rows at a height are held alike, so the depth follows the wall's room, not the
-    // row: from layer to layer it changes by about as much as the room does. A Diamond row
-    // that stops short of the drawing's deepest keeps the share of the rows round it.
-    for (let k = 1; k < held.length; k++) {
-      const [a, b] = [held[k - 1], held[k]];
-      if (b !== a + 1) continue;
-      const change = Math.abs(lp.held(b) - lp.held(a)) * reach;
-      const roomChange = Math.abs(m.profile.at((b + 1) * m.h) - m.profile.at((a + 1) * m.h));
-      assert.ok(change <= roomChange + 0.2, `${p.name}: the depth changes ${change.toFixed(2)} mm between layers ${a} and ${b}, the room ${roomChange.toFixed(2)} mm`);
     }
     const lessDeep = computePreview(d, { library, printer }).pattern.lessDeep;
     if (reach > 6) {
@@ -173,6 +173,103 @@ test('the hold-back is only where the wall is too slim for the depth, and by no 
     }
   }
   assert.equal(deep, 5, 'Knit, the two Ribs, Herringbone and Diamond reach 10.66 mm in');
+});
+
+test('a layer is held only where its own row would come under two bead widths, on its beads or the ramp above it, slanted or not (D114)', () => {
+  // The Oval flask's foot, 15–20 mm up, has room for each row's own beads: held there for the
+  // deepest any row goes, Herringbone's layers 2 and 3 kept 2.2–4.4 mm clear of the limit.
+  for (const name of ['Oval flask', 'Bud vase', 'Double gourd']) {
+    for (const p of STARTERS) {
+      for (const degrees of [0, 8, -8]) {
+        const d0 = withStarter(shapeOnly(normaliseDesign(presets.find((x) => x.meta.name === name))), p.id);
+        d0.pattern.slant = { degrees, perFacet: false, toDegrees: 0 };
+        const d = normaliseDesign(d0);
+        const tp = buildToolpath(d, library);
+        const lp = tp.model.pattern;
+        for (let i = lp.first; i <= lp.last; i++) {
+          if (lp.held(i) === 1) continue;
+          const clear = rowClearance(tp, i);
+          assert.ok(clear < HOLD_SLACK_MM + 0.02, `${p.name} on the ${name}, slant ${degrees}: layer ${i} held to ${lp.held(i).toFixed(3)}, its row ${clear.toFixed(2)} mm clear`);
+        }
+      }
+    }
+  }
+  const flask = withStarter(shapeOnly(normaliseDesign(presets.find((x) => x.meta.name === 'Oval flask'))), 'lib:herringbone@1');
+  assert.equal(computePreview(flask, { library, printer }).pattern.lessDeep, 'Less deep at 155–170 mm');
+});
+
+test('a wall at two bead widths, or a hair over, holds the Pattern back to nothing there rather than leaving it out (D114)', () => {
+  // Each plain wall comes down to two bead widths (16 mm for the 8 mm bead) or within a
+  // hundredth of a mm of it, with no room for any depth, and isn't too narrow itself. Those
+  // places were left out of the hold-back, so the Pattern went in full there: "Too narrow for
+  // the bead" between 15 and 95 mm on the straight pot, and no layer held.
+  const knots = (pairs) => ({ interp: 'linear', tension: 0.5, cornerMm: 0, knots: pairs.map(([z, r]) => ({ z, r })) });
+  const pots = {
+    'a straight pot at two bead widths': () => {
+      const d = defaultDesign();
+      d.form.height = 100;
+      d.form.profile = knots([[0, 16], [100, 16]]);
+      return withStarter(normaliseDesign(d), 'lib:knit@1');
+    },
+    'a neck dragged down to two bead widths': () => {
+      const d = defaultDesign();
+      d.form.profile = knots([[0, 40], [100, 10], [170, 40]]);
+      return withStarter(normaliseDesign(d), 'lib:knit@1');
+    },
+    'the Double gourd made oval, Herringbone softened a cell': () => {
+      const d = shapeOnly(normaliseDesign(presets.find((x) => x.meta.name === 'Double gourd')));
+      d.form.plan = { ...d.form.plan, depthRatio: 0.6 };
+      const n = withStarter(normaliseDesign(d), 'lib:herringbone@1');
+      n.pattern.softenCells = 1;
+      return normaliseDesign(n);
+    },
+  };
+  for (const [name, make] of Object.entries(pots)) {
+    const d = make();
+    for (const design of [{ ...d, pattern: null }, d]) {
+      const r = computePreview(design, { library, printer });
+      assert.ok(!r.warnings.some((w) => w.id === 'narrow'), `${name}${design.pattern ? '' : ', plain'}: ${r.warnings.map((w) => w.message).join('; ')}`);
+      // The preview's one wall and the print's own (finish.walls).
+      for (const walls of new Set([1, design.finish.walls])) {
+        const tp = buildToolpath(design, library, { walls });
+        for (let q = 0; q < tp.pointCount; q++) assert.equal(tp.issues[q] & ISSUE.narrow, 0, `${name}, ${walls} walls: point ${q} (layer ${tp.layerOf[q]}, kind ${tp.kinds[q]}) is narrow`);
+      }
+      if (design.pattern) assert.notEqual(r.pattern.lessDeep, '', name);
+    }
+  }
+  // The straight pot has no room anywhere: every layer keeps none of its depth.
+  const lp = buildToolpath(pots['a straight pot at two bead widths'](), library).model.pattern;
+  for (let i = lp.first; i <= lp.last; i++) assert.equal(lp.held(i), 0, `layer ${i}`);
+});
+
+test('two smooth walls on an oval or a slant keep every inner loop off two bead widths, as the preview says (D114)', () => {
+  // The inner loop stands behind the deepest groove of the rows beside it all round the
+  // outline; the hold-back read the room for it only at the Pattern's own points, and on an
+  // oval or a turned Pattern a point between them is slimmer: the print's inner loop was
+  // clamped there (2–9 points) while the preview, one wall, said nothing.
+  const cases = [
+    ['Oval flask', 'lib:knit@1', (d) => { d.finish.walls = 2; d.finish.innerWall = 'smooth'; }, (p) => { p.slant = { degrees: 8, perFacet: false, toDegrees: 0 }; }],
+    ['Oval flask', 'lib:rib-2x2@1', (d) => { d.layers.layerHeightMm = 2.5; d.finish.walls = 2; d.finish.innerWall = 'smooth'; }, (p) => { p.slant = { degrees: 8, perFacet: false, toDegrees: 0 }; }],
+    ['Double gourd', 'lib:seed@1', (d) => { d.form.plan = { ...d.form.plan, depthRatio: 0.6 }; d.finish.walls = 2; d.finish.innerWall = 'smooth'; }, (p) => { p.slant = { degrees: 8, perFacet: false, toDegrees: 0 }; }],
+    ['Classic vase', 'lib:herringbone@1', (d) => { d.form.plan = { ...d.form.plan, depthRatio: 0.6 }; d.finish.walls = 2; d.finish.innerWall = 'smooth'; }, (p) => { p.slant = { degrees: 8, perFacet: false, toDegrees: 0 }; }],
+    ['Drape vase', 'lib:herringbone@1', (d) => { d.form.plan = { ...d.form.plan, depthRatio: 0.6 }; d.finish.walls = 2; d.finish.innerWall = 'smooth'; }, (p) => { p.density = { by: 'spacing', spacingMm: 24, points: 96 }; }],
+    ['Drape vase', 'lib:rib-2x2@1', (d) => { d.form.plan = { ...d.form.plan, depthRatio: 0.6 }; d.finish.walls = 2; d.finish.innerWall = 'smooth'; }, () => {}],
+  ];
+  for (const [name, id, shape, pattern] of cases) {
+    const d0 = shapeOnly(normaliseDesign(presets.find((x) => x.meta.name === name)));
+    shape(d0);
+    const d1 = withStarter(normaliseDesign(d0), id);
+    pattern(d1.pattern);
+    const d = normaliseDesign(d1);
+    const narrow = (design) => {
+      const tp = buildToolpath(design, library, { walls: 2 });
+      let n = 0;
+      for (let q = 0; q < tp.pointCount; q++) if (tp.issues[q] & ISSUE.narrow) n++;
+      return n;
+    };
+    assert.equal(narrow({ ...d, pattern: null }), 0, `${name}, plain`);
+    assert.equal(narrow(d), 0, `${name} with ${id}`);
+  }
 });
 
 test('one tap puts Knit on the pot, as one history step', () => {
