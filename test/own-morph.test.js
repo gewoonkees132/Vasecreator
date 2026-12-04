@@ -278,6 +278,30 @@ test('the average push of a map of your own stays on the outline at any Softness
   }
 });
 
+// The audit of 2026-12-04: a Softness an AI sends as a tiny number (1e-323 mm) passed the clamp
+// to 0–300, and its σ divided by the pot's width came to exactly 0, so the blur read 0 / 0: the
+// toolpath had points that were not numbers and the G-code could not be made. A Softness that
+// blurs by less than a nanometre reads the map as it is, round the pot and up it.
+test('a Softness too small to blur reads a map of your own as it is, with every point a number (D116)', () => {
+  const rows = ['09', '90'];
+  const sharp = createWallModel(normaliseDesign(withMap(structuredClone(presets[0]), rows, { strengthMm: 6 })), library);
+  for (const softnessMm of [1e-323, 1e-321, 1e-310, 1e-12]) {
+    const d = normaliseDesign(withMap(structuredClone(presets[0]), rows, { strengthMm: 6, softnessMm }));
+    const m = createWallModel(d, library);
+    for (let z = 0; z <= 170; z += 10) {
+      for (let k = 0; k < 32; k++) assert.equal(m.morphAt(z, k / 32), sharp.morphAt(z, k / 32), `softness ${softnessMm} mm, z ${z}, u ${k / 32}`);
+    }
+    const { path } = buildToolpath(d, library);
+    assert.ok(path.every(Number.isFinite), `softness ${softnessMm} mm: a point of the toolpath is not a number`);
+  }
+  // Up a pot 3 m high only the blur up it came to 0, and the map there read flat.
+  const tall = (softnessMm) => createWallModel(normaliseDesign(withMap(cylinder({ height: 3000, radius: 20, baseLayers: 0 }), ['9999', '0000'], { softnessMm })), library);
+  const tallSharp = tall(0);
+  const tallTiny = tall(1e-321);
+  for (const z of [750, 1500, 2250]) assert.equal(tallTiny.morphAt(z, 0.3), tallSharp.morphAt(z, 0.3), `z ${z}`);
+  assert.ok(Math.abs(tallSharp.morphAt(750, 0.3) + 10) < 1e-9 && Math.abs(tallSharp.morphAt(2250, 0.3) - 10) < 1e-9);
+});
+
 test('a map of your own keeps its form when the layer height changes, and is kept as written (D116)', () => {
   const at5 = normaliseDesign(withMap(structuredClone(presets[0]), BAND, { strengthMm: 8, softnessMm: 24 }, 'map:band'));
   assert.equal(at5.layers.layerHeightMm, 5);

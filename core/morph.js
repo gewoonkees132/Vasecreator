@@ -207,6 +207,12 @@ const SOFT_TABLE_MOST = 1024;
 const POINTS_PER_SIGMA = 4;
 // Past 8.5 σ the Gaussian's tail is under 1e-16, so a ramp there is its own blur.
 const TAIL = 8.5;
+/**
+ * A σ under a nanometre blurs nothing that prints, so the map is read sharp:
+ * far below the 0.5 mm step of the Softness control, and above the σ that
+ * the division by the pot's width or height turns into 0.
+ */
+const SHARP_BELOW_MM = 1e-6;
 const INV_SQRT2 = 0.7071067811865476;
 const INV_SQRT_TAU = 0.3989422804014327;
 
@@ -631,9 +637,10 @@ export function createMorph(design, { images, perimeterMm }) {
     // One level everywhere pushes nowhere: the pot as it was (D116).
     if (!(grid.spread > 0)) return null;
     // Softness is a Gaussian blur of σ = softness / 2 mm, round the widest layer and up the height;
-    // at 0 the map is read as it is.
+    // at 0 the map is read as it is. So is it under SHARP_BELOW_MM: a tiny Softness from an AI
+    // (1e-323) gave a σ in cells of exactly 0, and the blur read 0 / 0 (the audit of 2026-12-04).
     const sigmaMm = morph.softnessMm / 2;
-    const { values, width, height } = sigmaMm > 0
+    const { values, width, height } = sigmaMm >= SHARP_BELOW_MM
       ? softenedLevels(asset.rows, grid, sigmaMm / Math.max(widestRoundMm(design), 1e-6), sigmaMm / H)
       : { values: grid.values, width: grid.columns, height: grid.rows };
     const sample = gridSampler(values, width, height, false);
