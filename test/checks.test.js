@@ -230,19 +230,21 @@ test('the seam warning shows on no preset, plain or with any starter put on with
   }
 });
 
-// Free runs read the long way, as the clay lies (D115): each outer bead of a
-// Pattern's layer, or of the layer on top of it, against every bead laid on
-// a layer below at the height its foot is on (its top less its height,
-// within half a layer), in plan: the layers below, the inner loop and the
-// base's fill alike; and from half a lap on, the move onto its own layer
-// (the step onto its seam, or its first bead), which the end of the lap
-// comes round over. A run is where the nearest of them is more than
-// rules.supportRatio of a bead width off, followed along the path as it is
-// laid, with the free share of the moves in and out; with one wall it goes
-// on over the seam into the next layer, whatever that layer is, until it
-// ends. The toolpath reads round a window of angles, against the two layers
-// below's paths, inner loops and a floor drawn from the base's top; this
-// reads every bead.
+// Free runs read the long way, as the clay lies (D115): each bead with clay
+// of a Pattern's layer, or of the layer on top of it, against every bead
+// laid on a layer below at the height its foot is on (its top less its
+// height, within half a layer), in plan: the layers below, the inner loop,
+// the connectors and the base's fill alike; and from half a lap on, the move
+// onto its own layer (the step onto its seam, or its first bead), which the
+// end of the lap comes round over. A run is where the nearest of them is
+// more than rules.supportRatio of a bead width off, with the free share of
+// the moves in and out. It starts on the outer wall (its loop, or the step
+// onto its seam) and is followed along the path as it is laid, through
+// whatever the path lays (with two walls the connector in, the inner loop
+// and the connector out; the next layer, whatever that layer is), until a
+// bead meets support; a point that lays no clay ends it. The toolpath reads
+// round a window of angles, against the two layers below's paths, inner
+// loops and a floor drawn from the base's top; this reads every bead.
 function freeRuns(tp, design) {
   const { path, kinds, layerStarts, layerOf, heights } = tp;
   const lp = tp.model.pattern;
@@ -287,20 +289,28 @@ function freeRuns(tp, design) {
     run = null;
   };
   for (let p = 0; p < kinds.length; p++) {
-    const carried = tp.walls === 1 && run && p === last + 1;
-    if (kinds[p] !== KIND.outer || !(read(layerOf[p]) || carried)) continue;
+    const j = layerOf[p];
+    if (!(read(j) || (run && p === last + 1))) continue;
     // A bead that doesn't follow on from the last one read starts afresh, from the move into it.
     if (p !== last + 1) {
       end();
       lastOff = 0;
     }
+    if (kinds[p] === KIND.none) {
+      end();
+      [last, lastOff] = [p, 0];
+      continue;
+    }
     const [here, before] = [off(p), lastOff];
     const move = length(p - 1, p);
-    if (here > limit && before <= limit) run = { layer: layerOf[p], length: (move * (here - limit)) / (here - before), beads: [p] };
-    else if (here > limit) {
-      run.length += move;
-      run.beads.push(p);
-    } else if (before > limit) {
+    if (here > limit) {
+      if (run) {
+        run.length += move;
+        run.beads.push(p);
+      } else if (kinds[p] === KIND.outer || p === layerStarts[j]) {
+        run = { layer: j, length: before > limit ? move : (move * (here - limit)) / (here - before), beads: [p] };
+      }
+    } else if (run) {
       run.length += (move * (before - limit)) / (before - here);
       run.beads.push(p);
       end();
@@ -488,35 +498,129 @@ test('a free run that reaches the end of its lap goes on over the seam: one run,
   assert.equal(warning(computePreview(n, { library }), 'support').message, `Pattern bridges between ${(F + 1) * h} and ${(F + 2) * h} mm`);
 });
 
-test('a bridge reads the same wherever the seam is: the warning shows where the long reading finds a run past 3 w, at every seam angle (D115)', () => {
-  // The review's seam scan: a cylinder 240 mm round, 30 nodes 8 mm apart,
-  // two rows that differ by 10.66 mm on a stretch of five columns (40 mm)
-  // and are plain elsewhere, Centred, on six layers: each layer runs free
-  // over the stretch unless the seam's ramp, which lays the row below, lands
-  // on it. Read a lap at a time, a seam 18–27° round split a run of 30.7 mm
-  // in two and nothing warned. Now the toolpath flags the beads the long
-  // reading finds at every angle; none needed the allowance of a bead's
-  // length either side of 24 mm the review left.
+test('a point that lays no clay ends a free run (D115, review round 2 of #26)', () => {
+  // The hand-worked cylinder 20 mm high, the Pattern on the layer under the
+  // top: too short for the climb to the rim, that layer ends 4.17 mm under
+  // it, and the level top layer starts with a step up that lays nothing
+  // (KIND.none, no bead). The cut's seven beads run free for 23.03 mm to the
+  // end of the lap, short of 24 mm (3 w); the step ends the run there. Carried
+  // over the step into the top layer (before review round 2) it went on to
+  // that layer's first bead, nine beads flagged and "Pattern bridges between
+  // 15 and 20 mm".
+  const [r, D, w, h, N] = [40.74, 10.66, 8, 5, 64];
+  const d = cylinder({ height: 20, radius: r, baseLayers: 0 });
+  d.layers.beadWidthMm = w;
+  d.layers.layerHeightMm = h;
+  d.finish.wallSpacingMm = 0.9 * w;
+  d.layers.seam = { position: 'fixed', angleDeg: 0, rampPoints: 2 };
+  const cells = Array.from({ length: N }, (_, c) => (c >= N - 6 || c === 0 ? '-' : '+')).join('');
+  const n = normaliseDesign(withPattern(d, { kind: 'bitmap', columns: N, rows: 1, cells }, {
+    depthMm: D / 2, density: { by: 'points', spacingMm: w, points: N }, sits: 'inset', fromLayer: 3, toLayer: 3,
+  }));
+  const tp = buildToolpath(n, library);
+  const F = tp.model.pattern.first;
+  const top = tp.layerStarts.length - 2;
+  assert.equal(F, top - 1);
+  const step = tp.layerStarts[top];
+  assert.equal(tp.kinds[step], KIND.none);
+  assert.equal(tp.heights[step], 0);
+  assert.equal((tp.path[3 * step + 2] - tp.path[3 * step - 1]).toFixed(2), '4.17');
+  const runs = freeRuns(tp, n);
+  const longest = runs.reduce((a, b) => (b.length > a.length ? b : a));
+  assert.equal(longest.length.toFixed(2), '23.03');
+  assert.deepEqual(longest.beads, Array.from({ length: 7 }, (_, k) => step - 7 + k));
+  assert.deepEqual(supportBeads(tp), []);
+  assert.equal(warning(computePreview(n, { library }), 'support'), undefined);
+});
+
+// The review's seam scan: a cylinder 240 mm round, 30 nodes 8 mm apart, two
+// rows that differ by 10.66 mm on a stretch of five columns (40 mm) and are
+// plain elsewhere, Centred, on six layers, the seam fixed at `angle`.
+function seamScanPot(angle, walls = 1, innerWall = 'followPattern') {
+  const d = defaultDesign();
+  d.form.height = 60;
+  const R = 240 / (2 * Math.PI);
+  d.form.profile = { interp: 'linear', tension: 0.5, cornerMm: 0, knots: [{ z: 0, r: R }, { z: 60, r: R }] };
+  d.layers.seam = { rampPoints: 4, position: 'fixed', angleDeg: angle };
+  d.finish.walls = walls;
+  d.finish.innerWall = innerWall;
+  d.assets = { 'user:t': { kind: 'recipe', name: 'T', recipe: { kind: 'bitmap', columns: 30, rows: 2, cells: `+++++${'0'.repeat(25)}-----${'0'.repeat(25)}` } } };
+  d.pattern = {
+    drawing: 'user:t', depthMm: 5.33, density: { by: 'points', spacingMm: 8, points: 30 }, fromLayer: 3, toLayer: 8,
+    fade: { shape: 'even', amount: 1 }, softenCells: 0, sits: 'centre', slant: { degrees: 0, perFacet: false, toDegrees: 0 },
+  };
+  return normaliseDesign(d);
+}
+
+// The seam angles, 3° apart, where the print's flags and the long reading
+// differ, or the preview's warning and the print's flags; and those with no warning.
+function seamScan(walls, innerWall) {
   const disagree = [];
+  const quiet = [];
   for (let angle = 0; angle < 360; angle += 3) {
-    const d = defaultDesign();
-    d.form.height = 60;
-    const R = 240 / (2 * Math.PI);
-    d.form.profile = { interp: 'linear', tension: 0.5, cornerMm: 0, knots: [{ z: 0, r: R }, { z: 60, r: R }] };
-    d.layers.seam = { rampPoints: 4, position: 'fixed', angleDeg: angle };
-    d.assets = { 'user:t': { kind: 'recipe', name: 'T', recipe: { kind: 'bitmap', columns: 30, rows: 2, cells: `+++++${'0'.repeat(25)}-----${'0'.repeat(25)}` } } };
-    d.pattern = {
-      drawing: 'user:t', depthMm: 5.33, density: { by: 'points', spacingMm: 8, points: 30 }, fromLayer: 3, toLayer: 8,
-      fade: { shape: 'even', amount: 1 }, softenCells: 0, sits: 'centre', slant: { degrees: 0, perFacet: false, toDegrees: 0 },
-    };
-    const n = normaliseDesign(d);
+    const n = seamScanPot(angle, walls, innerWall);
     const w = n.layers.beadWidthMm;
-    const tp = buildToolpath(n, library);
+    const tp = buildToolpath(n, library, { walls });
     const want = freeRuns(tp, n).filter((x) => x.length > 3 * w).flatMap((x) => x.beads).sort((a, b) => a - b);
     const found = warning(computePreview(n, { library }), 'support');
     if (JSON.stringify(supportBeads(tp)) !== JSON.stringify(want) || !!found !== want.length > 0) disagree.push(angle);
+    if (!found) quiet.push(angle);
   }
-  assert.deepEqual(disagree, []);
+  return { disagree, quiet };
+}
+
+test('a bridge reads the same wherever the seam is: the warning shows where the long reading finds a run past 3 w, at every seam angle (D115)', () => {
+  // Each layer of the seam scan's pot runs free over the stretch unless the
+  // seam's ramp, which lays the row below, lands on it. Read a lap at a
+  // time, a seam 18–27° round split a run of 30.7 mm in two and nothing
+  // warned. Now the toolpath flags the beads the long reading finds at every
+  // angle; none needed the allowance of a bead's length either side of 24 mm
+  // the review left.
+  assert.deepEqual(seamScan(1).disagree, []);
+});
+
+test('with two walls a free run goes on along the path as laid: through the connector in, round the inner loop and out (D115, review round 2 of #26)', () => {
+  // The seam scan's pot with two walls, its seam at 21°: on the Pattern's
+  // third and fifth layers the stretch runs free from the move in (3.99 mm of its
+  // 10.06) over two beads (9.10 mm each) to the end of the outer loop,
+  // 22.19 mm, short of 24 mm (3 w). The path goes on along the connector in,
+  // 17.86 mm to the inner loop, which lies on the inner loop below: free for
+  // (10.66 − 5.6) / 10.66 of it. One run of 30.67 mm, a bridge, on the
+  // stretch's beads and the connector. Ended at the outer loop's end (before
+  // review round 2) it was 22.19 mm and nothing warned, as at 18–27°.
+  for (const innerWall of ['followPattern', 'smooth']) {
+    const n = seamScanPot(21, 2, innerWall);
+    const w = n.layers.beadWidthMm;
+    const tp = buildToolpath(n, library, { walls: 2 });
+    const runs = freeRuns(tp, n).filter((x) => x.length > 3 * w);
+    const F = tp.model.pattern.first;
+    assert.deepEqual(runs.map((x) => x.layer), [F + 2, F + 4], innerWall);
+    const run = runs[0];
+    const last = run.beads.at(-1);
+    assert.equal(tp.kinds[last], KIND.connector, innerWall);
+    assert.ok(run.beads.slice(0, -1).every((p) => tp.kinds[p] === KIND.outer), innerWall);
+    assert.equal(run.length.toFixed(2), '30.67', innerWall);
+    assert.deepEqual(supportBeads(tp), runs.flatMap((x) => x.beads).sort((a, b) => a - b), innerWall);
+    assert.ok(supportBeads(tp).includes(last), innerWall);
+    assert.equal(warning(computePreview(n, { library }), 'support')?.message, 'Pattern bridges between 25 and 35 mm', innerWall);
+  }
+});
+
+test('with two walls a bridge reads wherever the seam is as the long reading finds it, and the seam moves it as with one wall (D115, review round 2 of #26)', () => {
+  // The seam scan with two walls, either inner wall: at every angle the
+  // print flags the beads the long reading finds and the preview warns where
+  // they are. The warning still depends on the seam, as with one wall: at
+  // 0–15° and 342–357° the seam's ramp, which lays the row below, lands on
+  // the stretch and the longest run is 21.6 mm at most; there neither warns.
+  // Before review round 2, with a run ended at the end of the outer loop,
+  // 18–27° did not warn with two walls either.
+  const quiet = [0, 3, 6, 9, 12, 15, 342, 345, 348, 351, 354, 357];
+  assert.deepEqual(seamScan(1).quiet, quiet);
+  for (const innerWall of ['followPattern', 'smooth']) {
+    const scan = seamScan(2, innerWall);
+    assert.deepEqual(scan.disagree, [], innerWall);
+    assert.deepEqual(scan.quiet, quiet, innerWall);
+  }
 });
 
 test('over a base with a drainage hole the floor carries a bead only as far in as the base is laid (D115)', () => {
@@ -554,6 +658,40 @@ test('over a base with a drainage hole the floor carries a bead only as far in a
   }
 });
 
+test('with two walls the preview reads the inner loop the print lays on the base\'s top (D115, review round 2 of #26)', () => {
+  // The hole case with two walls: the print lays an inner loop on the base's
+  // top too, 7.2 mm in from the ring (r 32.8), just outside the 64 mm hole's
+  // edge; the Pattern's cut beads (r 29.34) lie 3.46 mm from it, and it
+  // carries them. Only the plain layer over the cut runs free, at 20 mm. The
+  // preview lays one wall, whose base's innermost bead is at r 36 (above):
+  // read against that alone it found the cut beads free and warned "between
+  // 15 and 20 mm" (before review round 2).
+  for (const innerWall of ['followPattern', 'smooth']) {
+    const d = defaultDesign();
+    d.form.height = 60;
+    d.form.profile = { interp: 'linear', tension: 0.5, cornerMm: 0, knots: [{ z: 0, r: 40 }, { z: 60, r: 40 }] };
+    d.base.layers = 2;
+    d.base.hole = { diameter: 64 };
+    d.finish.walls = 2;
+    d.finish.innerWall = innerWall;
+    d.assets = { 'user:t': { kind: 'recipe', name: 'T', recipe: { kind: 'bitmap', columns: 8, rows: 1, cells: '+-------' } } };
+    d.pattern = {
+      drawing: 'user:t', depthMm: 5.33, density: { by: 'spacing', spacingMm: 8, points: 96 }, fromLayer: 1, toLayer: 1,
+      fade: { shape: 'even', amount: 1 }, softenCells: 0, sits: 'inset', slant: { degrees: 0, perFacet: false, toDegrees: 0 },
+    };
+    const n = normaliseDesign(d);
+    const tp = buildToolpath(n, library, { walls: 2 });
+    const nb = tp.model.baseLayers;
+    let innermost = Infinity;
+    for (let q = tp.layerStarts[nb - 1]; q < tp.layerStarts[nb]; q++) if (tp.kinds[q] === KIND.inner) innermost = Math.min(innermost, Math.hypot(tp.path[3 * q], tp.path[3 * q + 1]));
+    assert.equal(innermost.toFixed(2), '32.80', innerWall);
+    const want = freeRuns(tp, n).filter((x) => x.length > 3 * n.layers.beadWidthMm).flatMap((x) => x.beads).sort((a, b) => a - b);
+    assert.deepEqual(supportBeads(tp), want, innerWall);
+    assert.ok(want.length > 0 && want.every((p) => tp.layerOf[p] === nb + 1), innerWall);
+    assert.equal(warning(computePreview(n, { library }), 'support')?.message, 'Pattern bridges at 20 mm', innerWall);
+  }
+});
+
 test('with two walls a bead is read against the clay the print lays under it, the inner loop and the layer below a thin one too (D115)', () => {
   // Diamond on the Twisted column and the Square planter with two walls:
   // the first layer climbs from the bed with its bead growing from nothing,
@@ -577,6 +715,82 @@ test('with two walls a bead is read against the clay the print lays under it, th
       assert.equal(!!warning(computePreview(n, { library }), 'support'), want.length > 0, label);
     }
   }
+});
+
+// A design the review's random designs found (fuzz-support.mjs, seed and
+// index in the name): the parts it sets on the default design.
+function fuzzPot({ height, interp = 'catmullRomCentripetal', radii, plan, twist, morph, w, h, seam, base, hole = 0, walls, innerWall, pattern }) {
+  const d = defaultDesign();
+  d.form.height = height;
+  d.form.profile = { interp, tension: 0.5, cornerMm: 0, knots: radii.map((r, k) => ({ z: (height * k) / (radii.length - 1), r })) };
+  if (plan) d.form.plan = plan;
+  if (twist) d.form.twist = { degrees: twist };
+  if (morph) d.form.morph = morph;
+  d.layers.beadWidthMm = w;
+  d.layers.layerHeightMm = h;
+  d.layers.seam = seam;
+  d.base.layers = base;
+  d.base.hole = { diameter: hole };
+  d.finish.walls = walls;
+  d.finish.wallSpacingMm = 0.9 * w;
+  d.finish.innerWall = innerWall;
+  d.pattern = { density: { by: 'spacing', spacingMm: 8, points: 96 }, fade: { shape: 'even', amount: 1 }, softenCells: 0, slant: { degrees: 0, perFacet: false, toDegrees: 0 }, sits: 'inset', ...pattern };
+  return normaliseDesign(d);
+}
+
+// The print flags the beads the long reading finds, and the preview warns where it does.
+function readsAsTheLongReading(n, name) {
+  const tp = buildToolpath(n, library, { walls: n.finish.walls });
+  const want = freeRuns(tp, n).filter((x) => x.length > 3 * n.layers.beadWidthMm).flatMap((x) => x.beads).sort((a, b) => a - b);
+  assert.deepEqual(supportBeads(tp), want, name);
+  assert.equal(!!warning(computePreview(n, { library }), 'support'), want.length > 0, name);
+}
+
+test('the floor of a base\'s top is read in every bin round the axis, near it too (D115, review round 2 of #26)', () => {
+  // Seed 5, #119: a bowl 113 mm across at the foot on four base layers,
+  // two walls, Basket weave on the first wall layer. The floor was read
+  // every half mm along each bead; under 57 mm from the axis half a mm turns
+  // more than a bin (a 720th of a turn), and a bin a bead of the fill passed
+  // over without a point in it took a neighbour's innermost clay, further
+  // out. Four beads read as free over the floor, and were flagged where the
+  // long reading finds none. Each bead now marks every bin it passes.
+  readsAsTheLongReading(fuzzPot({
+    height: 22, radii: [56.5, 45.4, 45.7, 17.5], w: 8, h: 4, seam: { rampPoints: 40, position: 'hidden', angleDeg: 113 },
+    base: 4, walls: 2, innerWall: 'followPattern',
+    pattern: { drawing: 'lib:basket-weave@1', depthMm: 5.33, fromLayer: 1, toLayer: 1, slant: { degrees: -3.9, perFacet: false, toDegrees: 0 } },
+  }), 'seed 5 #119');
+});
+
+test('the floor counts only at its own height (D115, review round 2 of #26)', () => {
+  // Seed 13, #206: an oval column 150 mm high, 40–45 mm across, twisting
+  // 60°, at a 4 mm bead on two base layers with a 10 mm hole, Diamond from
+  // the second wall layer.
+  // The floor counted wherever the base's top's ring reached the bead's foot;
+  // that ring takes in the move onto the first wall layer, to 0.03 mm over
+  // the floor, so a bead whose foot sat more than half a layer over the
+  // floor read it as under it. The floor's own height must be in reach.
+  // Before, four beads of the second wall layer read as carried, which the
+  // long reading finds free.
+  readsAsTheLongReading(fuzzPot({
+    height: 150, radii: [20, 22.5, 20], plan: { footprint: 'circle', depthRatio: 1.29, cornerRounding: 0.45 }, twist: 60,
+    w: 4, h: 2.5, seam: { rampPoints: 4, position: 'hidden', angleDeg: 6 }, base: 2, hole: 10, walls: 1, innerWall: 'followPattern',
+    pattern: { drawing: 'lib:diamond@1', depthMm: 2.66, density: { by: 'spacing', spacingMm: 4, points: 96 }, fromLayer: 2, toLayer: 54 },
+  }), 'seed 13 #206');
+});
+
+test('on a pot that twists the layer below is read on every lap within half a turn (D115, review round 2 of #26)', () => {
+  // Seed 5, #178: a faceted pot that twists 302° in 48 mm, Seed Offset on
+  // layers 4–19. A layer with the move onto the next spans more than a turn
+  // of the axis; read only out from the one move that spans the bead's
+  // angle, the search stopped half a turn from it and missed the nearer
+  // lap. Six beads differed from the long reading; now each lap within half
+  // a turn is read.
+  readsAsTheLongReading(fuzzPot({
+    height: 48, interp: 'linear', radii: [23.3, 65.3, 34.1, 59.9, 29.6], plan: { footprint: 'circle', depthRatio: 1.16, cornerRounding: 0.56 }, twist: 302,
+    morph: { map: 'lib:facets@1', softnessMm: 2, strengthMm: 3, repeats: 6, blend: 0.3, facets: { rows: 4, stagger: true, irregularity: 0.5, seed: 1, rimMm: 20 } },
+    w: 8, h: 2.5, seam: { rampPoints: 2, position: 'fixed', angleDeg: 317 }, base: 0, walls: 1, innerWall: 'smooth',
+    pattern: { drawing: 'lib:seed@1', depthMm: 5.33, fromLayer: 4, toLayer: 19, sits: 'offset' },
+  }), 'seed 5 #178');
 });
 
 test('warnings and refills give layer tops, (i + 1)·h, however the bead climbs to the rim (D113)', () => {

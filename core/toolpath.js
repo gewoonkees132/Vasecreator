@@ -1180,32 +1180,36 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   // Bead support (D115): a bead of the Pattern's layers, or of the layer on
   // top of them, that lies more than supportLimit (rules.supportRatio of a
   // bead width) from the clay under it hangs free there. It is read on the
-  // printed path once every layer is laid, in plan: each outer point against
-  // the nearest place on the path laid under it, so a point beside the slope
-  // of a zigzag below is as near it as it is, not as far as the wall below
-  // is straight in towards the axis (which read Seed's rows on the Square
+  // printed path once every layer is laid, in plan: each bead against the
+  // nearest place on the path laid under it, so a point beside the slope of
+  // a zigzag below is as near it as it is, not as far as the wall below is
+  // straight in towards the axis (which read Seed's rows on the Square
   // planter 440 times as free, against 9). Under it is the clay of the two
   // layers below as it was laid, where it is at the height the bead sits
   // on (its foot, within half a layer): at the seam a layer's start lies a
   // layer lower than its end, and over the first wall layer, which grows
   // from nothing, the layer above starts on the one under that. A layer's
-  // clay is its outer path from its first bead on to the next layer's first
-  // point (the step onto its seam, or its first bead), with no move made up
-  // to close it; with two walls (finish.walls, so the preview reads as the
-  // print does) its inner loop, from the outer loop's end round and out to
-  // the next layer's start; and on a base's top the floor, from its ring in
-  // to the innermost clay laid, the drainage hole's edge where it has one.
-  // The move onto a layer counts under that layer's own beads from half a
-  // lap on: the end of the lap comes round over it, its start lies beside
-  // it. Clay carries a short span: only a run of free beads along the path
-  // longer than BRIDGE_BEADS bead widths is flagged, counted from where the
-  // path leaves the support to where it is back on it (the share of the
-  // moves in and out that is free, read along a straight line between
-  // their ends), on its free beads and the one that ends it. With one wall
-  // a run that reaches the end of a lap goes on into the next layer, over
-  // the move onto its seam, until it ends, whatever that layer is: one run
-  // (the lead's call, review round 1 of #26). With two the path goes on to
-  // the inner loop, which ends it.
+  // clay is its outer path from its first bead; with one wall on to the next
+  // layer's first point (the step onto its seam, or its first bead), with no
+  // move made up to close it; with two walls (finish.walls, so the preview
+  // reads as the print does) its inner loop instead, from the outer loop's
+  // end round and out to the next layer's start; and on a base's top the
+  // floor, at its own height, from its ring in to the innermost clay laid,
+  // the drainage hole's edge where it has one. The move onto a layer counts
+  // under that layer's own beads from half a lap on: the end of the lap
+  // comes round over it, its start lies beside it. Clay carries a short
+  // span: only a run of free beads along the path longer than BRIDGE_BEADS
+  // bead widths is flagged, counted from where the path leaves the support
+  // to where it is back on it (the share of the moves in and out that is
+  // free, read along a straight line between their ends), on its free beads
+  // and the one that ends it. A run starts on the outer wall (its loop, or
+  // the step onto its seam) and goes on along the path as laid, whatever
+  // the bead and the layer, until a bead meets support: over the seam into
+  // the next layer, and with two walls through the connector in, the inner
+  // loop and the connector out (the lead's calls, review rounds 1 and 2 of
+  // #26). A point that lays no clay ends it. The preview lays one wall: with
+  // two it reads the print's connectors and inner loop where the print lays
+  // them, and marks a run on the beads it lays.
   const supportCap = MAX_POINTS_PER_LAYER + 8;
   const newSupport = () => ({
     xyz: new Float64Array(3 * supportCap), angle: new Float64Array(supportCap), n: 0, turn: 1, start: 0, low: Infinity, zLo: Infinity, zHi: -Infinity,
@@ -1215,8 +1219,6 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   let floorOf = -1;
   const FLOOR_BINS = 720;
   const floorIn = new Float64Array(FLOOR_BINS);
-  // Where in the support the last read lies: the move that spans its angle.
-  let spanned = 0;
   const supportPush = (s, x, y, z) => {
     s.xyz[3 * s.n] = x;
     s.xyz[3 * s.n + 1] = y;
@@ -1264,57 +1266,77 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     const ex = ax + t * dx - x, ey = ay + t * dy - y;
     return Math.sqrt(ex * ex + ey * ey);
   }
-  // The nearest the support's first n points come to (x, y) at the height [zLo, zHi].
-  function supportNear(s, x, y, zLo, zHi, n = s.n) {
-    const angleOf = (k) => s.turn * s.angle[k];
-    // Point k counted on round the support (k past n is the next lap, below 0 the last).
-    const angleAt = (k) => angleOf(((k % n) + n) % n) + TAU * Math.floor(k / n);
-    const r = Math.sqrt(x * x + y * y);
-    let a = s.turn * datan2(y, x);
-    a -= TAU * Math.floor((a - s.start) / TAU);
-    // The move that spans this angle: binary search, else the last point.
+  // The move of the support's first n that spans angle a, turned as the
+  // support is and on its unwrapped scale: binary search, the first move
+  // before its start and the last point past its end.
+  function supportSpan(s, n, a) {
     let lo = 0;
     let hi = n - 1;
-    if (a >= angleOf(hi)) lo = hi;
-    else {
-      while (hi - lo > 1) {
-        const mid = (lo + hi) >> 1;
-        if (angleOf(mid) <= a) lo = mid; else hi = mid;
-      }
+    if (a >= s.turn * s.angle[hi]) return hi;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (s.turn * s.angle[mid] <= a) lo = mid; else hi = mid;
     }
-    spanned = lo;
-    let best = supportMove(s, n, x, y, lo, zLo, zHi);
-    // Out from it both ways while a move could still be nearer: a point Δ round the
-    // axis from this one is at least (2/π)·r·Δ away, r the nearer of the two radii.
+    return lo;
+  }
+  // The nearest the support's first n points come to (x, y) at the height
+  // [zLo, zHi]. Read from the move that spans its angle on each lap of the
+  // support within half a turn of it (a layer that twists, or one with the
+  // move onto the next, spans more than a turn), out both ways while a move
+  // could still be nearer: a point Δ round the axis from this one is at
+  // least (2/π)·r·Δ away, r the nearer of the two radii.
+  function supportNear(s, x, y, zLo, zHi, n = s.n) {
+    const r = Math.sqrt(x * x + y * y);
     const near = (2 / PI) * Math.min(s.low, r);
-    for (let k = 1; k < n; k++) {
-      const ahead = angleAt(lo + k) - a;
-      if (ahead > PI || near * ahead > best) break;
-      best = Math.min(best, supportMove(s, n, x, y, (lo + k) % n, zLo, zHi));
-    }
-    for (let k = 1; k < n; k++) {
-      const behind = a - angleAt(lo - k + 1);
-      if (behind > PI || near * behind > best) break;
-      best = Math.min(best, supportMove(s, n, x, y, (lo - k + n) % n, zLo, zHi));
+    const first = s.turn * s.angle[0];
+    const last = s.turn * s.angle[n - 1];
+    let a = s.turn * datan2(y, x);
+    a -= TAU * Math.floor((a - (first - PI)) / TAU);
+    let best = Infinity;
+    for (; a <= last + PI; a += TAU) {
+      const lo = supportSpan(s, n, a);
+      best = Math.min(best, supportMove(s, n, x, y, lo, zLo, zHi));
+      for (let k = lo + 1; k < n; k++) {
+        const ahead = s.turn * s.angle[k] - a;
+        if (ahead > PI || near * ahead > best) break;
+        best = Math.min(best, supportMove(s, n, x, y, k, zLo, zHi));
+      }
+      for (let k = lo - 1; k >= 0; k--) {
+        const behind = a - s.turn * s.angle[k + 1];
+        if (behind > PI || near * behind > best) break;
+        best = Math.min(best, supportMove(s, n, x, y, k, zLo, zHi));
+      }
     }
     return best;
   }
   // Base top layer k's floor: the innermost clay at each angle round the axis.
   const floorBin = (x, y) => Math.min(FLOOR_BINS - 1, Math.floor(((datan2(y, x) + PI) / TAU) * FLOOR_BINS));
-  function floorReady(k) {
+  // A bead from (ax, ay) to (bx, by) on the floor: every half mm along it,
+  // and in every bin it passes (near the axis half a mm turns more than a
+  // bin: under 57 mm from it).
+  function floorAlong(ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay;
+    let turn = datan2(by, bx) - datan2(ay, ax);
+    turn -= TAU * Math.round(turn / TAU);
+    const steps = Math.max(1, Math.ceil(2 * Math.sqrt(dx * dx + dy * dy)), Math.ceil(Math.abs(turn) / (TAU / FLOOR_BINS)) + 1);
+    for (let t = 0; t <= steps; t++) {
+      const x = ax + (dx * t) / steps, y = ay + (dy * t) / steps;
+      const b = floorBin(x, y);
+      floorIn[b] = Math.min(floorIn[b], Math.sqrt(x * x + y * y));
+    }
+  }
+  // `inner(j)` puts point j of n + 1 of an inner loop the path doesn't lay
+  // into ix, iy: the print's, read in the preview.
+  function floorReady(k, n = 0, inner = null) {
     floorIn.fill(Infinity);
     const xyz = buf.xyz;
     for (let q = layerStarts[k] + 1; q < layerStarts[k + 1]; q++) {
-      if (buf.kinds[q] === KIND.none) continue;
-      const ax = xyz[3 * q - 3], ay = xyz[3 * q - 2];
-      const dx = xyz[3 * q] - ax, dy = xyz[3 * q + 1] - ay;
-      // Every half mm along the bead.
-      const steps = Math.max(1, Math.ceil(2 * Math.sqrt(dx * dx + dy * dy)));
-      for (let t = 0; t <= steps; t++) {
-        const x = ax + (dx * t) / steps, y = ay + (dy * t) / steps;
-        const b = floorBin(x, y);
-        floorIn[b] = Math.min(floorIn[b], Math.sqrt(x * x + y * y));
-      }
+      if (buf.kinds[q] !== KIND.none) floorAlong(xyz[3 * q - 3], xyz[3 * q - 2], xyz[3 * q], xyz[3 * q + 1]);
+    }
+    for (let j = 0; inner && j <= n; j++) {
+      const [ax, ay] = [ix, iy];
+      inner(j);
+      if (j > 0) floorAlong(ax, ay, ix, iy);
     }
     // An angle no bead crossed takes the nearer of its neighbours'.
     const filled = Float64Array.from(floorIn);
@@ -1335,18 +1357,12 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     const printCap = layerCapOf(m, 2, MAX_TOOLPATH_POINTS);
     const virtualDepths = twoWalls && walls === 1 && innerWall === 'smooth' ? innerWallDepths(m, printCap) : null;
     const hasInner = (k) => twoWalls && k >= nb && (k < top || topInner);
-    const length = (a, b) => {
-      const dx = xyz[3 * b] - xyz[3 * a], dy = xyz[3 * b + 1] - xyz[3 * a + 1], dz = xyz[3 * b + 2] - xyz[3 * a + 2];
-      return Math.sqrt(dx * dx + dy * dy + dz * dz);
-    };
-    let run = -1;
-    let first = -1;
-    let last = -1;
-    let lastOff = 0;
-    const flag = (to) => {
-      if (run > BRIDGE_BEADS * w + 1e-9) for (let p = first; p <= to; p++) buf.issues[p] |= ISSUE.support;
-      run = -1;
-    };
+    // The print's inner loop of layer k, where the preview lays none: its
+    // n + 1 points (the first the connector in's end, from innerPoint at
+    // seams[k] + j / n) and what innerPoint reads for them.
+    const virtualInner = (k) => ({ n: pointsAround(m, k * h, (k + 1) * h, printCap).n, above: besideAbove(m, k), D: virtualDepths ? virtualDepths[k] : 0 });
+    // A base's top is flat at its layer's top.
+    const floorZ = nb * h;
     // Layer k's clay (see above), kept while it is one of the two layers under the one read.
     const clayOf = (k) => {
       const ls = layerSupports[k & 1];
@@ -1354,9 +1370,9 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
       ls.k = k;
       const { out, inner } = ls;
       out.n = 0;
-      // With one wall laid, on to the next layer's first point: the step onto its
+      // With one wall, on to the next layer's first point: the step onto its
       // seam, or its first bead from where this layer ended.
-      out.onto = walls === 1 && k + 1 < L && buf.kinds[outerTo[k]] !== KIND.none;
+      out.onto = !twoWalls && k + 1 < L && buf.kinds[outerTo[k]] !== KIND.none;
       supportFrom(out, outerFrom[k], out.onto ? outerTo[k] + 1 : outerTo[k]);
       supportReady(out);
       inner.n = 0;
@@ -1366,9 +1382,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
         supportFrom(inner, outerTo[k] - 1, outerTo[k]);
         if (walls === 2) supportFrom(inner, outerTo[k], innerTo[k]);
         else {
-          const { n } = pointsAround(m, k * h, (k + 1) * h, printCap);
-          const above = besideAbove(m, k);
-          const D = virtualDepths ? virtualDepths[k] : 0;
+          const { n, above, D } = virtualInner(k);
           for (let j = 0; j <= n; j++) {
             innerPoint(k, seams[k] + j / n, D, layerZ[k], above);
             supportPush(inner, ix, iy, layerZ[k]);
@@ -1378,88 +1392,149 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
         supportReady(inner);
       }
       if (k === nb - 1 && floorOf !== k) {
-        floorReady(k);
+        // With two walls the print lays an inner loop on the base's top too,
+        // which by a drainage hole lies further in than the clay one wall lays.
+        if (twoWalls && walls === 1) {
+          const { n } = pointsAround(m, k * h, (k + 1) * h, printCap);
+          const above = besideAbove(m, k);
+          floorReady(k, n, (j) => innerPoint(k, seams[k] + j / n, 0, layerZ[k], above));
+        } else floorReady(k);
         floorOf = k;
       }
       return ls;
     };
+    const radiusOf = (s, q) => Math.sqrt(s.xyz[3 * q] * s.xyz[3 * q] + s.xyz[3 * q + 1] * s.xyz[3 * q + 1]);
     // The nearest a layer's clay comes to (x, y) at the height [zLo, zHi];
     // the move onto the next layer only where `onto`.
     const nearOn = (ls, x, y, zLo, zHi, onto) => {
       const { out, inner } = ls;
       let best = Infinity;
       const nOut = out.onto && !onto ? out.n - 1 : out.n;
-      if (nOut > 1 && out.zHi >= zLo && out.zLo <= zHi) {
-        best = supportNear(out, x, y, zLo, zHi, nOut);
-        if (ls.k === nb - 1) {
-          // Inside the ring of a base's top, at its height, the floor in to its innermost clay.
-          const radiusOf = (q) => Math.sqrt(out.xyz[3 * q] * out.xyz[3 * q] + out.xyz[3 * q + 1] * out.xyz[3 * q + 1]);
-          const ring = Math.max(radiusOf(spanned), radiusOf(spanned + 1 < nOut ? spanned + 1 : 0));
-          const r = Math.sqrt(x * x + y * y);
-          if (r <= ring) best = Math.min(best, Math.max(floorIn[floorBin(x, y)] - r, 0));
-        }
+      if (nOut > 1 && out.zHi >= zLo && out.zLo <= zHi) best = supportNear(out, x, y, zLo, zHi, nOut);
+      if (ls.k === nb - 1 && nOut > 1 && floorZ >= zLo && floorZ <= zHi) {
+        // Inside the ring of a base's top, at its height, the floor in to its innermost clay.
+        let a = out.turn * datan2(y, x);
+        a -= TAU * Math.floor((a - out.start) / TAU);
+        const q = supportSpan(out, nOut, a);
+        const ring = Math.max(radiusOf(out, q), radiusOf(out, q + 1 < nOut ? q + 1 : 0));
+        const r = Math.sqrt(x * x + y * y);
+        if (r <= ring) best = Math.min(best, Math.max(floorIn[floorBin(x, y)] - r, 0));
       }
       const nIn = inner.onto && !onto ? inner.n - 1 : inner.n;
       if (nIn > 1 && inner.zHi >= zLo && inner.zLo <= zHi) best = Math.min(best, supportNear(inner, x, y, zLo, zHi, nIn));
       return best;
     };
-    // How far bead p of layer j lies from the clay under it. The move onto
-    // the layer lies under the end of its lap, beside its start: it counts
-    // from half a lap on.
-    const offAt = (p, j) => {
-      const x = xyz[3 * p], y = xyz[3 * p + 1];
-      // The height the bead sits on: its foot, within half a layer.
-      const foot = xyz[3 * p + 2] - buf.height[p];
-      const [zLo, zHi] = [foot - h / 2, foot + h / 2];
-      const lapEnd = 2 * (p - laidAt[j]) >= outerTo[j] - laidAt[j];
+    // How far a bead of layer j at (x, y), sitting on `foot`, lies from the
+    // clay under it. The move onto the layer lies under the end of its lap,
+    // beside its start: it counts where `lapEnd`, from half a lap on.
+    const offAt = (x, y, foot, j, lapEnd) => {
+      const zLo = foot - h / 2;
+      const zHi = foot + h / 2;
       let best = nearOn(clayOf(j - 1), x, y, zLo, zHi, lapEnd);
       if (j >= 2) best = Math.min(best, nearOn(clayOf(j - 2), x, y, zLo, zHi, true));
       // Nothing at its height: free, however near the path below is in plan.
       return best === Infinity ? 2 * limit : best;
     };
+    // The run along the path: its length so far (-1: none open), its first
+    // and last beads in the path, how far the last point read lay from the
+    // clay under it, and where that point is.
+    let run = -1;
+    let runFrom = -1;
+    let runTo = -1;
+    let lastOff = 0;
+    let lx = 0, ly = 0, lz = 0;
+    const flag = () => {
+      if (run > BRIDGE_BEADS * w + 1e-9 && runFrom >= 0) for (let p = runFrom; p <= runTo; p++) buf.issues[p] |= ISSUE.support;
+      run = -1;
+      runFrom = -1;
+    };
+    // The next point along the path: at (x, y, z), its bead `height` high (0:
+    // it lays no clay), of layer j; `at` its place in the path, or -1 for
+    // one the preview doesn't lay; `starts` whether a run may start on it.
+    const readPoint = (x, y, z, height, j, lapEnd, at, starts) => {
+      const dx = x - lx, dy = y - ly, dz = z - lz;
+      const move = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      lx = x;
+      ly = y;
+      lz = z;
+      if (!(height > 0)) {
+        if (run >= 0) flag();
+        lastOff = 0;
+        return;
+      }
+      const here = offAt(x, y, z - height, j, lapEnd);
+      const before = lastOff;
+      lastOff = here;
+      if (here > limit) {
+        if (run >= 0) run += move;
+        else if (starts) run = before > limit ? move : (move * (here - limit)) / (here - before);
+        else return;
+        if (at >= 0) {
+          if (runFrom < 0) runFrom = at;
+          runTo = at;
+        }
+      } else if (run >= 0) {
+        run += (move * (before - limit)) / (before - here);
+        if (at >= 0) {
+          if (runFrom < 0) runFrom = at;
+          runTo = at;
+        }
+        flag();
+      }
+    };
+    // Where the path is before layer i: the last point the layer below
+    // laid, which with two walls is its inner loop's end.
+    const placeBefore = (i) => {
+      if (walls === 1 && hasInner(i - 1)) {
+        const { above, D } = virtualInner(i - 1);
+        innerPoint(i - 1, seams[i - 1] + 1, D, layerZ[i - 1], above);
+        [lx, ly, lz] = [ix, iy, layerZ[i - 1]];
+      } else {
+        const q = layerStarts[i] - 1;
+        [lx, ly, lz] = [xyz[3 * q], xyz[3 * q + 1], xyz[3 * q + 2]];
+      }
+      lastOff = 0;
+    };
+    // Layer i along the path, as far as `read` asks: every point, or with
+    // none read only as far as a run carried into it goes. Whether it read
+    // the layer to its end.
+    const walkLayer = (i, read) => {
+      const ls = layerStarts[i];
+      const half = outerTo[i] - laidAt[i];
+      if (walls === 1 && hasInner(i - 1) && outerFrom[i] !== ls) {
+        // The print's connector out, onto the point the layer below ended on.
+        const q = ls - 1;
+        readPoint(xyz[3 * q], xyz[3 * q + 1], layerZ[i - 1], h, i, false, -1, true);
+      }
+      for (let p = ls; p < layerStarts[i + 1]; p++) {
+        if (!read && run < 0) return false;
+        const tail = p >= outerTo[i];
+        readPoint(xyz[3 * p], xyz[3 * p + 1], xyz[3 * p + 2], buf.height[p], i, tail || 2 * (p - laidAt[i]) >= half, p, p === ls || buf.kinds[p] === KIND.outer);
+      }
+      if (walls === 1 && hasInner(i)) {
+        const { n, above, D } = virtualInner(i);
+        const innerHeight = h + (layerZ[i] - (i + 1) * h) - (layerZ[i - 1] - i * h);
+        for (let j = 0; j <= n; j++) {
+          if (!read && run < 0) return false;
+          innerPoint(i, seams[i] + j / n, D, layerZ[i], above);
+          readPoint(ix, iy, layerZ[i], j === 0 ? h : innerHeight, i, true, -1, false);
+        }
+      }
+      return true;
+    };
+    let onFrom = false;
     for (let i = Math.max(nb, 1); i < L; i++) {
-      // This layer's beads: from the step onto its seam where one was laid,
-      // else from its first bead, to the end of its outer loop.
-      const step = outerFrom[i] === layerStarts[i] && buf.kinds[outerFrom[i]] === KIND.outer;
-      const from = step ? outerFrom[i] : laidAt[i];
-      const to = outerTo[i];
       const read = lp.inRange(i) || lp.inRange(i - 1);
-      // With one wall a run still open at the end of the last lap goes on
-      // into this one, read until it ends, wherever the Pattern is.
-      const carried = !twoWalls && run >= 0 && last === from - 1;
-      if (!read && !carried) {
-        if (run >= 0) flag(last);
-        last = -1;
+      // A run still open at the end of the last layer goes on into this
+      // one, read until it ends, wherever the Pattern is.
+      if (!read && run < 0) {
+        onFrom = false;
         continue;
       }
-      // Runs, on from the last layer's where they reach its end.
-      if (twoWalls || last !== from - 1) {
-        if (run >= 0) flag(last);
-        last = from - 1;
-        lastOff = 0;
-      }
-      for (let p = from; p < to; p++) {
-        if (!read && run < 0) break;
-        const here = offAt(p, i);
-        const before = lastOff;
-        const free = here > limit;
-        const wasFree = before > limit;
-        const move = length(last, p);
-        if (free && !wasFree) {
-          run = (move * (here - limit)) / (here - before);
-          first = p;
-        } else if (free) {
-          run += move;
-        } else if (wasFree) {
-          run += (move * (before - limit)) / (before - here);
-          flag(p);
-        }
-        last = p;
-        lastOff = here;
-      }
-      if (twoWalls && run >= 0) flag(last);
+      if (!onFrom) placeBefore(i);
+      onFrom = walkLayer(i, read);
     }
-    if (run >= 0) flag(last);
+    if (run >= 0) flag();
   }
 
   // Gets the path onto the outer wall at u, height z, before a loop: a bead
