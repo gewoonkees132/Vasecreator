@@ -53,10 +53,10 @@ test('the guide says a long bridge is a warning, and that a Pattern holds back o
   assert.match(text, /numbers\.pattern\.lessDeep says where \("Less deep at 120–160 mm"\)/);
 });
 test('the guide says the link is live, that the person changes the pot too, and where the 3D picture comes from', () => {
-  assert.equal(GUIDE_VERSION, 7);
+  assert.equal(GUIDE_VERSION, 8);
   assert.ok(SERVER_INSTRUCTIONS.length <= 600, String(SERVER_INSTRUCTIONS.length));
   const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
-  assert.equal(g.guideVersion, 7);
+  assert.equal(g.guideVersion, 8);
   for (const text of [SERVER_INSTRUCTIONS, g.howToWork.join(' ')]) {
     assert.match(text, /live/);
     assert.match(text, /get_design/);
@@ -117,4 +117,19 @@ test('the guide lists the limits the core holds, field for field', () => {
   // What the range's heights in numbers.pattern are (D125, guide version 6).
   assert.ok(g.limitNotes.some((n) => /numbers\.pattern\.fromMm .*starts.* numbers\.pattern\.toMm .*ends/.test(n)));
   assert.ok(g.howToWork.some((l) => l.includes('notes')) && g.howToWork.some((l) => l.includes('without a base')));
+});
+// D116, issue #21: how an AI writes a Morph map of its own, and the guide's own example is one.
+test('the guide says how to write a Morph map of your own, and its own example is one (D116)', () => {
+  const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
+  const text = g.maps.how.join(' ');
+  for (const word of ['"map:"', '"levels"', 'form.morph.map', 'TOP row first', 'average', 'strengthMm', 'angle 0', 'once round', 'softnessMm',
+    'At most 64', 'says why', 'numbers.morphMap', 'get_picture']) assert.ok(text.includes(word), word);
+  const { assets, form } = g.maps.example;
+  const out = applyPatch(normaliseDesign(presets[0]), { assets, form });
+  assert.deepEqual(out.corrections, []);
+  assert.equal(out.design.form.morph.map, form.morph.map);
+  assert.deepEqual(out.design.assets[form.morph.map], assets[form.morph.map], 'kept as written');
+  assert.ok(computePreview(out.design, { library }).size.widthMm !== computePreview(normaliseDesign(presets[0]), { library }).size.widthMm);
+  // One of the worked examples writes one too.
+  assert.ok(EXAMPLES.some((ex) => typeof ex.changes.form?.morph?.map === 'string' && ex.changes.form.morph.map.startsWith('map:')));
 });

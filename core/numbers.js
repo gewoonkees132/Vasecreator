@@ -10,6 +10,7 @@ import { createPlan } from './plan.js';
 import { wholePairs } from './base-infill.js';
 import { createWallModel } from './toolpath.js';
 import { lessDeepText } from './checks.js';
+import { MAX_MAP_CELLS, isOwnMap } from './morph.js';
 
 const r2 = (n) => Math.round(n * 100) / 100;
 const r1 = (n) => Math.round(n * 10) / 10;
@@ -23,9 +24,13 @@ const r1 = (n) => Math.round(n * 10) / 10;
  *   grid: { pointsRound: number, layers: number, cellMm: { round: number, high: number }, text: string },
  *   pattern?: { pointsRound: number, layers: number, fromLayer: number, toLayer: number, fromMm: number, toMm: number, cellMm: { round: number, roundNarrowest: number, roundWidest: number, high: number },
  *     tilesRound: number, tileColumns: number, tileRows: number, tilesUp: number, text: string, lessDeep: string },
+ *   morphMap: { roundMm: number, roundNarrowestMm: number, roundWidestMm: number, highMm: number, maxLevels: number, text: string,
+ *     map?: string, columns?: number, rows?: number, cellMm?: { round: number, roundNarrowest: number, roundWidest: number, high: number } },
  * }}
  *   grid is the wall at one bead width apart, where a new Pattern starts;
- *   pattern is the Pattern's own grid, when it has a drawing that prints
+ *   pattern is the Pattern's own grid, when it has a drawing that prints;
+ *   morphMap is what a Morph map of your own is stretched over (D116), and
+ *   with one in use, its columns and rows and what one level comes to
  */
 export function potNumbers(design, library) {
   const w = design.layers.beadWidthMm;
@@ -89,5 +94,44 @@ export function potNumbers(design, library) {
       lessDeep: lessDeepText(createWallModel(design, library)),
     };
   }
+  out.morphMap = morphMapNumbers(design, profile, unit, layers);
+  return out;
+}
+
+// A Morph map of your own goes once round every layer and from the foot to
+// the rim (D116), so one column is a layer's round divided by the columns and
+// one row the height divided by the rows: the round on the average layer, and
+// on the narrowest and the widest, as the Pattern's cell gives them.
+function morphMapNumbers(design, profile, unit, layers) {
+  const h = design.layers.layerHeightMm;
+  const H = design.form.height;
+  let sum = 0;
+  let least = Infinity;
+  let most = 0;
+  for (let i = 0; i < layers; i++) {
+    const round = profile.at(Math.min(H, (i + 1) * h)) * unit;
+    sum += round;
+    least = Math.min(least, round);
+    most = Math.max(most, round);
+  }
+  const round = sum / layers;
+  const out = {
+    roundMm: r2(round),
+    roundNarrowestMm: r2(least),
+    roundWidestMm: r2(most),
+    highMm: r2(H),
+    maxLevels: MAX_MAP_CELLS,
+    text: `A map of your own goes once round, ${r2(round)} mm on the average layer (${r2(least)} to ${r2(most)} mm), and ${r2(H)} mm up from the foot to the rim; at most ${MAX_MAP_CELLS} levels a side`,
+  };
+  const map = design.form.morph?.map;
+  const rows = isOwnMap(map) ? design.assets?.[map]?.rows : null;
+  if (!rows) return out;
+  const W = rows[0].length;
+  const R = rows.length;
+  out.map = map;
+  out.columns = W;
+  out.rows = R;
+  out.cellMm = { round: r2(round / W), roundNarrowest: r2(least / W), roundWidest: r2(most / W), high: r2(H / R) };
+  out.text = `${W} × ${R} levels, once round and from the foot to the rim; one level is ${r2(round / W)} mm round on the average layer (${r2(least / W)} to ${r2(most / W)} mm) × ${r2(H / R)} mm high`;
   return out;
 }

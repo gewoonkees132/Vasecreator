@@ -510,3 +510,93 @@ test('numbers.pattern says where a Pattern holds back on a slim wall, as the pan
   const seed = await call(c, 'change_design', { room: a.s.room, changes: { pattern: { drawing: 'lib:seed@1' } }, summary: 'Seed' });
   assert.equal(seed.s.numbers.pattern.lessDeep, '');
 });
+
+// D116, issue #21: a Morph of the AI's own, from get_guide alone. What this test writes comes
+// from the guide's maps.how and maps.example: the id under map:, the kind "levels", rows top row
+// first of digits 0 to 9, and form.morph.map naming the id in the same change_design call.
+const BAND_ROWS = ['5555555555555555', '9999999999999999', '9999999999999999', '5555555555555555',
+  '5555555555555555', '0000000000000000', '0000000000000000', '5555555555555555'];
+test('an AI writes a Morph map of its own from the guide alone, and the pot takes its form (D116)', async () => {
+  const c = ctx();
+  const g = (await call(c, 'get_guide', {})).s;
+  const how = g.maps.how.join(' ');
+  for (const words of ['"map:"', '"levels"', 'form.morph.map', 'TOP row first', '0 is furthest in', '9 furthest out', 'At most 64', 'numbers.morphMap', 'angle 0']) {
+    assert.ok(how.includes(words), words);
+  }
+  assert.deepEqual(Object.keys(g.maps.example.assets[g.maps.example.form.morph.map]), ['kind', 'name', 'rows']);
+  const a = await call(c, 'start_design', {});
+  // Before there is one, numbers.morphMap says what a map is drawn on: the whole pot, 170 mm up.
+  assert.equal(a.s.numbers.morphMap.highMm, 170);
+  assert.equal(a.s.numbers.morphMap.columns, undefined);
+  assert.match(a.s.numbers.morphMap.text, /once round/);
+  const image = (p) => p.content.find((x) => x.type === 'image').data;
+  const before = image(await call(c, 'get_picture', { room: a.s.room, kind: 'front' }));
+  const changes = { assets: { 'map:band': { kind: 'levels', name: 'Band', rows: BAND_ROWS } }, form: { morph: { map: 'map:band', strengthMm: 8 } } };
+  const b = await call(c, 'change_design', { room: a.s.room, changes, summary: 'A band of my own', done: true });
+  assert.equal(b.isError, undefined);
+  assert.deepEqual(b.s.corrections, []);
+  assert.deepEqual(b.s.applied, [{ part: 'shape', lines: ['Morph: Band'] }]);
+  // The pot changed: its widest part, at 55 mm, lies in the 0s and is pulled in.
+  assert.ok(b.s.size.widthMm < a.s.size.widthMm - 5, `${a.s.size.widthMm} → ${b.s.size.widthMm}`);
+  const n = b.s.numbers.morphMap;
+  assert.deepEqual([n.map, n.columns, n.rows, n.cellMm.high], ['map:band', 16, 8, 21.25]);
+  assert.ok(Math.abs(n.cellMm.round - n.roundMm / 16) < 0.01, JSON.stringify(n));
+  assert.match(n.text, /16 × 8/);
+  const now = await call(c, 'get_design', { room: a.s.room });
+  assert.deepEqual(now.s.design.assets['map:band'], { kind: 'levels', name: 'Band', rows: BAND_ROWS });
+  assert.deepEqual(now.s.design.form.morph, { map: 'map:band', softnessMm: 24, strengthMm: 8, repeats: 1, blend: 0.8 });
+  // The front view shows a different pot.
+  assert.notEqual(image(await call(c, 'get_picture', { room: a.s.room, kind: 'front' })), before);
+});
+
+test('a refused Morph map says why through change_design, and no Morph comes of it (D116)', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  const cases = [
+    [['0123', '0123', '012'], 'row 3 has 3 levels, the others have 4'],
+    [['0123', '01a3'], 'only digits 0 to 9 are levels: row 2 has "a"'],
+    [['0'.repeat(65)], 'at most 64 levels a side: the rows have 65 levels'],
+    [Array.from({ length: 65 }, () => '09'), 'at most 64 levels a side: rows has 65 rows'],
+  ];
+  for (const [rows, why] of cases) {
+    const changes = { assets: { 'map:m': { kind: 'levels', name: 'M', rows } }, form: { morph: { map: 'map:m' } } };
+    const b = await call(c, 'change_design', { room: a.s.room, changes, summary: 'Mine' });
+    assert.equal(b.s.corrections.length, 2, JSON.stringify(b.s.corrections));
+    const map = b.s.corrections.find((t) => t.startsWith('Asked Drawings, maps and images {"kind":"levels"'));
+    assert.ok(map?.endsWith(`, made nothing: ${why}`), JSON.stringify(b.s.corrections));
+    assert.ok(b.s.corrections.some((t) => /^Asked Morph \{.*"map":"map:m".*\}, made nothing: a map of your own needs its levels in assets under the same id$/.test(t)),
+      JSON.stringify(b.s.corrections));
+    assert.deepEqual(b.s.applied, []);
+  }
+  const now = await call(c, 'get_design', { room: a.s.room });
+  assert.equal(now.s.design.form.morph, undefined);
+  assert.equal(now.s.design.assets, undefined);
+  // On a pot whose Morph is a map of its own, a refused map in its place drops the Morph, as a
+  // refused drawing drops its Pattern (guide, maps); the map it had stays in assets to pick again.
+  const band = { kind: 'levels', name: 'Band', rows: BAND_ROWS };
+  await call(c, 'change_design', { room: a.s.room, changes: { assets: { 'map:band': band }, form: { morph: { map: 'map:band' } } }, summary: 'Band' });
+  const bad = { assets: { 'map:bad': { kind: 'levels', name: 'Bad', rows: ['0123', '012'] } }, form: { morph: { map: 'map:bad' } } };
+  const b = await call(c, 'change_design', { room: a.s.room, changes: bad, summary: 'Bad' });
+  assert.ok(b.s.corrections.some((t) => t.endsWith('made nothing: row 1 has 4 levels, row 2 has 3: every row needs the same number')), JSON.stringify(b.s.corrections));
+  assert.deepEqual(b.s.applied, [{ part: 'shape', lines: ['Morph removed'] }]);
+  const after = await call(c, 'get_design', { room: a.s.room });
+  assert.equal(after.s.design.form.morph, undefined);
+  assert.deepEqual(after.s.design.assets, { 'map:band': band });
+});
+
+test('a Morph map of your own goes into a room and comes back whole, as a design and as a link (D116)', async () => {
+  const design = structuredClone(presets[0]);
+  design.assets = { 'map:band': { kind: 'levels', name: 'Band', rows: BAND_ROWS } };
+  design.form.morph = { map: 'map:band', softnessMm: 12, strengthMm: 8, repeats: 1, blend: 1 };
+  const c = ctx();
+  const a = await call(c, 'start_design', { design });
+  assert.deepEqual(a.s.corrections, []);
+  const now = await call(c, 'get_design', { room: a.s.room });
+  assert.deepEqual(now.s.design.assets, design.assets);
+  assert.deepEqual(now.s.design.form.morph, design.form.morph);
+  const joined = await call(c, 'join_design', { link: await designLink(normaliseDesign(design), 'https://preview.example/') });
+  assert.deepEqual(joined.s.corrections, []);
+  assert.deepEqual(joined.s.design.assets, design.assets);
+  assert.deepEqual(joined.s.design.form.morph, design.form.morph);
+  assert.deepEqual(joined.s.size, now.s.size);
+});
