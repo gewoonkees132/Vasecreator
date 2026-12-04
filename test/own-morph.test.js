@@ -46,6 +46,12 @@ function expectedPush(rows, strength, blend, u, v) {
   return strength * blend * (top * (1 - ty) + bottom * ty);
 }
 
+/** A height fraction mirrored at the foot (0) and the rim (1), as Softness reads the map past them. */
+function mirrored(v) {
+  const p = v - 2 * Math.floor(v / 2);
+  return p > 1 ? 2 - p : p;
+}
+
 /** A design with a map of your own: `rows` top row first, the Morph's numbers in `morph`. */
 function withMap(d, rows, morph = {}, id = 'map:mine') {
   d.assets = { ...(d.assets ?? {}), [id]: { kind: 'levels', name: 'Mine', rows } };
@@ -194,7 +200,8 @@ test('Softness is a Gaussian blur of the map in mm, round the widest layer and u
   const round = 2 * Math.PI * 40;
   const m = createWallModel(normaliseDesign(withMap(cylinder({ height: 120, radius: 40, baseLayers: 0 }), rows, { strengthMm: 6, softnessMm })), library);
   // Worked apart from the code: the sharp push (expectedPush) averaged with Gaussian weights of σ = 8 mm,
-  // round the pot (it wraps) and up it (held beyond the foot and the rim), summed in steps of σ / 8 out to 5σ.
+  // round the pot (it wraps) and up it (mirrored at the foot and the rim, review round 2), summed in steps
+  // of σ / 8 out to 5σ.
   const blurred = (u, z) => {
     let sum = 0;
     let total = 0;
@@ -203,7 +210,7 @@ test('Softness is a Gaussian blur of the map in mm, round the widest layer and u
         const dx = (i * sigma) / 8;
         const dz = (j * sigma) / 8;
         const w = Math.exp(-(dx * dx + dz * dz) / (2 * sigma * sigma));
-        sum += w * expectedPush(rows, 6, 1, u + dx / round, (z + dz) / 120);
+        sum += w * expectedPush(rows, 6, 1, u + dx / round, mirrored((z + dz) / 120));
         total += w;
       }
     }
@@ -212,6 +219,23 @@ test('Softness is a Gaussian blur of the map in mm, round the widest layer and u
   for (const [u, z] of [[0.1, 60], [0.3, 20], [0.55, 100], [0.9, 5], [0.02, 118], [0.99, 40]]) {
     const want = blurred(u, z);
     assert.ok(Math.abs(m.morphAt(z, u) - want) < 0.01, `u ${u}, z ${z}: ${m.morphAt(z, u)} against ${want}`);
+  }
+});
+
+// Review round 2: past the rim and the foot the map was held, so a large Softness pulled its average off
+// the outline (-4.66 mm at Softness 300 with rows 0, 5, ..., 5, 0). It is mirrored there now, which keeps
+// the average where D116 puts it.
+test('the average push of a map of your own stays on the outline at any Softness (D116)', () => {
+  const maps = [['0', '5', '5', '5', '5', '5', '5', '0'], Array.from({ length: 64 }, (_, i) => String(i % 10))];
+  for (const rows of maps) {
+    for (const softnessMm of [0, 24, 100, 300]) {
+      const m = createWallModel(normaliseDesign(withMap(structuredClone(presets[0]), rows, { strengthMm: 8, softnessMm })), library);
+      // The average over the wall's height and round, by the midpoint rule.
+      let sum = 0;
+      for (let a = 0; a < 340; a++) for (let k = 0; k < 64; k++) sum += m.morphAt((170 * (a + 0.5)) / 340, (k + 0.5) / 64);
+      const mean = sum / (340 * 64);
+      assert.ok(Math.abs(mean) < 0.01, `${rows.length} rows, softness ${softnessMm} mm: the average push is ${mean} mm`);
+    }
   }
 });
 
@@ -231,7 +255,7 @@ test('a map of your own keeps its form when the layer height changes, and is kep
   // of the straight runs between the rows' middles (review round 1). With a = sigma × phi(0) = 0.2253,
   // b = 0.00867 and c = 0.00003 (a ramp's blur 1 and 2 rows before it starts), the row of 9s keeps
   // 1 - 2a + 2b = 0.5668 of itself, takes a - 2b + c = 0.2080 from the 9s under it, a - b = 0.2166
-  // from the 5s over it (held out past the rim) and b - 2c = 0.0086 from the 5s two under it:
+  // from the 5s over it and their mirror image past the rim, and b - 2c = 0.0086 from the 5s two under it:
   // 0.8947 × (0.5668 + 0.2080) + 0.0526 × (0.2166 + 0.0086) = 0.7050 of 8 mm. (It was 6.437 mm when
   // the blur ran on the map's own cells, sigma held to 0.5 rows.)
   const z9 = 170 * (1 - 1.5 / 8);

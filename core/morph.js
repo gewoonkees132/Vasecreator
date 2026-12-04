@@ -23,9 +23,10 @@
 // twist), its rows from the rim down to the foot. Its own average lies on
 // the outline and the level furthest from it pushes by the strength, so it
 // is −1…1 as the built-in maps are and a map of one level is no Morph.
-// Softness is a Gaussian blur of it in mm (σ = softness / 2), worked in
-// closed form on a fine table (softenedLevels), so it acts from the first
-// half millimetre on a map of any size.
+// Softness is a Gaussian blur of it in mm (σ = softness / 2), mirrored at
+// the rim and the foot, worked in closed form on a fine table
+// (softenedLevels), so it acts from the first half millimetre on a map of
+// any size.
 
 import { PI, TAU, dcos, derf, dexp, dsin, smoothstep } from './math.js';
 import { gridFeatures, gridSampler, preparedRaster } from './raster.js';
@@ -174,10 +175,12 @@ function widestRoundMm(design) {
   return widest * createPlan(design.form.plan).unitPerimeter;
 }
 
-// Softness of a map of your own (D116, review round 1). The sharp map is
-// its levels held at their cells' middles with straight runs between: a
-// sum of tents, one a cell, that wrap round the pot and are held out past
-// the rim and the foot. A Gaussian blur of a tent is known in closed form,
+// Softness of a map of your own (D116, review rounds 1 and 2). The sharp
+// map is its levels held at their cells' middles with straight runs
+// between: a sum of tents, one a cell, that wrap round the pot and are
+// mirrored at the rim and the foot (so the blur keeps the map's average on
+// the outline; held there instead, a large softness pulled it off, by
+// 4.66 mm at Softness 300 on a map of 0s at the ends). A Gaussian blur of a tent is known in closed form,
 // so the blurred map is worked exactly at the points of a fine table and
 // read bilinearly between them. Each cell has an odd number of points, so
 // its middle is one of them, and as the softness goes to 0 the table goes
@@ -251,20 +254,25 @@ function softenedLevels(rows, grid, sigmaRound, sigmaUp) {
       for (const d of reached) round[r * NX + ((middle + d) % NX)] += v * tent[d];
     }
   }
-  // Up the pot: row r's tent at table row j, by how far j is from the
-  // row's middle; the top and bottom rows are held out past the rim and the
-  // foot, so theirs is a ramp's difference, not a tent.
+  // Up the pot the rows are mirrored at the rim and the foot (row −1 is row
+  // 0 again, row R is row R − 1, and so on), so a blur of any size keeps
+  // the map's average on the outline, as round the pot the wrap does. On
+  // the sharp map this is the same as holding the top and bottom rows to
+  // the rim and the foot. In table points the rim is at −0.5, so a middle
+  // m has its mirror image at −1 − m, and the whole repeats every 2·NY.
   const sigmaY = sigmaUp * NY;
   const reachY = sy + TAIL * sigmaY;
-  const tentUp = new Float64Array(NY);
-  for (let o = 0; o < NY && o <= reachY; o++) tentUp[o] = blurredTent(o, sy, sigmaY);
+  const period = 2 * NY;
+  const tentUp = new Float64Array(period);
+  for (let d = 0; d < period; d++) {
+    let sum = 0;
+    for (let k = Math.ceil((d - reachY) / period); k <= Math.floor((d + reachY) / period); k++) sum += blurredTent(d - k * period, sy, sigmaY);
+    tentUp[d] = sum;
+  }
+  const tentAt = (d) => tentUp[((d % period) + period) % period];
   const middleOf = (r) => r * sy + (sy - 1) / 2;
-  const weight = (j, r) => {
-    if (R === 1) return 1;
-    if (r === 0) return (blurredRamp(middleOf(1) - j, sigmaY) - blurredRamp(middleOf(0) - j, sigmaY)) / sy;
-    if (r === R - 1) return (blurredRamp(j - middleOf(R - 2), sigmaY) - blurredRamp(j - middleOf(R - 1), sigmaY)) / sy;
-    return tentUp[Math.abs(j - middleOf(r))];
-  };
+  // One row mirrored is the same level everywhere.
+  const weight = (j, r) => (R === 1 ? 1 : tentAt(j - middleOf(r)) + tentAt(j + 1 + middleOf(r)));
   const values = new Float32Array(NX * NY);
   const line = new Float64Array(NX);
   for (let j = 0; j < NY; j++) {
