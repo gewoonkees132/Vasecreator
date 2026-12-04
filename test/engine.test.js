@@ -15,8 +15,9 @@ test('computePreview returns the PreviewResult contract', () => {
   assert.equal(r.kinds.length, r.pointCount);
   assert.equal(r.issues.length, r.pointCount);
   // Each bead's height (D113): a full layer on the body, less on the growing
-  // and the thinning bead, up to 1.2 layers on the laps that catch up with
-  // the ramp and under the rim.
+  // and the thinning bead, and on the laps that catch up with the ramp and
+  // under the rim as high as the gap under them, about 1 + 1/6 layers
+  // (CLIMB_LAYERS is six; 5.84 mm here).
   assert.ok(r.heights instanceof Float32Array);
   assert.equal(r.heights.length, r.pointCount);
   assert.ok(r.heights.every((v, p) => (r.kinds[p] === 0 ? v === 0 : v > 0 && v <= 6 + 1e-5)));

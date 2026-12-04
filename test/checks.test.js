@@ -129,7 +129,9 @@ test('the tightest curve is a design setting (rules.curveRatio)', () => {
 // ---------- The seam (D121) ----------
 
 // A pot four layers tall: too short for the climb to reach the level rim
-// smoothly (D113), so the top layer steps up 0.6 of a layer at its seam.
+// smoothly (D113): its top layer is two layers above the growing bead's, not
+// the six (CLIMB_LAYERS) the climb needs, so it steps up 1 − 2/6 of a layer,
+// two thirds, at its seam.
 function shortPot() {
   const d = defaultDesign();
   d.form.height = 20;
@@ -150,7 +152,7 @@ function twistedSeam(position = 'fixed') {
 test('the seam warning: a step straight up of more than half a layer, or a shift of more than a bead width (D121)', () => {
   const step = computePreview(shortPot(), { library });
   const stepWarning = warning(step, 'seam');
-  assert.ok(stepWarning, 'a seam that steps up 0.6 of a layer is a warning');
+  assert.ok(stepWarning, 'a seam that steps up two thirds of a layer is a warning');
   assert.equal(stepWarning.severity, 'warning');
   assert.equal(stepWarning.bit, ISSUE.seam);
   // The step is at the top layer's seam, 15–20 mm up, and the message says so in mm.
@@ -219,7 +221,7 @@ test('the seam warning shows on no preset, plain or with any starter put on with
 });
 
 test('warnings and refills give layer tops, (i + 1)·h, however the bead climbs to the rim (D113)', () => {
-  // The last wall layers climb 1.2 h a lap to meet the level top (D113): the
+  // The last wall layers climb 1.17 h a lap to meet the level top (D113): the
   // path runs ahead of the layer count there, the heights people read don't.
   const classic = presets[0];
   const h = classic.layers.layerHeightMm;

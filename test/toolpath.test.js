@@ -125,7 +125,11 @@ test('the top layer is flat, so the rim is level (D68)', () => {
 // not over a third of a bead width, as the toolpath reads it: where a strong
 // twist against the print direction folds a seam ramp back over itself, the
 // ramp's top lies within that third beside a place whose gap is to its foot.
-function outerGaps(tp, w) {
+// With `byAngle` the gap itself is read so too, against the layer below at
+// the same angle: a Pattern's relief moves the wall in and out by more than
+// a third of a bead width from one row to the next, and a read in plan then
+// finds no bead of the layer below, only the one under it.
+function outerGaps(tp, w, byAngle = false) {
   const gaps = [];
   const L = tp.layerStarts.length - 1;
   const gapAt = (k, q) => tp.path[3 * q + 2] - wallByAngleAt(tp, k - 1, Math.atan2(tp.path[3 * q + 1], tp.path[3 * q]));
@@ -133,14 +137,21 @@ function outerGaps(tp, w) {
     const first = tp.layerStarts[k];
     const sx = tp.path[3 * first];
     const sy = tp.path[3 * first + 1];
-    for (let p = first; p < tp.layerStarts[k + 1]; p += 3) {
+    for (let p = first; p < tp.layerStarts[k + 1]; p += byAngle ? 1 : 3) {
       if (tp.kinds[p] !== KIND.outer) continue;
       const x = tp.path[3 * p];
       const y = tp.path[3 * p + 1];
       if (Math.hypot(x - sx, y - sy) < w) continue;
+      // Not on the move from the layer's start: the layer below there is the
+      // step onto that start, the start itself.
+      const ends = p > first + 1 ? (gapAt(k, p - 1) + gapAt(k, p)) / 2 : NaN;
+      if (byAngle) {
+        const gap = gapAt(k, p);
+        if (!Number.isNaN(gap)) gaps.push({ gap, ends, layer: k, p });
+        continue;
+      }
       const support = supportUnder(tp, k, x, y, w);
       if (support === -Infinity) continue;
-      const ends = p > first ? (gapAt(k, p - 1) + gapAt(k, p)) / 2 : NaN;
       gaps.push({ gap: tp.path[3 * p + 2] - support, ends, layer: k, p });
     }
   }
@@ -222,7 +233,8 @@ const gapCases = [
 // here at 8°, 0.60–1.44 h on the presets at ±8°, on the first and last four),
 // and this test held them to 0.5–2 h. Since D113 every lap climbs from where
 // the one below ended, and every full bead keeps to the band on the whole
-// wall: 0.75–1.24 h here (the presets' ends 0.75–1.28 h, as their body).
+// wall: 0.75–1.23 h here (the presets' ends at ±8° 0.75–1.24 h; their body,
+// which D113 leaves as it was, 0.60–1.27 h).
 const slantCases = [
   ['a Pattern slanting 8° a layer', slantedCylinder(8)],
   ['a Pattern slanting −8° a layer', slantedCylinder(-8)],
@@ -246,14 +258,15 @@ function twistedFixed(degrees) {
 // two ends of its move (tp.heights), less than a layer on the growing and
 // the thinning bead and more on the laps that catch up with the ramp and
 // under the rim, whose gaps keep under the band's top.
-function assertGap(tp, h, { gap, ends, layer, p }, lo, hi) {
+function assertGap(tp, h, { gap, ends, layer, p }, lo, hi, name = '') {
   const height = tp.heights[p];
+  const at = `${name ? `${name}, ` : ''}layer ${layer}, point ${p}`;
   if (height === h) {
-    assert.ok(gap > lo * h - 0.05 && gap < hi * h, `layer ${layer}, point ${p}: ${(gap / h).toFixed(2)} h`);
+    assert.ok(gap > lo * h - 0.05 && gap < hi * h, `${at}: ${(gap / h).toFixed(2)} h`);
     return;
   }
-  if (!Number.isNaN(ends)) assert.ok(Math.abs(ends - height) < 0.03 * h, `layer ${layer}, point ${p}: a bead ${(height / h).toFixed(3)} h high in a gap of ${(ends / h).toFixed(3)} h`);
-  assert.ok(gap < hi * h, `layer ${layer}, point ${p}: ${(gap / h).toFixed(2)} h`);
+  if (!Number.isNaN(ends)) assert.ok(Math.abs(ends - height) < 0.03 * h, `${at}: a bead ${(height / h).toFixed(3)} h high in a gap of ${(ends / h).toFixed(3)} h`);
+  assert.ok(gap < hi * h, `${at}: ${(gap / h).toFixed(2)} h`);
 }
 for (const [name, d] of gapCases) {
   test(`${name}: every outer bead sits about one layer height on the bead below`, () => {
@@ -283,6 +296,31 @@ const starterPots = presets.flatMap((preset) => library.layerPatterns.map(({ id 
   return [`${preset.meta.name} with ${id}`, normaliseDesign(d)];
 }));
 const everyPot = [...variants, ...gapCases, ...slantCases, ...starterPots];
+
+// The same on four of them on a base of two layers.
+const starterPotsOnBase = presets.filter(({ meta }) => ['Classic vase', 'Petal bowl', 'Oval flask', 'Drape vase'].includes(meta.name))
+  .flatMap((preset) => library.layerPatterns.map(({ id }) => {
+    const d = normaliseDesign(structuredClone(preset));
+    d.base.layers = 2;
+    d.pattern = newPattern(d, id);
+    return [`${preset.meta.name} on a base of 2 with ${id}`, normaliseDesign(d)];
+  }));
+
+test('each preset with each starter, and four on a base: every outer bead sits about one layer height on the bead below (D113)', () => {
+  // A Rib's range starts on the second lap that catches up with the ramp,
+  // and its first row walks back a bead width to the Pattern's column (D65):
+  // the next lap's ramp then lies a little further on than the one under it.
+  // With five climbing laps (1.2 h each) that came to 1.26 h on Rib 2×2 at
+  // the foot of the Petal bowl, the Oval flask and the Drape vase; with six
+  // (1.17 h) it keeps under 1.21 h.
+  for (const [name, d] of [...starterPots, ...starterPotsOnBase]) {
+    const { design, tp } = build(d);
+    const h = design.layers.layerHeightMm;
+    const gaps = outerGaps(tp, design.layers.beadWidthMm, true);
+    assert.ok(gaps.length > 100, `${name}: ${gaps.length} beads read`);
+    for (const g of gaps) assertGap(tp, h, g, 0.75, 1.25, name);
+  }
+});
 
 test('no move straight up at the seam is larger than a quarter of a layer, on any wall layer (D113)', () => {
   for (const [name, d, walls = 1] of everyPot) {
@@ -361,8 +399,9 @@ test('off the wall\'s body every outer bead is as high as the gap under it, and 
       read += 1;
     }
     assert.ok(read > 50, `${name}: ${read} beads read`);
-    // The catch-up laps lay more than a layer where the gap is more.
-    if (L > first + 2 * CLIMB_LAYERS + 3) assert.ok(most > 1.15, `${name}: the highest bead off the body is ${most.toFixed(3)} h`);
+    // The catch-up laps lay more than a layer where the gap is more: up to
+    // 1 + 1/CLIMB_LAYERS (1.17 h; 1.14 h on the cylinder slanting 8°).
+    if (L > first + 2 * CLIMB_LAYERS + 3) assert.ok(most > 1 + 0.8 / CLIMB_LAYERS, `${name}: the highest bead off the body is ${most.toFixed(3)} h`);
   }
 });
 

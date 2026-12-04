@@ -73,10 +73,13 @@ export const MAX_PREVIEW_POINTS = 2_000_000;
 /**
  * Wall layers over which the climb changes between the seam ramp and a climb
  * the whole lap long, over the growing bead and under the level top (D113).
- * The gap to the bead below stays under 1 + 1/CLIMB_LAYERS layer heights:
- * 1.2 h, inside the 1.25 h D68 allowed.
+ * The gap to the bead below stays near 1 + 1/CLIMB_LAYERS layer heights,
+ * 1.17 h, inside the 1.25 h D68 allowed. Six, not five (1.2 h): where a
+ * Pattern's first row walks back a bead width to its column (D65) on one of
+ * these laps, the next lap's ramp lies a little ahead of the one under it,
+ * and with five a Rib 2×2 came to 1.26 h at the foot (1.21 h with six).
  */
-export const CLIMB_LAYERS = 5;
+export const CLIMB_LAYERS = 6;
 // Steps across the turn over three layers when a twisted layer looks for
 // the place on the layer below under its bead (buildToolpath).
 const SAME_PLACE_STEPS = 64;

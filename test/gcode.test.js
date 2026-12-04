@@ -211,7 +211,7 @@ test('short layers slow down, then dwell for the rest of the minimum layer time'
 });
 
 test('each layer\'s ;Z: and a refill\'s {layer_z} are the layer\'s top, (k + 1)·h, wherever its bead ends (D113)', () => {
-  // The last layers climb 1.2 h a lap to meet the level top (D113), so the
+  // The last layers climb 1.17 h a lap to meet the level top (D113), so the
   // path's heights there run ahead of the layer count; the comments and the
   // templates keep the layer's own top, as every height people read does.
   const printer = normalisePrinter({ reservoirMl: 60, templates: { refill: '; refill at {layer_z}\n{pause_cmd}' } });
