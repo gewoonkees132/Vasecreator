@@ -14,11 +14,14 @@ test('computePreview returns the PreviewResult contract', () => {
   assert.equal(r.positions.length, 3 * r.pointCount);
   assert.equal(r.kinds.length, r.pointCount);
   assert.equal(r.issues.length, r.pointCount);
-  // Each bead's height (D113): a full layer on the body, less on the first and top wall layers.
+  // Each bead's height (D113): a full layer on the body, less on the growing
+  // and the thinning bead, up to 1.2 layers on the laps that catch up with
+  // the ramp and under the rim.
   assert.ok(r.heights instanceof Float32Array);
   assert.equal(r.heights.length, r.pointCount);
-  assert.ok(r.heights.every((v, p) => (r.kinds[p] === 0 ? v === 0 : v > 0 && v <= 5)));
+  assert.ok(r.heights.every((v, p) => (r.kinds[p] === 0 ? v === 0 : v > 0 && v <= 6 + 1e-5)));
   assert.ok(r.heights.some((v) => v > 0 && v < 2.5), 'the growing and the thinning bead are thinner than a layer');
+  assert.ok(r.heights.some((v) => v > 5.75), 'the catch-up laps lay more than a layer');
   // The standard layer (D62): 170 mm in 34 layers of 5 mm, and no base (#13).
   assert.equal(r.seamLine.length, 3 * 34);
   assert.equal(r.beadWidthMm, 8);

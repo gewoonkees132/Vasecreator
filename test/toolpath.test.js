@@ -118,10 +118,17 @@ test('the top layer is flat, so the rim is level (D68)', () => {
 // bead width, at the place on it nearest this point in plan (a slanted
 // layer's points lie between the points of the one below, #19). Beads within
 // a bead width of their layer's start are skipped: there the end of the
-// layer below lies beside the bead, not under it.
+// layer below lies beside the bead, not under it. `ends` is the mean of the
+// gaps at the two ends of the move ending at the point, each over the layer
+// below at the same angle round the axis (NaN where one can't be read): what
+// a bead that follows the gap is as high as (D113). It is read at one angle,
+// not over a third of a bead width, as the toolpath reads it: where a strong
+// twist against the print direction folds a seam ramp back over itself, the
+// ramp's top lies within that third beside a place whose gap is to its foot.
 function outerGaps(tp, w) {
   const gaps = [];
   const L = tp.layerStarts.length - 1;
+  const gapAt = (k, q) => tp.path[3 * q + 2] - wallByAngleAt(tp, k - 1, Math.atan2(tp.path[3 * q + 1], tp.path[3 * q]));
   for (let k = 1; k < L; k++) {
     const first = tp.layerStarts[k];
     const sx = tp.path[3 * first];
@@ -132,7 +139,9 @@ function outerGaps(tp, w) {
       const y = tp.path[3 * p + 1];
       if (Math.hypot(x - sx, y - sy) < w) continue;
       const support = supportUnder(tp, k, x, y, w);
-      if (support > -Infinity) gaps.push({ gap: tp.path[3 * p + 2] - support, layer: k, p });
+      if (support === -Infinity) continue;
+      const ends = p > first ? (gapAt(k, p - 1) + gapAt(k, p)) / 2 : NaN;
+      gaps.push({ gap: tp.path[3 * p + 2] - support, ends, layer: k, p });
     }
   }
   return gaps;
@@ -158,6 +167,29 @@ function supportUnder(tp, k, x, y, w) {
     if (Math.hypot(ax + t * dx - x, ay + t * dy - y) < w / 3) support = Math.max(support, az + t * dz);
   }
   return support;
+}
+
+// The height of layer k's outer wall at angle `a` round the axis: the
+// highest of its moves that run forward across that angle, with the move
+// onto its start and the move onto the next layer's start (the step onto a
+// seam that moved on, at the height where layer k ended), or NaN where none
+// does (a seam that moved back leaves a little of the lap to the layer above).
+function wallByAngleAt(tp, k, a) {
+  const TAU = 2 * Math.PI;
+  const turn = (q) => Math.atan2(tp.path[3 * q + 1], tp.path[3 * q]);
+  const ends = [tp.layerStarts[k], tp.layerStarts[k + 1]];
+  let best = -Infinity;
+  for (let q = Math.max(tp.layerStarts[k], 1); q <= Math.min(tp.layerStarts[k + 1], tp.pointCount - 1); q++) {
+    if (tp.kinds[q] !== KIND.outer && !ends.includes(q)) continue;
+    const a0 = turn(q - 1);
+    const span = (((turn(q) - a0) % TAU) + TAU) % TAU;
+    if (span > Math.PI) continue;
+    const da = (((a - a0) % TAU) + TAU) % TAU;
+    if (da > span + 1e-12) continue;
+    const t = span > 0 ? da / span : 0;
+    best = Math.max(best, tp.path[3 * q - 1] + t * (tp.path[3 * q + 2] - tp.path[3 * q - 1]));
+  }
+  return best === -Infinity ? NaN : best;
 }
 
 // The top of layer k's outer bead under the place (x, y): its highest point
@@ -209,17 +241,19 @@ function twistedFixed(degrees) {
   d.layers.seam = { rampPoints: 4, position: 'fixed', angleDeg: 30 };
   return d;
 }
-// A bead lower than a layer, the growing and the thinning one (D113), lies
-// in a gap as high as itself: there the gap is the bead's height, read as
-// the mean along the move ending at p (tp.heights) against the gap at p,
-// within the share of the climb one move makes. Every full bead keeps to
-// the band.
-function assertGap(tp, h, { gap, layer, p }, lo, hi) {
-  if (tp.heights[p] < h) {
-    assert.ok(Math.abs(gap - tp.heights[p]) < 0.03 * h, `layer ${layer}, point ${p}: a bead ${(tp.heights[p] / h).toFixed(2)} h high in a gap of ${(gap / h).toFixed(2)} h`);
-  } else {
+// On the body every bead is a full layer and its gap keeps to the band. Off
+// it (D113) the bead follows the gap: as high as the mean of the gaps at the
+// two ends of its move (tp.heights), less than a layer on the growing and
+// the thinning bead and more on the laps that catch up with the ramp and
+// under the rim, whose gaps keep under the band's top.
+function assertGap(tp, h, { gap, ends, layer, p }, lo, hi) {
+  const height = tp.heights[p];
+  if (height === h) {
     assert.ok(gap > lo * h - 0.05 && gap < hi * h, `layer ${layer}, point ${p}: ${(gap / h).toFixed(2)} h`);
+    return;
   }
+  if (!Number.isNaN(ends)) assert.ok(Math.abs(ends - height) < 0.03 * h, `layer ${layer}, point ${p}: a bead ${(height / h).toFixed(3)} h high in a gap of ${(ends / h).toFixed(3)} h`);
+  assert.ok(gap < hi * h, `layer ${layer}, point ${p}: ${(gap / h).toFixed(2)} h`);
 }
 for (const [name, d] of gapCases) {
   test(`${name}: every outer bead sits about one layer height on the bead below`, () => {
@@ -302,7 +336,37 @@ test('the rim stays level, and the first wall layer stands on the bed or the bas
   }
 });
 
-test('on the growing and the thinning bead, the bead is as high as the gap under it (D113)', () => {
+test('off the wall\'s body every outer bead is as high as the gap under it, and on it a full layer (D113)', () => {
+  // The growing bead, the laps that catch up with the ramp (and the body's
+  // first, over the last of them), the laps under the rim and the thinning
+  // bead: each bead's height against the gap at its move's two ends, read
+  // off the layer below's path at the same angle round the axis (outerGaps).
+  for (const [name, d, walls = 1] of [...gapCases, ...slantCases, ...starterPots, ...presets.map((p) => [p.meta.name, p, 2])]) {
+    const { design, tp } = build(d, walls);
+    const h = design.layers.layerHeightMm;
+    const first = Math.max(tp.model.baseLayers, 1);
+    const L = tp.layerStarts.length - 1;
+    const follows = (k) => k > first && (!onBody(tp.model, k) || !onBody(tp.model, k - 1));
+    let read = 0;
+    let most = 0;
+    for (const { ends, layer: k, p } of outerGaps(tp, design.layers.beadWidthMm)) {
+      if (k === first) continue;
+      if (!follows(k)) {
+        assert.equal(tp.heights[p], h, `${name}, layer ${k}: a bead on the body is a full layer`);
+        continue;
+      }
+      if (Number.isNaN(ends)) continue;
+      assert.ok(Math.abs(ends - tp.heights[p]) < 0.03 * h, `${name}, layer ${k}, point ${p}: a bead ${(tp.heights[p] / h).toFixed(3)} h high in a gap of ${(ends / h).toFixed(3)} h`);
+      most = Math.max(most, tp.heights[p] / h);
+      read += 1;
+    }
+    assert.ok(read > 50, `${name}: ${read} beads read`);
+    // The catch-up laps lay more than a layer where the gap is more.
+    if (L > first + 2 * CLIMB_LAYERS + 3) assert.ok(most > 1.15, `${name}: the highest bead off the body is ${most.toFixed(3)} h`);
+  }
+});
+
+test('on the growing and the thinning bead, the bead is as high as the gap under its middle (D113)', () => {
   for (const [name, d] of [...gapCases, ...slantCases, ...presets.map((p) => [p.meta.name, p])]) {
     const { design, tp } = build(d);
     const h = design.layers.layerHeightMm;

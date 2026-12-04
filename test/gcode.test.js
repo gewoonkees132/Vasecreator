@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { GcodeError, computePrint, emitGcode } from '../core/engine.js';
 import { beadAreaMm2, fnv1a, profileHash } from '../core/gcode.js';
+import { createWallModel, onBody } from '../core/toolpath.js';
 import { defaultPrinter, normalisePrinter } from '../core/printer.js';
 import { normaliseDesign } from '../core/design.js';
 import { cylinder, library, presets } from './support/fixtures.js';
@@ -115,11 +116,15 @@ function layerMoves(text) {
   return layers;
 }
 
-test('E per mm follows the bead height on the first and the top wall layer, and is as before on the body (D113)', () => {
+test('E per mm follows the gap under the bead off the wall\'s body, outer and inner wall, and is a full bead on the body (D113)', () => {
   const printer = defaultPrinter();
   const feed = printer.extrusion.feedDiameterMm;
-  for (const [name, design, text] of [['Classic vase', presets[0], classic], ['plain cylinder', cylinder(), gcode(cylinder())]]) {
+  const twoWalls = structuredClone(presets[0]);
+  twoWalls.finish.walls = 2;
+  const pots = [['Classic vase', presets[0], classic], ['plain cylinder', cylinder(), gcode(cylinder())], ['Classic vase, two walls', twoWalls, gcode(twoWalls)]];
+  for (const [name, design, text] of pots) {
     const d = normaliseDesign(design);
+    const m = createWallModel(d, library);
     const h = d.layers.layerHeightMm;
     const w = d.layers.beadWidthMm;
     // E per mm of a full bead, as the writer works it out.
@@ -127,48 +132,65 @@ test('E per mm follows the bead height on the first and the top wall layer, and 
     const layers = layerMoves(text);
     const L = layers.length;
     const first = Math.max(d.base.layers, 1);
-    const length = (m) => Math.hypot(m.x1 - m.x0, m.y1 - m.y0, m.z1 - m.z0);
-    const share = (m) => m.e / length(m) / full;
-    // The layer under the top, to read the gap under the top layer's beads.
-    const under = layers[L - 2].filter((m) => m.type === 'WALL-OUTER');
-    const below = (x, y) => {
+    // Off the body, and on its first layer, the bead follows the gap (toolpath.js).
+    const follows = (k) => k > first && (!onBody(m, k) || !onBody(m, k - 1));
+    const length = (mv) => Math.hypot(mv.x1 - mv.x0, mv.y1 - mv.y0, mv.z1 - mv.z0);
+    const share = (mv) => mv.e / length(mv) / full;
+    // The pot's axis on the bed, and the angle round it.
+    const cx = printer.machine.bedWidthMm / 2, cy = printer.machine.bedDepthMm / 2;
+    const angle = (x, y) => Math.atan2(y - cy, x - cx);
+    // The height of the outer wall under angle a: the layer below's moves
+    // that run forward across it, and this layer's first (the step onto a
+    // seam that moved on, at the height where the layer below ended).
+    const below = (k, a) => {
+      const under = layers[k - 1].filter((mv) => mv.type === 'WALL-OUTER');
+      const own = layers[k][0].type === 'WALL-OUTER' ? layers[k][0] : null;
       let top = -Infinity;
-      for (const m of under) {
-        const dx = m.x1 - m.x0, dy = m.y1 - m.y0;
-        const t = Math.min(Math.max(((x - m.x0) * dx + (y - m.y0) * dy) / (dx * dx + dy * dy), 0), 1);
-        if (Math.hypot(m.x0 + t * dx - x, m.y0 + t * dy - y) < w / 3) top = Math.max(top, m.z0 + t * (m.z1 - m.z0));
+      for (const mv of own ? [...under, own] : under) {
+        const a0 = angle(mv.x0, mv.y0);
+        const span = (((angle(mv.x1, mv.y1) - a0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+        const da = (((a - a0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+        if (span > Math.PI || da > span + 1e-9) continue;
+        top = Math.max(top, mv.z0 + (span > 0 ? da / span : 0) * (mv.z1 - mv.z0));
       }
       return top;
     };
     let grown = 0;
-    let thinned = 0;
+    let followed = 0;
+    let inner = 0;
     for (let k = 0; k < L; k++) {
       const start = layers[k][0];
-      for (const m of layers[k]) {
-        if (length(m) < 0.5) continue;
-        if (m.type === 'BASE') {
-          assert.ok(Math.abs(share(m) - printer.extrusion.baseFlow) < 0.005, `${name}, layer ${k}: the base's flow`);
-        } else if (m.type === 'WALL-OUTER' && k === first) {
+      const innerBelow = k > 0 ? layers[k - 1].find((mv) => mv.type === 'WALL-INNER') : null;
+      for (const mv of layers[k]) {
+        if (length(mv) < 0.5) continue;
+        if (mv.type === 'BASE') {
+          assert.ok(Math.abs(share(mv) - printer.extrusion.baseFlow) < 0.005, `${name}, layer ${k}: the base's flow`);
+        } else if (mv.type === 'WALL-OUTER' && k === first) {
           // The growing bead sits on the flat layer under it: its height is its middle's height above that.
-          const height = (m.z0 + m.z1) / 2 - first * h;
-          assert.ok(Math.abs(share(m) - height / h) < 0.02, `${name}, layer ${k}: E for ${share(m).toFixed(3)} of a bead on a bead ${(height / h).toFixed(3)} h high`);
+          const height = (mv.z0 + mv.z1) / 2 - first * h;
+          assert.ok(Math.abs(share(mv) - height / h) < 0.02, `${name}, layer ${k}: E for ${share(mv).toFixed(3)} of a bead on a bead ${(height / h).toFixed(3)} h high`);
           grown += 1;
-        } else if (m.type === 'WALL-OUTER' && k === L - 1) {
-          const x = (m.x0 + m.x1) / 2, y = (m.y0 + m.y1) / 2;
-          if (Math.hypot(x - start.x0, y - start.y0) < w) continue;
-          const top = below(x, y);
-          if (top === -Infinity) continue;
-          const height = (m.z0 + m.z1) / 2 - top;
-          assert.ok(Math.abs(share(m) - height / h) < 0.03, `${name}, layer ${k}: E for ${share(m).toFixed(3)} of a bead on a bead ${(height / h).toFixed(3)} h high`);
-          thinned += 1;
-        } else if (m.type === 'WALL-OUTER') {
-          assert.ok(Math.abs(share(m) - 1) < 0.005, `${name}, layer ${k}: E for ${share(m).toFixed(3)} of a full bead on the body`);
+        } else if (mv.type === 'WALL-OUTER' && follows(k)) {
+          if (Math.hypot((mv.x0 + mv.x1) / 2 - start.x0, (mv.y0 + mv.y1) / 2 - start.y0) < w) continue;
+          const gap = (mv.z0 - below(k, angle(mv.x0, mv.y0)) + mv.z1 - below(k, angle(mv.x1, mv.y1))) / 2;
+          if (!(gap < Infinity)) continue;
+          assert.ok(Math.abs(share(mv) - gap / h) < 0.03, `${name}, layer ${k}: E for ${share(mv).toFixed(3)} of a bead on a gap of ${(gap / h).toFixed(3)} h`);
+          followed += 1;
+        } else if (mv.type === 'WALL-OUTER') {
+          assert.ok(Math.abs(share(mv) - 1) < 0.005, `${name}, layer ${k}: E for ${share(mv).toFixed(3)} of a full bead on the body`);
+        } else if (mv.type === 'WALL-INNER' && innerBelow && mv.z0 === mv.z1) {
+          // The inner loop is level where the outer wall ended: its bead is the climb from the loop below.
+          const gap = mv.z0 - innerBelow.z0;
+          assert.ok(Math.abs(share(mv) - gap / h) < 0.005, `${name}, layer ${k}: E for ${share(mv).toFixed(3)} of an inner bead on a gap of ${(gap / h).toFixed(3)} h`);
+          inner += 1;
         }
       }
     }
-    assert.ok(grown > 20 && thinned > 20, `${name}: ${grown} growing and ${thinned} thinning beads read`);
+    assert.ok(grown > 20 && followed > 200, `${name}: ${grown} growing and ${followed} gap-following beads read`);
+    if (name.endsWith('two walls')) assert.ok(inner > 1000, `${name}: ${inner} inner beads read`);
   }
 });
+
 
 test('the origin maps the centred part onto the bed', () => {
   const xs = (text) => moves(text).map((l) => word(l, 'X')).filter((x) => x !== undefined && !Number.isNaN(x));
