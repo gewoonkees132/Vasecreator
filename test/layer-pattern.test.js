@@ -91,33 +91,48 @@ test('a 2-column in/out tile prints as an exact zigzag at ± depth, node for nod
 
 test('the seam never steps sideways: a layer starts on the row below and changes over on the ramp', () => {
   // The knit changes row every layer; the seam is fixed at u = 0, on a node.
-  // On the wall's body, where a layer climbs over the seam ramp alone: the
-  // layers over the growing bead and under the rim climb more of the lap
-  // (D113). The pot is tall enough for the range and the layer above it.
-  const { design, tp } = build(withPattern(cylinder({ height: 40, radius: 30 }), TILES.knit, { fromMm: 12, toMm: 22 }));
-  const lp = tp.model.pattern;
-  const h = design.layers.layerHeightMm;
-  const P = tp.path;
-  assert.ok(onBody(tp.model, lp.first) && onBody(tp.model, lp.last + 1));
-  const cells = design.layers.seam.rampPoints;
-  assert.ok(cells >= 2, 'the ramp spans several cells');
-  for (let i = lp.first; i <= lp.last + 1; i++) {
-    const p = tp.layerStarts[i];
-    // No bead goes sideways at the seam (it would be up to the 0.75 mm depth): the first move runs along the wall.
-    const step = Math.hypot(P[3 * p] - P[3 * p - 3], P[3 * p + 1] - P[3 * p - 2]);
-    assert.ok(step > 1, `layer ${i} starts with a step of ${step}`);
-    if (i > lp.last) continue;
-    // The climb is shared out evenly over the ramp's cells, then the layer runs flat.
-    for (let c = 1; c <= cells + 1; c++) {
-      const want = i * h + h * Math.min(c / cells, 1);
-      assert.ok(Math.abs(P[3 * (p + c - 1) + 2] - want) < 1e-9, `layer ${i}, cell ${c}`);
+  // One range runs up the whole wall, so every wall layer is read: the
+  // growing bead's, the laps that catch up with the ramp, those under the
+  // rim and the top one (D113) start on the row below with a move along the
+  // wall and lay their own row past the ramp, as the body's do. The other
+  // lies on the body, with a plain layer above it. Only on the wall's body
+  // does a layer climb over the ramp alone, so only there is the climb
+  // shared out over the ramp's cells.
+  for (const [fromMm, toMm] of [[0, 40], [12, 22]]) {
+    const { design, tp } = build(withPattern(cylinder({ height: 40, radius: 30 }), TILES.knit, { fromMm, toMm }));
+    const lp = tp.model.pattern;
+    const h = design.layers.layerHeightMm;
+    const P = tp.path;
+    const L = tp.layerStarts.length - 1;
+    const first = Math.max(design.base.layers, 1);
+    if (fromMm === 0) assert.ok(lp.first <= first && lp.last >= L - 1, `range ${lp.first}–${lp.last} of ${L} layers`);
+    else assert.ok(onBody(tp.model, lp.first) && onBody(tp.model, lp.last + 1));
+    const cells = design.layers.seam.rampPoints;
+    assert.ok(cells >= 2, 'the ramp spans several cells');
+    let body = 0;
+    for (let i = Math.max(lp.first, first); i <= Math.min(lp.last + 1, L - 1); i++) {
+      const p = tp.layerStarts[i];
+      const at = `range ${fromMm}–${toMm} mm, layer ${i}`;
+      // No bead goes sideways at the seam (it would be up to the 0.75 mm depth): the first move runs along the wall.
+      const step = Math.hypot(P[3 * p] - P[3 * p - 3], P[3 * p + 1] - P[3 * p - 2]);
+      assert.ok(step > 1, `${at} starts with a step of ${step}`);
+      if (i > lp.last) continue;
+      // Past the ramp the nodes are the layer's own row.
+      for (const { u, off } of layerPoints(design, tp, i)) {
+        const j = Math.round(u * lp.nodes) % lp.nodes;
+        if (j < cells) continue;
+        assert.ok(Math.abs(off - lp.at(i, j / lp.nodes)) < 1e-9, `${at}, node ${j}`);
+      }
+      if (!onBody(tp.model, i)) continue;
+      // The climb is shared out evenly over the ramp's cells, then the layer runs flat.
+      for (let c = 1; c <= cells + 1; c++) {
+        const want = i * h + h * Math.min(c / cells, 1);
+        assert.ok(Math.abs(P[3 * (p + c - 1) + 2] - want) < 1e-9, `${at}, cell ${c}`);
+      }
+      body += 1;
     }
-    // Past the ramp the nodes are the layer's own row.
-    for (const { u, off } of layerPoints(design, tp, i)) {
-      const j = Math.round(u * lp.nodes) % lp.nodes;
-      if (j < cells) continue;
-      assert.ok(Math.abs(off - lp.at(i, j / lp.nodes)) < 1e-9, `layer ${i}, node ${j}`);
-    }
+    assert.ok(body >= 5, `${body} layers of the range on the body`);
+    if (fromMm === 0) assert.ok(body <= L - first - 10, `${body} of ${L - first} wall layers on the body`);
   }
 });
 

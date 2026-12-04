@@ -594,18 +594,62 @@ function wallByAngle(tp, i, kind) {
   return { points, at };
 }
 
-// The outer wall at height z by angle round the axis, from the wall model
-// (the toolpath's wall points come from it): the innermost of the rows of
-// layers i − 1, i and i + 1 there, which stand beside the inner loop of layer
-// i off the wall's body (D113). No points of its own.
-function modelWall(tp, i, z) {
+// The outer wall beside the inner loop of wall layer i, read off the
+// toolpath: the outer beads of layers i − 1, i and i + 1 that reach into the
+// inner loop's height, from where the inner loop below ends to where this
+// one does (tp.layerZ). Off the wall's body (D113) the layer climbs most of
+// its lap and the bead of the layer above comes down beside its inner loop
+// there; on the body that is the layer's own ramp and flat top. Each bead is
+// read as its push, its distance from the axis less the plain wall's there
+// (the wall model's `bare` at its angle and height), and put back on the
+// plain wall at the inner loop's height and the angle read, no nearer the
+// axis than the narrowest a wall may go (m.rMin), where a deep groove on a
+// narrow neck is held. So the read leaves out what is not the Pattern's
+// push: a bead above leans with the pot and turns with a twist, as the inner
+// loop above it will; and a layer under the Pattern's range has more points
+// round than the range has nodes, so its inner loop follows a lobe or a
+// corner of the outline between two nodes of the layer above, whose straight
+// move cuts across it (up to 0.56 mm on the Drape vase's lobes). `points`
+// are those beads' angles round the axis and the wall there, `at` the
+// innermost wall of the moves between two of them across an angle (NaN
+// where none is).
+function outerBeside(tp, i) {
   const m = tp.model;
-  const rows = [i - 1, i, i + 1].filter((r) => r >= 0 && r < m.layerCount);
-  const at = (angle) => {
-    const u = m.plan.uAtAngle(angle - m.twistPerMm * z);
-    return Math.min(...rows.map((r) => m.centrePoint(u, z, r).radius));
+  const { h, layerCount: L } = m;
+  const nb = m.baseLayers;
+  const top = tp.layerZ[i];
+  const bottom = i > nb ? tp.layerZ[i - 1] : top - h;
+  const bare = (angle, z) => m.centrePoint(m.plan.uAtAngle(angle - m.twistPerMm * z), z).bare;
+  const wall = (angle, push) => Math.max(bare(angle, top) + push, m.rMin);
+  const reaches = (p) => Math.min(tp.path[3 * p + 2], top) - Math.max(tp.path[3 * p + 2] - tp.heights[p], bottom) > 0.05 * h;
+  const read = (p) => {
+    const angle = Math.atan2(tp.path[3 * p + 1], tp.path[3 * p]);
+    return [angle, Math.hypot(tp.path[3 * p], tp.path[3 * p + 1]) - bare(angle, tp.path[3 * p + 2])];
   };
-  return { points: [], at };
+  const points = [];
+  const moves = [];
+  for (let k = Math.max(i - 1, nb); k <= Math.min(i + 1, L - 1); k++) {
+    for (let p = tp.layerStarts[k]; p < tp.layerStarts[k + 1]; p++) {
+      if (tp.kinds[p] !== KIND.outer || !reaches(p)) continue;
+      const [angle, push] = read(p);
+      points.push([angle, wall(angle, push)]);
+      if (p > tp.layerStarts[k] && tp.kinds[p - 1] === KIND.outer && reaches(p - 1)) moves.push([read(p - 1), [angle, push]]);
+    }
+  }
+  const TAU = 2 * Math.PI;
+  const at = (angle) => {
+    let least = NaN;
+    for (const [[a0, q0], [a1, q1]] of moves) {
+      const span = (((a1 - a0) % TAU) + TAU) % TAU;
+      if (span > Math.PI) continue;
+      const da = (((angle - a0) % TAU) + TAU) % TAU;
+      if (da > span + 1e-12) continue;
+      const r = wall(angle, span > 0 ? q0 + (da / span) * (q1 - q0) : Math.min(q0, q1));
+      if (!(r >= least)) least = r;
+    }
+    return least;
+  };
+  return { points, at };
 }
 
 // The Patterns a person starts with, and a row of "+" under a row of "-",
@@ -638,10 +682,10 @@ for (const preset of presets) {
         // Behind the outer wall's deepest groove, at every point round the pot. The two walls'
         // points lie at other angles, and a wall read by angle between its points strays at a
         // corner: up to 0.22 mm on the Square planter's rim, where both walls are plain and lie
-        // exactly the spacing apart at each point of the outline. Off the wall's body (D113) the
-        // outer wall climbs past the inner loop's height over most of the lap, so the outer wall
-        // there is read from the wall model at that height, the rows of the layers beside it.
-        const outer = onBody(tp.model, i) ? wallByAngle(tp, i, KIND.outer) : modelWall(tp, i, tp.layerZ[i]);
+        // exactly the spacing apart at each point of the outline. The outer wall is read off the
+        // toolpath, every outer bead beside the inner loop's height (outerBeside): off the wall's
+        // body (D113) the bead of the layer above comes down beside it over most of the lap.
+        const outer = outerBeside(tp, i);
         for (const [angle, r] of outer.points) {
           assert.ok(inner.at(angle) <= r - spacing + 0.25, `${drawing}, layer ${i}: the inner wall ${(r - inner.at(angle)).toFixed(2)} mm inside the outer wall, the spacing is ${spacing} mm`);
         }
