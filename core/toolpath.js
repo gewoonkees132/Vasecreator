@@ -47,7 +47,7 @@
 // exempt from the overhang rule: that one looks at the pot before the
 // Pattern (#10). Where a run of the Pattern's beads lies more than
 // rules.supportRatio of a bead width from the bead below for more than
-// BRIDGE_BEADS bead widths along the layer, it bridges, and that is a
+// BRIDGE_BEADS bead widths along the path, it bridges, and that is a
 // warning (D43, D115; a note before, #11): markBridges reads it on the path.
 // Where the wall is too slim for the depth, so that a bead would come under
 // two bead widths from the middle, the Pattern holds back by itself, one

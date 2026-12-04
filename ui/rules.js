@@ -14,7 +14,7 @@ import { LIMITS, leanLimitDeg } from '../core/design.js';
  *
  * Bead support's finding is a warning since D115 (a note before, #11): its
  * line reads "Pattern bridges at …" where beads hang free for more than three
- * bead widths along a layer, and it counts in the chip.
+ * bead widths along the path, and it counts in the chip.
  */
 export const RULES = Object.freeze([
   {

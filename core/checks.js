@@ -9,7 +9,7 @@
 // something to fix, and 'info' is a note, something to know. The Pattern's
 // bead support is a warning (D115; a note before, #11): clay bridges a short
 // span, so only a run of beads that hangs free for more than three bead
-// widths along the layer is flagged.
+// widths along the path (over the seam too) is flagged.
 
 /** Issue bits per point (ARCHITECTURE.md). */
 export const ISSUE = Object.freeze({ overhang: 1, finePattern: 2, narrow: 4, bed: 8, support: 16, seam: 32 });
