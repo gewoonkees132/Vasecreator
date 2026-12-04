@@ -541,9 +541,10 @@ function keepMask(preview, cam, scale) {
 /**
  * Which points to draw, for a picture whose pixel of point i pixelOf(i, out)
  * writes into out: every `thin`-th wall layer or more, and at most about
- * `budget` points. See keepMask.
+ * `budget` points. See keepMask. Exported for the tests, which read which
+ * layers a thinned picture keeps.
  */
-function keepMaskAlong(preview, thin, budget, pixelOf) {
+export function keepMaskAlong(preview, thin, budget, pixelOf) {
   const pos = preview.positions, kinds = preview.kinds;
   const n = Math.min(kinds.length, Math.floor(pos.length / 3));
   const layer = layersOf(preview.layerStarts, n);
