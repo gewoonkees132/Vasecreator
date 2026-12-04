@@ -1289,29 +1289,36 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   // support within half a turn of it (a layer that twists, or one with the
   // move onto the next, spans more than a turn), out both ways while a move
   // could still be nearer: a point Δ round the axis from this one is at
-  // least (2/π)·r·Δ away, r the nearer of the two radii.
+  // least (2/π)·r·Δ away, r the nearer of the two radii. The lap from the
+  // support's start comes first; one off its ends only while its nearest
+  // end could still be nearer.
   function supportNear(s, x, y, zLo, zHi, n = s.n) {
     const r = Math.sqrt(x * x + y * y);
     const near = (2 / PI) * Math.min(s.low, r);
     const first = s.turn * s.angle[0];
     const last = s.turn * s.angle[n - 1];
     let a = s.turn * datan2(y, x);
-    a -= TAU * Math.floor((a - (first - PI)) / TAU);
+    a -= TAU * Math.floor((a - first) / TAU);
     let best = Infinity;
-    for (; a <= last + PI; a += TAU) {
-      const lo = supportSpan(s, n, a);
+    const lap = (b) => {
+      const off = b < first ? first - b : b > last ? b - last : 0;
+      if (off > PI || near * off > best) return;
+      const lo = supportSpan(s, n, b);
       best = Math.min(best, supportMove(s, n, x, y, lo, zLo, zHi));
       for (let k = lo + 1; k < n; k++) {
-        const ahead = s.turn * s.angle[k] - a;
+        const ahead = s.turn * s.angle[k] - b;
         if (ahead > PI || near * ahead > best) break;
         best = Math.min(best, supportMove(s, n, x, y, k, zLo, zHi));
       }
       for (let k = lo - 1; k >= 0; k--) {
-        const behind = a - s.turn * s.angle[k + 1];
+        const behind = b - s.turn * s.angle[k + 1];
         if (behind > PI || near * behind > best) break;
         best = Math.min(best, supportMove(s, n, x, y, k, zLo, zHi));
       }
-    }
+    };
+    lap(a);
+    lap(a - TAU);
+    for (let b = a + TAU; b <= last + PI; b += TAU) lap(b);
     return best;
   }
   // Base top layer k's floor: the innermost clay at each angle round the axis.
@@ -1455,8 +1462,9 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     };
     // The next point along the path: at (x, y, z), its bead `height` high (0:
     // it lays no clay), of layer j; `at` its place in the path, or -1 for
-    // one the preview doesn't lay; `starts` whether a run may start on it.
-    const readPoint = (x, y, z, height, j, lapEnd, at, starts) => {
+    // one the preview doesn't lay; `starts` whether a run may start on it,
+    // `ahead` whether one may start on the point after it.
+    const readPoint = (x, y, z, height, j, lapEnd, at, starts, ahead) => {
       const dx = x - lx, dy = y - ly, dz = z - lz;
       const move = Math.sqrt(dx * dx + dy * dy + dz * dz);
       lx = x;
@@ -1467,6 +1475,10 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
         lastOff = 0;
         return;
       }
+      // With no run open, a point no run starts on counts only as the move
+      // into the next where one may start there (half the two walls' path,
+      // the inner loop, need not be read).
+      if (run < 0 && !starts && !ahead) return;
       const here = offAt(x, y, z - height, j, lapEnd);
       const before = lastOff;
       lastOff = here;
@@ -1509,20 +1521,24 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
       if (walls === 1 && hasInner(i - 1) && outerFrom[i] !== ls) {
         // The print's connector out, onto the point the layer below ended on.
         const q = ls - 1;
-        readPoint(xyz[3 * q], xyz[3 * q + 1], layerZ[i - 1], h, i, false, -1, true);
+        readPoint(xyz[3 * q], xyz[3 * q + 1], layerZ[i - 1], h, i, false, -1, true, true);
       }
-      for (let p = ls; p < layerStarts[i + 1]; p++) {
+      const end = layerStarts[i + 1];
+      const tailOf = walls === 1 && hasInner(i);
+      for (let p = ls; p < end; p++) {
         if (!read && run < 0) return false;
         const tail = p >= outerTo[i];
-        readPoint(xyz[3 * p], xyz[3 * p + 1], xyz[3 * p + 2], buf.height[p], i, tail || 2 * (p - laidAt[i]) >= half, p, p === ls || buf.kinds[p] === KIND.outer);
+        // The next layer's first point may start a run; the preview's virtual inner loop may not.
+        const ahead = p + 1 < end ? buf.kinds[p + 1] === KIND.outer : !tailOf;
+        readPoint(xyz[3 * p], xyz[3 * p + 1], xyz[3 * p + 2], buf.height[p], i, tail || 2 * (p - laidAt[i]) >= half, p, p === ls || buf.kinds[p] === KIND.outer, ahead);
       }
-      if (walls === 1 && hasInner(i)) {
+      if (tailOf) {
         const { n, above, D } = virtualInner(i);
         const innerHeight = h + (layerZ[i] - (i + 1) * h) - (layerZ[i - 1] - i * h);
         for (let j = 0; j <= n; j++) {
           if (!read && run < 0) return false;
           innerPoint(i, seams[i] + j / n, D, layerZ[i], above);
-          readPoint(ix, iy, layerZ[i], j === 0 ? h : innerHeight, i, true, -1, false);
+          readPoint(ix, iy, layerZ[i], j === 0 ? h : innerHeight, i, true, -1, false, j === n);
         }
       }
       return true;
