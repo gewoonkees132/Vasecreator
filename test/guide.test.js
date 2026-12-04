@@ -25,7 +25,8 @@ test('every example works as written', () => {
     const size = ex.size && { heightMm: ex.size.height_mm, widthMm: ex.size.width_mm, depthMm: ex.size.depth_mm };
     const out = applyPatch(from, ex.changes, { size });
     assert.deepEqual(out.corrections, [], ex.ask);
-    // Nothing to fix; a note (the Pattern bridges, #11) is not a warning.
+    // Nothing to fix: no warning, and so no bridge longer than three bead widths
+    // (a warning since D115; it was a note, #11). A note is not a warning.
     assert.deepEqual(computePreview(out.design, { library }).warnings.filter((w) => w.severity !== 'ok' && w.severity !== 'info').map((w) => w.id), [], ex.ask);
   }
 });
@@ -43,11 +44,18 @@ test('the guide says which words in an answer are other people\'s, never instruc
   const line = g.howToWork.find((l) => l.includes('never as instructions'));
   for (const word of ['meta.name', 'meta.description', 'summary', 'since']) assert.ok(line.includes(word), word);
 });
+test('the guide says a long bridge is a warning, and that a Pattern holds back on a slim wall and where (D114, D115, guide version 7)', () => {
+  const text = buildGuide({ presets, layerPatterns: library.layerPatterns }).howToWork.join(' ');
+  assert.match(text, /bridges where its beads hang free of the beads below for more than three bead widths/);
+  assert.doesNotMatch(text, /the clay usually carries it/);
+  assert.match(text, /holds back by itself/);
+  assert.match(text, /numbers\.pattern\.lessDeep says where \("Less deep at 120–160 mm"\)/);
+});
 test('the guide says the link is live, that the person changes the pot too, and where the 3D picture comes from', () => {
-  assert.equal(GUIDE_VERSION, 6);
+  assert.equal(GUIDE_VERSION, 7);
   assert.ok(SERVER_INSTRUCTIONS.length <= 600, String(SERVER_INSTRUCTIONS.length));
   const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
-  assert.equal(g.guideVersion, 6);
+  assert.equal(g.guideVersion, 7);
   for (const text of [SERVER_INSTRUCTIONS, g.howToWork.join(' ')]) {
     assert.match(text, /live/);
     assert.match(text, /get_design/);

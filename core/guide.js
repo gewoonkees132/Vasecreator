@@ -18,7 +18,9 @@ import { MAX_BITMAP_CELLS } from './patterns.js';
 // the pictures Vasecreator draws itself, several in one call, and what their rulers measure (#23).
 // 5: which cell lies on the plain wall for each pattern.sits, in the editor's names, and how a drawing is kept (D127).
 // 6: numbers.pattern.fromMm is where From's layer starts, no longer its top; toMm is where To's ends, as before (D125).
-export const GUIDE_VERSION = 6;
+// 7: a Pattern that bridges for more than three bead widths is a warning, no longer a note (D115); on a wall too
+// slim for its depth a Pattern holds back by itself, and numbers.pattern.lessDeep says where (D114).
+export const GUIDE_VERSION = 7;
 
 // Sent with initialize / server/discover, so an AI knows to call get_guide.
 export const SERVER_INSTRUCTIONS = 'Vasecreator designs clay pots for 3D printing. Call get_guide once before designing: it has the design schema, the questions to ask the person, the presets and worked examples. Every pot lives in a room: start_design makes one, change_design changes it, and every answer carries corrections and warnings to fix your own work. Give the person the link from the answer: it opens the pot live, and they see every change you make. They may change the pot too, so call get_design before you change it after a pause. get_picture with pot is the real 3D view while they have the pot open.';
@@ -26,10 +28,10 @@ export const SERVER_INSTRUCTIONS = 'Vasecreator designs clay pots for 3D printin
 const HOW_TO_WORK = Object.freeze([
   'Ask the person a few questions first (questions, howToAsk). If they gave you a picture, read what you can from it and ask only what it does not answer.',
   'start_design from the preset closest to what they want, then change_design with only the fields you want to change. Send done: true when a round of changes is finished.',
-  'Read every answer: corrections say what Vasecreator changed and why, warnings say what would print badly. Fix them before you hand the pot over. notes are things to know, not to fix: where a Pattern bridges, the clay usually carries it.',
+  'Read every answer: corrections say what Vasecreator changed and why, warnings say what would print badly. Fix them before you hand the pot over; notes, when there are any, are things to know, not to fix. A Pattern bridges where its beads hang free of the beads below for more than three bead widths along a layer: make it shallower, or let its rows step less from one to the next.',
   'A pot starts without a base, open at the bottom. For a pot that holds something, set base.layers to 2 or more (in pairs), and base.hole.diameter for a hole in it.',
   'For a Pattern of your own, read drawings first. limits lists the least and the most of every setting, so you can stay inside them; a value outside is corrected, never refused.',
-  'Every answer with a pot has numbers: what the limits come to for this pot\'s bead and layers (how far it may lean, the deepest Pattern, the spacing range), its layers, and its grid (points round × layers, and the size of one cell in mm). With a Pattern, numbers.pattern is the Pattern\'s own grid. Draw to those sizes.',
+  'Every answer with a pot has numbers: what the limits come to for this pot\'s bead and layers (how far it may lean, the deepest Pattern, the spacing range), its layers, and its grid (points round × layers, and the size of one cell in mm). With a Pattern, numbers.pattern is the Pattern\'s own grid. Draw to those sizes. Where the wall is too slim for the depth you set, the Pattern holds back by itself there, so no bead comes under two bead widths from the middle: numbers.pattern.lessDeep says where ("Less deep at 120–160 mm"), and is empty where it keeps its depth.',
   'For a picture: set the size first (it sets what controls in the answer shows; size in the answer is the outer size, a little larger), then four to six points read from the outline at even heights, then compare get_picture front and side with the picture and adjust. Their rulers are in mm to the outside of the clay, as size is; the points (form.profile.knots) are the nozzle path, half a bead width inside.',
   'Hand the person the link from the answer. It opens the pot live: they see every change you make from then on, and they can change the pot too.',
   'The person may be changing the pot while you work. After a pause, call get_design before you change anything: since lists what they changed. Their changes are theirs; do not put yours back over them unless they ask.',
