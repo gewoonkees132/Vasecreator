@@ -55,6 +55,7 @@ function summarise(tp, design, warnings, started) {
     positions,
     kinds: tp.kinds,
     issues: tp.issues,
+    heights: new Float32Array(tp.heights),
     beadWidthMm: w,
     layerHeightMm: design.layers.layerHeightMm,
     warnings,

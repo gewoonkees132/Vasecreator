@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultDesign, normaliseDesign, setHeight } from '../core/design.js';
-import { KIND, MAX_POINTS_PER_LAYER, RAMP_IN_LAYERS, buildToolpath, pointsAround } from '../core/toolpath.js';
+import { KIND, MAX_POINTS_PER_LAYER, buildToolpath, onBody, pointsAround } from '../core/toolpath.js';
 import { designChecks } from '../core/checks.js';
 import { normaliseDesignReport } from '../core/corrections.js';
 import { normalisePrinter } from '../core/printer.js';
@@ -91,13 +91,14 @@ test('a 2-column in/out tile prints as an exact zigzag at ± depth, node for nod
 
 test('the seam never steps sideways: a layer starts on the row below and changes over on the ramp', () => {
   // The knit changes row every layer; the seam is fixed at u = 0, on a node.
-  // From above the ramp-in layers, which step up at the seam with no bead.
-  // Below the ramp-out layers under the rim (D68), which step up as well.
-  const { design, tp } = build(withPattern(cylinder({ height: 30, radius: 30 }), TILES.knit, { fromMm: 12, toMm: 22 }));
+  // On the wall's body, where a layer climbs over the seam ramp alone: the
+  // layers over the growing bead and under the rim climb more of the lap
+  // (D113). The pot is tall enough for the range and the layer above it.
+  const { design, tp } = build(withPattern(cylinder({ height: 40, radius: 30 }), TILES.knit, { fromMm: 12, toMm: 22 }));
   const lp = tp.model.pattern;
   const h = design.layers.layerHeightMm;
   const P = tp.path;
-  assert.ok(lp.last + 1 < tp.layerZ.length - RAMP_IN_LAYERS);
+  assert.ok(onBody(tp.model, lp.first) && onBody(tp.model, lp.last + 1));
   const cells = design.layers.seam.rampPoints;
   assert.ok(cells >= 2, 'the ramp spans several cells');
   for (let i = lp.first; i <= lp.last + 1; i++) {
@@ -152,7 +153,8 @@ test('Soften adds the same points to every gap, on a smooth curve, and counts th
 });
 
 test('columns line up on a tapered pot, with the same point count on every layer', () => {
-  // From above the base and the ramp-in layers, so only the Pattern shapes the counts.
+  // From above the base and the growing bead's layer (D113), which may start
+  // with a step onto its seam, so only the Pattern shapes the counts.
   const d = withPattern(linearDesign([[0, 25], [45, 45]]), TILES.zigzag, { fromMm: 12, toMm: 39 });
   const { design, tp } = build(d);
   const lp = tp.model.pattern;
@@ -168,7 +170,7 @@ test('columns line up on a tapered pot, with the same point count on every layer
   const n = tp.model.patternPoints;
   assert.equal(n, lp.nodes);
   const h = design.layers.layerHeightMm;
-  assert.ok(lp.first >= design.base.layers + RAMP_IN_LAYERS);
+  assert.ok(lp.first > Math.max(design.base.layers, 1));
   for (let i = lp.first; i <= lp.last; i++) {
     assert.equal(pointsAround(tp.model, i * h, (i + 1) * h).n, n, `layer ${i}`);
     assert.equal(tp.layerStarts[i + 1] - tp.layerStarts[i], n, `points on layer ${i}`);

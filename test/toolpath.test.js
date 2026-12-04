@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { leanLimitMm, normaliseDesign } from '../core/design.js';
-import { KIND, RAMP_IN_LAYERS, buildToolpath } from '../core/toolpath.js';
+import { CLIMB_LAYERS, KIND, buildToolpath, onBody } from '../core/toolpath.js';
 import { newPattern } from '../core/layer-pattern.js';
 import { TILES, cylinder, distance, library, presets, withPattern } from './support/fixtures.js';
 
@@ -51,42 +51,53 @@ for (const [name, d, walls = 1] of variants) {
       }
     }
     for (let k = 0; k < L; k++) {
+      // A layer runs from where the one below ended up to where it ends: no
+      // more than 1 + 1/CLIMB_LAYERS layers higher (D113; under the rim a
+      // layer ends above its own top, and the level top layer climbs none).
+      const from = k > 0 ? tp.layerZ[k - 1] : tp.layerZ[0] - h;
+      assert.ok(tp.layerZ[k] - from <= (1 + 1 / CLIMB_LAYERS) * h + 1e-9, `layer ${k} climbs ${((tp.layerZ[k] - from) / h).toFixed(2)} h`);
       for (let p = tp.layerStarts[k]; p < tp.layerStarts[k + 1]; p++) {
         assert.equal(tp.layerOf[p], k);
         const z = tp.path[3 * p + 2];
-        assert.ok(z <= tp.layerZ[k] + 1e-9 && z >= tp.layerZ[k] - h - 1e-9);
+        assert.ok(z <= tp.layerZ[k] + 1e-9 && z >= from - 1e-9);
       }
     }
   });
 }
 
-test('wall layers start at their seam one layer down and climb over the ramp points', () => {
+test('wall layers start where the layer below ended: the first climbs the whole lap, the body over the ramp points (D113)', () => {
   const d = cylinder({ height: 30, radius: 40, baseLayers: 2 });
   const { design, tp } = build(d);
   const h = design.layers.layerHeightMm;
   const ramp = design.layers.seam.rampPoints;
   const L = tp.layerZ.length;
-  for (let i = 2; i < L; i++) {
-    const first = tp.layerStarts[i];
+  const first = 2;
+  for (let i = first; i < L; i++) {
+    const start = tp.layerStarts[i];
     const last = tp.layerStarts[i + 1] - 1;
     const zStart = tp.layerZ[i - 1];
     const zTop = tp.layerZ[i];
-    // Over the flat base the ramp grows a quarter layer per layer, and under
-    // the rim it shrinks the same way (D68); the rest is a step up.
-    const rise = h * Math.min((i - 1) / RAMP_IN_LAYERS, (L - 1 - i) / RAMP_IN_LAYERS, 1);
-    // The previous layer ends where this one starts (same point, so it is not
-    // repeated unless the layer steps up first).
-    assert.ok(Math.abs(tp.path[3 * (first - 1) + 2] - zStart) < 1e-12);
-    const k0 = rise < h ? 0 : 1;
-    // Climbs evenly over the ramp's points (D67), then stays at the top.
-    for (let p = first; p <= last; p++) {
-      const k = k0 + p - first;
+    // The previous layer ends where this one starts (the same point, so it is
+    // not repeated): no layer steps up at its seam.
+    assert.ok(Math.abs(tp.path[3 * (start - 1) + 2] - zStart) < 1e-12);
+    const count = last - start + 1;
+    for (let p = start; p <= last; p++) {
+      const k = 1 + p - start;
       const z = tp.path[3 * p + 2];
-      assert.ok(Math.abs(z - (zTop - rise + rise * Math.min(k / ramp, 1))) < 1e-9, `layer ${i}: z ${z} at point ${k}`);
+      assert.ok(z >= tp.path[3 * p - 1] - 1e-12, `layer ${i}: z drops at point ${k}`);
+      if (i === first) {
+        // The growing bead's layer climbs evenly over the whole lap.
+        assert.ok(Math.abs(z - (zStart + (h * k) / count)) < 1e-9, `layer ${i}: z ${z} at point ${k}`);
+      } else if (i >= first + CLIMB_LAYERS && i < L - CLIMB_LAYERS - 2) {
+        // The body climbs evenly over the ramp's points (D67), then stays at the top.
+        assert.ok(Math.abs(z - (zTop - h + h * Math.min(k / ramp, 1))) < 1e-9, `layer ${i}: z ${z} at point ${k}`);
+      } else if (i === L - 1) {
+        assert.equal(z, zTop, `the top layer is level, point ${k}`);
+      }
     }
-    assert.equal(tp.path[3 * last + 2], zTop);
+    assert.ok(Math.abs(tp.path[3 * last + 2] - zTop) < 1e-12);
     // The loop is closed: it ends on its seam, above where it started.
-    assert.ok(Math.hypot(tp.path[3 * last] - tp.path[3 * (first - 1)], tp.path[3 * last + 1] - tp.path[3 * (first - 1) + 1]) < 1e-9);
+    assert.ok(Math.hypot(tp.path[3 * last] - tp.path[3 * (start - 1)], tp.path[3 * last + 1] - tp.path[3 * (start - 1) + 1]) < 1e-9);
   }
 });
 
@@ -120,21 +131,33 @@ function outerGaps(tp, w) {
       const x = tp.path[3 * p];
       const y = tp.path[3 * p + 1];
       if (Math.hypot(x - sx, y - sy) < w) continue;
-      let support = -Infinity;
-      for (let q = tp.layerStarts[Math.max(k - 2, 0)]; q < first; q++) {
-        if (tp.kinds[q] !== KIND.outer) continue;
-        if (Math.hypot(tp.path[3 * q] - x, tp.path[3 * q + 1] - y) < w / 3) support = Math.max(support, tp.path[3 * q + 2]);
-        if (q === 0 || tp.kinds[q - 1] === KIND.none) continue;
-        // The bead from q − 1 to q, at its nearest place to this point.
-        const ax = tp.path[3 * (q - 1)], ay = tp.path[3 * (q - 1) + 1], az = tp.path[3 * (q - 1) + 2];
-        const dx = tp.path[3 * q] - ax, dy = tp.path[3 * q + 1] - ay, dz = tp.path[3 * q + 2] - az;
-        const t = Math.min(Math.max(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0), 1);
-        if (Math.hypot(ax + t * dx - x, ay + t * dy - y) < w / 3) support = Math.max(support, az + t * dz);
-      }
+      const support = supportUnder(tp, k, x, y, w);
       if (support > -Infinity) gaps.push({ gap: tp.path[3 * p + 2] - support, layer: k, p });
     }
   }
   return gaps;
+}
+
+// The top of the outer bead under the place (x, y) of layer k: the highest
+// outer bead of the two layers below within a third of a bead width, at the
+// place on it nearest (x, y) in plan; −Infinity where there is none. The
+// step onto a seam that moved on (layer k's first bead, at the height where
+// the layer below ended) counts as the layer below: the end of layer k runs
+// over it.
+function supportUnder(tp, k, x, y, w) {
+  const first = tp.layerStarts[k];
+  let support = -Infinity;
+  for (let q = tp.layerStarts[Math.max(k - 2, 0)]; q <= first; q++) {
+    if (tp.kinds[q] !== KIND.outer) continue;
+    if (Math.hypot(tp.path[3 * q] - x, tp.path[3 * q + 1] - y) < w / 3) support = Math.max(support, tp.path[3 * q + 2]);
+    if (q === 0 || tp.kinds[q - 1] === KIND.none) continue;
+    // The bead from q − 1 to q, at its nearest place to this point.
+    const ax = tp.path[3 * (q - 1)], ay = tp.path[3 * (q - 1) + 1], az = tp.path[3 * (q - 1) + 2];
+    const dx = tp.path[3 * q] - ax, dy = tp.path[3 * q + 1] - ay, dz = tp.path[3 * q + 2] - az;
+    const t = Math.min(Math.max(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0), 1);
+    if (Math.hypot(ax + t * dx - x, ay + t * dy - y) < w / 3) support = Math.max(support, az + t * dz);
+  }
+  return support;
 }
 
 const gapCases = [
@@ -145,11 +168,12 @@ const gapCases = [
   ['a fixed seam twisting the other way', twistedFixed(-360)],
 ];
 // The seam turns with a slanted Pattern, up to 8° a layer either way (#19):
-// on this 3 mm bead 8° is nearly two beads a layer. The ramp is long enough
-// for the band on the wall's body; on the first and last RAMP_IN_LAYERS wall
-// layers, where the climb also grows and shrinks, the seam's turn takes it a
-// little past the band (measured: 0.59–1.75 h here, 0.62–1.39 h on the
-// presets at the standard bead), held here to 0.5–2 h.
+// on this 3 mm bead 8° is nearly two beads a layer. Before D113 the step at
+// the seam took the first and last wall layers past the band (0.66–1.88 h
+// here at 8°, 0.60–1.44 h on the presets at ±8°, on the first and last four),
+// and this test held them to 0.5–2 h. Since D113 every lap climbs from where
+// the one below ended, and every full bead keeps to the band on the whole
+// wall: 0.75–1.24 h here (the presets' ends 0.75–1.28 h, as their body).
 const slantCases = [
   ['a Pattern slanting 8° a layer', slantedCylinder(8)],
   ['a Pattern slanting −8° a layer', slantedCylinder(-8)],
@@ -168,32 +192,117 @@ function twistedFixed(degrees) {
   d.layers.seam = { rampPoints: 4, position: 'fixed', angleDeg: 30 };
   return d;
 }
+// A bead lower than a layer, the growing and the thinning one (D113), lies
+// in a gap as high as itself: there the gap is the bead's height, read as
+// the mean along the move ending at p (tp.heights) against the gap at p,
+// within the share of the climb one move makes. Every full bead keeps to
+// the band.
+function assertGap(tp, h, { gap, layer, p }, lo, hi) {
+  if (tp.heights[p] < h) {
+    assert.ok(Math.abs(gap - tp.heights[p]) < 0.03 * h, `layer ${layer}, point ${p}: a bead ${(tp.heights[p] / h).toFixed(2)} h high in a gap of ${(gap / h).toFixed(2)} h`);
+  } else {
+    assert.ok(gap > lo * h - 0.05 && gap < hi * h, `layer ${layer}, point ${p}: ${(gap / h).toFixed(2)} h`);
+  }
+}
 for (const [name, d] of gapCases) {
   test(`${name}: every outer bead sits about one layer height on the bead below`, () => {
     const { design, tp } = build(d);
     const h = design.layers.layerHeightMm;
     const gaps = outerGaps(tp, design.layers.beadWidthMm);
     assert.ok(gaps.length > 100);
-    for (const { gap, layer, p } of gaps) {
-      assert.ok(gap > (1 - 1 / RAMP_IN_LAYERS) * h - 0.05 && gap < 1.25 * h, `layer ${layer}, point ${p}: ${(gap / h).toFixed(2)} h`);
-    }
+    for (const g of gaps) assertGap(tp, h, g, 0.75, 1.25);
   });
 }
 for (const [name, d] of slantCases) {
-  test(`${name}: every outer bead sits about one layer height on the bead below, the ramp's ends a little looser`, () => {
+  test(`${name}: every outer bead sits about one layer height on the bead below, the first and last layers too (D113)`, () => {
     const { design, tp } = build(d);
     const h = design.layers.layerHeightMm;
-    const L = tp.layerStarts.length - 1;
-    const firstWall = design.base.layers;
     const gaps = outerGaps(tp, design.layers.beadWidthMm);
     assert.ok(gaps.length > 100);
-    for (const { gap, layer, p } of gaps) {
-      const ends = layer < firstWall + RAMP_IN_LAYERS + 1 || layer >= L - RAMP_IN_LAYERS - 1;
-      const [lo, hi] = ends ? [0.5, 2] : [1 - 1 / RAMP_IN_LAYERS, 1.25];
-      assert.ok(gap > lo * h - 0.05 && gap < hi * h, `layer ${layer}, point ${p}: ${(gap / h).toFixed(2)} h`);
-    }
+    for (const g of gaps) assertGap(tp, h, g, 0.75, 1.25);
   });
 }
+
+// ---------- The growing and the thinning bead (D113) ----------
+
+// Every pot above, and each preset with each starter put on as one tap puts it on.
+const starterPots = presets.flatMap((preset) => library.layerPatterns.map(({ id }) => {
+  const d = normaliseDesign(structuredClone(preset));
+  d.pattern = newPattern(d, id);
+  return [`${preset.meta.name} with ${id}`, normaliseDesign(d)];
+}));
+const everyPot = [...variants, ...gapCases, ...slantCases, ...starterPots];
+
+test('no move straight up at the seam is larger than a quarter of a layer, on any wall layer (D113)', () => {
+  for (const [name, d, walls = 1] of everyPot) {
+    const { design, tp } = build(d, walls);
+    const h = design.layers.layerHeightMm;
+    // Base layers are flat and climb with a no-clay step by design: they are not wall layers.
+    for (let p = Math.max(tp.layerStarts[tp.model.baseLayers], 1); p < tp.pointCount; p++) {
+      const up = tp.path[3 * p + 2] - tp.path[3 * p - 1];
+      const across = Math.hypot(tp.path[3 * p] - tp.path[3 * p - 3], tp.path[3 * p + 1] - tp.path[3 * p - 2]);
+      // A move without clay, or one that hardly moves sideways, is a step.
+      if (tp.kinds[p] === KIND.none || across < up / 10) {
+        assert.ok(up <= h / 4 + 1e-9, `${name}, layer ${tp.layerOf[p]}: a step straight up of ${(up / h).toFixed(2)} h`);
+      }
+    }
+  }
+});
+
+test('the rim stays level, and the first wall layer stands on the bed or the base with no gap under it (D113)', () => {
+  for (const [name, d, walls = 1] of everyPot) {
+    const { design, tp } = build(d, walls);
+    const h = design.layers.layerHeightMm;
+    const L = tp.layerStarts.length - 1;
+    // The first wall layer above a flat one: the base's top, or the first layer on the bed.
+    const first = Math.max(tp.model.baseLayers, 1);
+    assert.ok(tp.heights instanceof Float64Array, `${name}: the toolpath carries each bead's height`);
+    for (let p = tp.layerStarts[L - 1]; p < tp.layerStarts[L]; p++) {
+      if (tp.kinds[p] === KIND.outer) assert.equal(tp.path[3 * p + 2], L * h, `${name}: the top layer's bead ${p} is below the rim`);
+    }
+    // The growing bead's bottom lies on the flat layer under it all round: it grows from nothing.
+    let least = Infinity;
+    for (let p = tp.layerStarts[first]; p < tp.layerStarts[first + 1]; p++) {
+      if (tp.kinds[p] !== KIND.outer) continue;
+      const middle = (tp.path[3 * p + 2] + tp.path[3 * p - 1]) / 2;
+      const bottom = middle - tp.heights[p];
+      assert.ok(Math.abs(bottom - first * h) < 1e-9, `${name}, point ${p}: the bead's bottom is ${(bottom - first * h).toFixed(3)} mm off the layer under it`);
+      least = Math.min(least, tp.heights[p]);
+    }
+    assert.ok(least < 0.05 * h, `${name}: the first wall layer's bead starts at ${(least / h).toFixed(2)} h, not from nothing`);
+  }
+});
+
+test('on the growing and the thinning bead, the bead is as high as the gap under it (D113)', () => {
+  for (const [name, d] of [...gapCases, ...slantCases, ...presets.map((p) => [p.meta.name, p])]) {
+    const { design, tp } = build(d);
+    const h = design.layers.layerHeightMm;
+    const w = design.layers.beadWidthMm;
+    const L = tp.layerStarts.length - 1;
+    assert.ok(tp.heights instanceof Float64Array, `${name}: the toolpath carries each bead's height`);
+    let read = 0;
+    for (const k of [Math.max(tp.model.baseLayers, 1), L - 1]) {
+      const start = tp.layerStarts[k];
+      const sx = tp.path[3 * start];
+      const sy = tp.path[3 * start + 1];
+      for (let p = start + 1; p < tp.layerStarts[k + 1]; p++) {
+        if (tp.kinds[p] !== KIND.outer || tp.heights[p] >= h) continue;
+        // The gap under the middle of the bead (its height is the mean along it).
+        const x = (tp.path[3 * p] + tp.path[3 * p - 3]) / 2;
+        const y = (tp.path[3 * p + 1] + tp.path[3 * p - 2]) / 2;
+        const z = (tp.path[3 * p + 2] + tp.path[3 * p - 1]) / 2;
+        // As outerGaps: by the layer's start the end of the layer below lies beside the bead.
+        if (Math.hypot(x - sx, y - sy) < w) continue;
+        const support = supportUnder(tp, k, x, y, w);
+        if (support === -Infinity) continue;
+        const gap = z - support;
+        assert.ok(Math.abs(gap - tp.heights[p]) < 0.02 * h, `${name}, layer ${k}, point ${p}: a bead ${(tp.heights[p] / h).toFixed(3)} h high in a gap of ${(gap / h).toFixed(3)} h`);
+        read += 1;
+      }
+    }
+    assert.ok(read > 20, `${name}: ${read} beads read`);
+  }
+});
 
 test('an outward base layer starts right above where the inward one ended, on an ellipse too', () => {
   const d = structuredClone(presets[0]);
@@ -353,6 +462,20 @@ function wallByAngle(tp, i, kind) {
   return { points, at };
 }
 
+// The outer wall at height z by angle round the axis, from the wall model
+// (the toolpath's wall points come from it): the innermost of the rows of
+// layers i − 1, i and i + 1 there, which stand beside the inner loop of layer
+// i off the wall's body (D113). No points of its own.
+function modelWall(tp, i, z) {
+  const m = tp.model;
+  const rows = [i - 1, i, i + 1].filter((r) => r >= 0 && r < m.layerCount);
+  const at = (angle) => {
+    const u = m.plan.uAtAngle(angle - m.twistPerMm * z);
+    return Math.min(...rows.map((r) => m.centrePoint(u, z, r).radius));
+  };
+  return { points: [], at };
+}
+
 // The Patterns a person starts with, and a row of "+" under a row of "-",
 // whose rows have different deepest grooves.
 const smoothWallPatterns = [...library.layerPatterns.map(({ id }) => id), 'user:tile'];
@@ -377,12 +500,16 @@ for (const preset of presets) {
       let below = null;
       for (let i = nb; i < tp.layerZ.length; i++) {
         const inner = wallByAngle(tp, i, KIND.inner);
+        // The top layer has no inner loop of its own where the layer under it ends at the rim (D113).
+        if (inner.points.length === 0) continue;
         const plainInner = wallByAngle(plain, i, KIND.inner);
         // Behind the outer wall's deepest groove, at every point round the pot. The two walls'
         // points lie at other angles, and a wall read by angle between its points strays at a
         // corner: up to 0.22 mm on the Square planter's rim, where both walls are plain and lie
-        // exactly the spacing apart at each point of the outline.
-        const outer = wallByAngle(tp, i, KIND.outer);
+        // exactly the spacing apart at each point of the outline. Off the wall's body (D113) the
+        // outer wall climbs past the inner loop's height over most of the lap, so the outer wall
+        // there is read from the wall model at that height, the rows of the layers beside it.
+        const outer = onBody(tp.model, i) ? wallByAngle(tp, i, KIND.outer) : modelWall(tp, i, tp.layerZ[i]);
         for (const [angle, r] of outer.points) {
           assert.ok(inner.at(angle) <= r - spacing + 0.25, `${drawing}, layer ${i}: the inner wall ${(r - inner.at(angle)).toFixed(2)} mm inside the outer wall, the spacing is ${spacing} mm`);
         }

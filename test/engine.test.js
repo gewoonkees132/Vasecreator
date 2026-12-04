@@ -14,6 +14,11 @@ test('computePreview returns the PreviewResult contract', () => {
   assert.equal(r.positions.length, 3 * r.pointCount);
   assert.equal(r.kinds.length, r.pointCount);
   assert.equal(r.issues.length, r.pointCount);
+  // Each bead's height (D113): a full layer on the body, less on the first and top wall layers.
+  assert.ok(r.heights instanceof Float32Array);
+  assert.equal(r.heights.length, r.pointCount);
+  assert.ok(r.heights.every((v, p) => (r.kinds[p] === 0 ? v === 0 : v > 0 && v <= 5)));
+  assert.ok(r.heights.some((v) => v > 0 && v < 2.5), 'the growing and the thinning bead are thinner than a layer');
   // The standard layer (D62): 170 mm in 34 layers of 5 mm, and no base (#13).
   assert.equal(r.seamLine.length, 3 * 34);
   assert.equal(r.beadWidthMm, 8);
@@ -25,9 +30,10 @@ test('computePreview returns the PreviewResult contract', () => {
   assert.equal(typeof r.computeMs, 'number');
   assert.ok(r.kinds.every((k) => k <= 3), 'one wall in the design view');
   // Every array has its own buffer, so all can be transferred.
-  const buffers = [r.positions, r.kinds, r.issues, r.profileLine, r.seamLine].map((a) => a.buffer);
-  assert.equal(new Set(buffers).size, 5);
-  assert.ok(buffers.every((b, i) => b.byteLength === [r.positions, r.kinds, r.issues, r.profileLine, r.seamLine][i].byteLength));
+  const arrays = [r.positions, r.kinds, r.issues, r.heights, r.profileLine, r.seamLine];
+  const buffers = arrays.map((a) => a.buffer);
+  assert.equal(new Set(buffers).size, 6);
+  assert.ok(buffers.every((b, i) => b.byteLength === arrays[i].byteLength));
 });
 
 test('computePrint adds the final walls and the checks', () => {

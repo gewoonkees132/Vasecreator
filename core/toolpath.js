@@ -2,15 +2,25 @@
 // walls (research §5.1, §5.4 stages 2–6 and 5b; design §9.3, §9.4, §10).
 //
 // The path is one continuous line of beads. Layer i has its top at
-// z_i = (i + 1)·h. A wall layer starts at its seam on the layer below's height
-// and climbs one layer height over the seam ramp (a number of points, D67),
-// then runs flat back to the seam, where the next layer starts. Every bead therefore sits one layer
-// height above the bead below it, with no travel between layers (D10). The
-// exceptions are bounded: base layers are flat (rings included) and climb
-// with a short step at the seam; the first RAMP_IN_LAYERS wall layers grow
-// the ramp (gap ≥ 0.75 h) and the last as many shrink it, so the rim is level
-// (gap ≤ 1.25 h, D68); a seam that moves along the wall by up to a bead
-// width changes the gap over the ramp by at most that width / ramp length.
+// z_i = (i + 1)·h. A wall layer starts at its seam, at the height where the
+// layer below ended, and on the wall's body climbs one layer height over the
+// seam ramp (a number of points, D67), then runs flat back to the seam, where
+// the next layer starts. Every bead therefore sits one layer height above the
+// bead below it, with no travel between layers (D10). The ends grow and thin
+// the bead instead (D113, issue #18): the first wall layer above a flat one
+// (the bed's first layer, or a base) climbs the whole lap, so its bead grows
+// from nothing to a full layer with less clay where it is lower; the top
+// layer is level and its bead thins out to nothing over the layer under it,
+// which climbs the whole lap up to the rim. Between those and the ramp the
+// climb changes over CLIMB_LAYERS layers, so the gap to the bead below stays
+// between one and 1 + 1/CLIMB_LAYERS layer heights, with no step up at the
+// seam; the layers under the rim climb that much more than a layer each, to
+// take up the level top layer's, and so end above their own top (layerZ).
+// Every point carries the height of the bead ending there (heights), which
+// the G-code's flow and the preview follow. Base layers are flat (rings
+// included) and climb with a short no-clay step at the seam. A seam that
+// moves along the wall by up to a bead width changes the gap over the ramp
+// by at most that width / ramp length.
 //
 // The wall point is P = B(z, u) + D(z, u)·d̂: B the footprint outline scaled
 // by the profile radius and turned by the twist, d̂ its radial direction in
@@ -60,8 +70,13 @@ export const MAX_POINTS_PER_LAYER = 1600;
  */
 export const MAX_TOOLPATH_POINTS = 4_000_000;
 export const MAX_PREVIEW_POINTS = 2_000_000;
-/** Wall layers over which the seam ramp grows to a full layer height above a flat layer. */
-export const RAMP_IN_LAYERS = 4;
+/**
+ * Wall layers over which the climb changes between the seam ramp and a climb
+ * the whole lap long, over the growing bead and under the level top (D113).
+ * The gap to the bead below stays under 1 + 1/CLIMB_LAYERS layer heights:
+ * 1.2 h, inside the 1.25 h D68 allowed.
+ */
+export const CLIMB_LAYERS = 5;
 
 // Widest radius of the profile curve over the layer tops (and the ends).
 function widestProfileRadius(profile, H, h) {
@@ -212,11 +227,12 @@ export function createWallModel(design, library, { images } = {}) {
 }
 
 // Growable point buffer: Float64 positions (the canonical toolpath) plus
-// per-point kind, issue bits and layer index, and with a Pattern a flag for
-// the points that are its nodes.
+// per-point kind, issue bits, layer index and bead height, and with a
+// Pattern a flag for the points that are its nodes.
 class PathBuffer {
-  constructor(capacity, withNodes = false) {
+  constructor(capacity, layerHeight, withNodes = false) {
     this.n = 0;
+    this.layerHeight = layerHeight;
     this.withNodes = withNodes;
     this.alloc(Math.max(capacity, 1024));
   }
@@ -226,18 +242,21 @@ class PathBuffer {
     const kinds = new Uint8Array(capacity);
     const issues = new Uint8Array(capacity);
     const layer = new Uint16Array(capacity);
+    const height = new Float64Array(capacity);
     const node = this.withNodes ? new Uint8Array(capacity) : null;
     if (this.xyz) {
       xyz.set(this.xyz.subarray(0, this.n * 3));
       kinds.set(this.kinds.subarray(0, this.n));
       issues.set(this.issues.subarray(0, this.n));
       layer.set(this.layer.subarray(0, this.n));
+      height.set(this.height.subarray(0, this.n));
       if (node) node.set(this.node.subarray(0, this.n));
     }
-    Object.assign(this, { xyz, kinds, issues, layer, node, capacity });
+    Object.assign(this, { xyz, kinds, issues, layer, height, node, capacity });
   }
 
-  push(x, y, z, kind, issue, layer, node = 0) {
+  // `height` is the bead's (D113): a full layer unless given, none without clay.
+  push(x, y, z, kind, issue, layer, node = 0, height = this.layerHeight) {
     if (this.n === this.capacity) this.alloc(this.capacity * 2);
     const i = this.n++;
     this.xyz[3 * i] = x;
@@ -246,6 +265,7 @@ class PathBuffer {
     this.kinds[i] = kind;
     this.issues[i] = issue;
     this.layer[i] = layer;
+    this.height[i] = kind === KIND.none ? 0 : height;
     if (this.node) this.node[i] = node;
   }
 
@@ -299,13 +319,14 @@ function seamPositions(m) {
   let previous = follow;
   let column = NaN;
   for (let i = 0; i < layerCount; i++) {
-    const zStart = i === 0 ? h : i * h;
+    // Where the layer starts and ends (under the rim above its top, D113).
+    const zStart = i === 0 ? h : layerTop(m, i - 1);
     let u = follow;
     // A fixed seam on a pot that twists counter-clockwise (the print direction)
     // moves back along the wall, so each layer starts where the one below
-    // ended (buildToolpath, "Seam moved back"); taking the angle at the layer
-    // top puts those starts on the chosen angle.
-    const zSeam = m.twistPerMm > 0 ? (i + 1) * h : zStart;
+    // ended (buildToolpath, "Seam moved back"); taking the angle where the
+    // layer ends puts those starts on the chosen angle.
+    const zSeam = m.twistPerMm > 0 ? layerTop(m, i) : zStart;
     if (position === 'fixed') u = plan.uAtAngle(angle - m.twistPerMm * zSeam);
     else if (position === 'hidden') u = plan.footprint === 'rectangle' ? corner : groove(m, i, previous, w);
     if (lp?.inRange(i)) {
@@ -471,6 +492,80 @@ function holeFade(plan, a, b, inset, depth, R) {
 const HOLE_FADE_SAMPLES = 360;
 
 /**
+ * The height of wall layer i's outer wall (D113) at share θ of its lap (0
+ * at its seam, 1 back round at it) where the seam ramp is `ramp` of the way
+ * up (D67). For layers between the first wall layer above a flat one and the
+ * top; the top layer is level at its top.
+ *
+ * On the wall's body it is the ramp alone: from the layer below's top one
+ * layer height up, then level. The growing bead's layer climbs the whole
+ * lap, a layer height from the flat layer's top, and each of the next
+ * CLIMB_LAYERS layers takes the lower of the ramp and that climb raised by
+ * 1/CLIMB_LAYERS of a layer a layer, so the climb shortens back to the ramp.
+ * Under the rim, a line rising 1 + 1/CLIMB_LAYERS layer heights a lap, then
+ * one layer height over the last lap, ends exactly at the rim where the top
+ * layer starts; each layer takes the higher of its ramp and that line. On a
+ * pot too short for both, the line from the flat layer's top rising
+ * 1 + 1/CLIMB_LAYERS layers a lap caps the rim's, and the top layer steps up
+ * the rest at its seam (the seam check warns past half a layer).
+ *
+ * Each of the four shapes rises between one and 1 + 1/CLIMB_LAYERS layer
+ * heights from one layer to the next at the same θ, so the lowest and
+ * highest of them do too: the gap to the bead below stays inside that band.
+ * @param {ReturnType<typeof createWallModel>} m
+ * @returns {number} z in mm
+ */
+export function wallHeight(m, i, theta, ramp) {
+  const { h, layerCount: L } = m;
+  const first = Math.max(m.baseLayers, 1);
+  const top = L - 1;
+  const K = CLIMB_LAYERS;
+  const zTop = (i + 1) * h;
+  // The seam ramp, written as it always was, so the body prints the same bytes.
+  const ramped = zTop - h + h * ramp;
+  if (onBody(m, i)) return ramped;
+  const s = i + theta;
+  const grow = i * h + h * (theta + (i - first) / K);
+  const rim = (top + 1) * h - h * (top - s) - (h / K) * Math.max(0, top - 1 - s);
+  const cap = first * h + (1 + 1 / K) * h * (s - first);
+  return Math.max(Math.min(ramped, grow), Math.min(rim, cap));
+}
+
+/**
+ * Whether wall layer i is on the wall's body, where it climbs over the seam
+ * ramp alone: not one of the CLIMB_LAYERS layers from the growing bead's
+ * up, nor one under the rim that climbs more than a layer (wallHeight).
+ * @param {ReturnType<typeof createWallModel>} m
+ */
+export function onBody(m, i) {
+  const first = Math.max(m.baseLayers, 1);
+  return i >= first + CLIMB_LAYERS && i < m.layerCount - CLIMB_LAYERS - 2;
+}
+
+/**
+ * Where layer i's outer wall ends, back at its seam: its top, or under the
+ * rim above it (wallHeight). The next layer starts there and a second wall's
+ * inner loop runs level there.
+ * @param {ReturnType<typeof createWallModel>} m
+ */
+export function layerTop(m, i) {
+  const zTop = (i + 1) * m.h;
+  if (i < Math.max(m.baseLayers, 1) || i >= m.layerCount - 1) return zTop;
+  const end = wallHeight(m, i, 1, 1);
+  return Math.abs(end - zTop) < 1e-9 ? zTop : end;
+}
+
+/**
+ * Whether the top layer gets an inner loop of its own: not when the layer
+ * under it ends at the rim already (D113), where its inner loop is the top.
+ * @param {ReturnType<typeof createWallModel>} m
+ */
+function topHasInnerLoop(m) {
+  const top = m.layerCount - 1;
+  return top < 1 || layerTop(m, top - 1) < (top + 1) * m.h - 1e-9;
+}
+
+/**
  * Where a smooth inner wall stands on each layer (D27; the solid review §8,
  * fix 6; D123): the Pattern's push in mm it is moved by, one value a layer,
  * 0 on the base and without a Pattern. buildToolpath's inner loop and
@@ -482,7 +577,12 @@ const HOLE_FADE_SAMPLES = 360;
  * by more than a layer may lean (leanLimitMm, D101), as where a Pattern
  * starts and ends, the inner wall moves in over the layers below and back
  * out over the layers above, by at most that much a layer. The first wall
- * layer stands on the bed or the floor and needs no ramp.
+ * layer stands on the bed or the floor and needs no ramp. Off the wall's
+ * body (onBody, D113), where a layer climbs more of its lap than the ramp,
+ * the bead of the layer above comes down beside its inner loop over most of
+ * the lap, not only over the ramp, where the row changes (D60); there the
+ * inner loop stands behind that row too. The top layer has no inner loop of
+ * its own when the layer under it ends at the rim, and takes that layer's.
  * @param {ReturnType<typeof createWallModel>} m
  * @returns {Float64Array} per layer, at most the deepest push of the layer
  */
@@ -497,12 +597,24 @@ export function innerWallDepths(m) {
     const own = rowLeast(lp, i);
     // Every layer but layer 0 starts on the row below (outerLoop, D60).
     depths[i] = i > 0 ? Math.min(own, below) : own;
+    if (besideAbove(m, i)) depths[i] = Math.min(depths[i], rowLeast(lp, i + 1));
     below = own;
   }
   // Up, then down: never further out than stepLimit from the next layer.
   for (let i = nb + 1; i < L; i++) depths[i] = Math.min(depths[i], depths[i - 1] + stepLimit);
   for (let i = L - 2; i >= nb; i--) depths[i] = Math.min(depths[i], depths[i + 1] + stepLimit);
+  if (L - 2 >= nb && !topHasInnerLoop(m)) depths[L - 1] = depths[L - 2];
   return depths;
+}
+
+/**
+ * Whether the bead of the layer above comes down beside wall layer i's inner
+ * loop over most of the lap (innerWallDepths), so a second wall there keeps
+ * behind that layer's row too.
+ * @param {ReturnType<typeof createWallModel>} m
+ */
+export function besideAbove(m, i) {
+  return i >= Math.max(m.baseLayers, 1) && i + 1 < m.layerCount && !onBody(m, i);
 }
 
 /**
@@ -581,7 +693,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
 
   const around = Math.min(Math.max((profile.at(design.form.height / 2) * plan.unitPerimeter) / (w / 2), MIN_POINTS_PER_LAYER), layerCap);
   const estimate = Math.ceil((L - nb) * walls * 1.1 * around + Math.min(basePoints, 0.25 * maxPoints) + nb * 2 * layerCap);
-  const buf = new PathBuffer(estimate, !!lp);
+  const buf = new PathBuffer(estimate, h, !!lp);
   // Whether outline position u is a node of the Pattern on layer i, whose
   // nodes are turned round by the slant (#19).
   const isNode = (i, u) => {
@@ -645,14 +757,18 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   }
 
   // The outer wall (or a base ring) of layer i from u0 round to u1, n points
-  // per full turn. It starts `rise` below the layer top and climbs that much
-  // over the seam ramp (rise 0: flat at the top). The first point is not
-  // repeated when the path is already there; otherwise the move to it is
-  // `firstKind`. With `changeRow` the Pattern starts on the row of the layer
-  // below and changes to this layer's own over the same ramp (D60).
-  function outerLoop(i, u0, u1, n, rise, kind, firstKind, checkOverhang, changeRow = false) {
+  // per full turn. `climb(θ, ramp)` gives its height at share θ of the loop
+  // where the seam ramp is `ramp` of the way up (wallHeight); without one
+  // the loop is flat at the layer top. `bead(a, z)` gives the bead's height
+  // at the point a along the loop from u0 (D113); without one every bead is
+  // a full layer. A move's clay follows the mean bead height along it, and a
+  // move along which there is no bead to lay carries no clay. The first
+  // point is not repeated when the path is already there; otherwise the move
+  // to it is `firstKind`. With `changeRow` the Pattern starts on the row of
+  // the layer below and changes to this layer's own over the ramp (D60).
+  // `record` keeps each point's a and z, for the layer above's bead.
+  function outerLoop(i, u0, u1, n, climb, kind, firstKind, checkOverhang, changeRow = false, bead = null, record = null) {
     const zTop = (i + 1) * h;
-    const zLow = zTop - rise;
     const span = u1 - u0;
     const onGrid = !!lp && lp.inRange(i) && n <= MAX_POINTS_PER_LAYER;
     const count = onGrid ? gridPoints(u0, u1, n, lp.turn(i)) : Math.max(1, Math.round(n * span));
@@ -662,6 +778,8 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     const rampCells = onGrid ? patternRampCells(m) : 0;
     const rampSteps = Math.max(1, Math.min(rampPoints, Math.floor(n / 2)));
     const blend = changeRow && !!lp && (lp.inRange(i) || lp.inRange(i - 1));
+    if (record) record.count = count + 1;
+    let before = h;
     for (let j = 0; j <= count; j++) {
       const u = onGrid ? grid[j] : j === count ? u1 : u0 + (span * j) / count;
       // How far up the ramp this point is: 0 at the start, 1 from its end on.
@@ -669,13 +787,21 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
       if (j === 0) ramp = 0;
       else if (rampCells > 0) ramp = Math.min(((u - u0) * lp.nodes) / rampCells, 1);
       else ramp = Math.min(j / rampSteps, 1);
-      const z = rise > 0 ? zLow + rise * ramp : zTop;
+      const z = climb ? climb(j === count ? 1 : (u - u0) / span, ramp) : zTop;
       wallPoint(u, z, checkOverhang, i, blend ? 1 - ramp : 0);
+      const here = bead ? bead(u - u0, z) : h;
+      if (record) {
+        record.a[j] = u - u0;
+        record.z[j] = z;
+      }
       if (j === 0) {
+        before = here;
         if (buf.at(wx, wy, z)) continue;
         buf.push(wx, wy, z, buf.n === 0 ? KIND.none : firstKind, wIssue, i, wNode);
       } else {
-        buf.push(wx, wy, z, kind, wIssue, i, wNode);
+        const mean = bead ? (before + here) / 2 : h;
+        before = here;
+        buf.push(wx, wy, z, mean > 1e-9 ? kind : KIND.none, wIssue, i, wNode, mean);
       }
     }
   }
@@ -697,18 +823,21 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     seamLine[k + 2] = z;
   }
 
-  // The inner wall: flat at the layer top, `spacing` inside the outer wall.
+  // The inner wall: flat where the layer's outer wall ends (its top, or
+  // under the rim above it, D113), `spacing` inside the outer wall.
   // Smooth: moved in by `layerMinD` (innerWallDepths), behind the deepest
   // groove, so the walls never cross. Follow pattern: the outer wall moved
-  // in along the radius (D27).
-  function innerLoop(i, uS, n, layerMinD, firstKind) {
-    const zTop = (i + 1) * h;
+  // in along the radius (D27); where the layer above comes down beside it
+  // (off the wall's body, D113) it keeps behind the deeper of the two rows.
+  function innerLoop(i, uS, n, layerMinD, firstKind, zTop) {
+    const above = besideAbove(m, i);
     const floor = Math.max(rMin - spacing, w / 2);
     for (let j = 0; j <= n; j++) {
       const u = uS + j / n;
       plan.unitPoint(u, unit);
       const unitLength = Math.sqrt(unit[0] * unit[0] + unit[1] * unit[1]);
-      const D = innerWall === 'smooth' ? layerMinD : m.displacement(zTop, u, i);
+      let D = innerWall === 'smooth' ? layerMinD : m.displacement(zTop, u, i);
+      if (above && innerWall !== 'smooth') D = Math.min(D, m.displacement(zTop, u, i + 1));
       let base = profile.at(zTop);
       if (morphed) base = Math.max(base + m.morphAt(zTop, u), rMin);
       let radius = base * unitLength + D - spacing;
@@ -805,39 +934,55 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     if (outward) {
       for (let q = count - 1; q >= 0; q--) bead(q, q === count - 1 ? KIND.none : KIND.base);
       if (walls === 2) {
-        innerLoop(k, uS, n, 0, count ? KIND.base : KIND.none);
-        outerLoop(k, uS, uS + 1, n, 0, KIND.outer, KIND.connector, false);
+        innerLoop(k, uS, n, 0, count ? KIND.base : KIND.none, zTop);
+        outerLoop(k, uS, uS + 1, n, null, KIND.outer, KIND.connector, false);
       } else {
-        outerLoop(k, uS, uS + 1, n, 0, KIND.outer, count ? KIND.base : KIND.none, false);
+        outerLoop(k, uS, uS + 1, n, null, KIND.outer, count ? KIND.base : KIND.none, false);
       }
       below = null;
     } else {
-      outerLoop(k, uS, uS + 1, n, 0, KIND.outer, KIND.none, false);
-      if (walls === 2) innerLoop(k, uS, n, 0, KIND.connector);
+      outerLoop(k, uS, uS + 1, n, null, KIND.outer, KIND.none, false);
+      if (walls === 2) innerLoop(k, uS, n, 0, KIND.connector, zTop);
       for (let q = 0; q < count; q++) bead(q, KIND.base);
       below = count ? { u: fill.endU, x: buf.xyz[3 * (buf.n - 1)], y: buf.xyz[3 * (buf.n - 1) + 1] } : null;
     }
   }
 
-  // Wall layers: outer loop (ramped), then for two walls a connector in at the
-  // seam, the inner loop flat at the layer top and a connector back out to the
-  // next layer's start.
-  //   Ramp in: the layer above a flat one (the last base ring, or a sleeve's
-  //   first layer) can't climb a whole layer height over the ramp, or it would
-  //   start on the bead below with no gap. The climb grows over RAMP_IN_LAYERS
-  //   layers instead, with the rest as a step up at the seam, so the gap to
-  //   the bead below never drops under (1 − 1/RAMP_IN_LAYERS) of a layer.
-  //   Ramp out: the last RAMP_IN_LAYERS wall layers shrink the climb the same
-  //   way, so the top layer is flat and the rim level (D68); the gap never
-  //   rises over (1 + 1/RAMP_IN_LAYERS) of a layer.
+  // Wall layers: outer loop, then for two walls a connector in at the seam,
+  // the inner loop flat where the outer wall ended and a connector back out
+  // to the next layer's start.
+  //   The climb (wallHeight, D113): the first wall layer above a flat one
+  //   (the base's top, or the first layer on the bed) climbs the whole lap
+  //   with its bead growing from nothing; the top layer is level with its
+  //   bead thinning out over the layer under it, which climbs the whole lap
+  //   to the rim; the layers between change from those to the seam ramp, so
+  //   no layer steps up at its seam.
   //   Seam moved back: starting the layer behind where the one below ended
   //   would run over that layer's last beads at their own height. The layer
   //   starts where the one below ended and stops at its own seam, a little
   //   short of a full turn; the next layer covers the rest.
-  const firstRamped = Math.max(nb, 1);
+  const first = Math.max(nb, 1);
+  const top = L - 1;
+  const topInner = topHasInnerLoop(m);
+  // The outer wall of the layer under the top, point by point, and where
+  // the top layer starts on it: for the top layer's bead.
+  const under = { a: new Float64Array(MAX_POINTS_PER_LAYER + 3), z: new Float64Array(MAX_POINTS_PER_LAYER + 3), count: 0, span: 1 };
+  const turnPerMm = m.twistPerMm / TAU;
+  // The height of that layer's outer wall at a along it from its start, held at its ends.
+  const underAt = (a) => {
+    const { a: as, z: zs, count } = under;
+    if (a <= as[0]) return zs[0];
+    if (a >= as[count - 1]) return zs[count - 1];
+    let lo = 0;
+    let hi = count - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (as[mid] <= a) lo = mid; else hi = mid;
+    }
+    return zs[lo] + ((a - as[lo]) / (as[hi] - as[lo])) * (zs[hi] - zs[lo]);
+  };
   for (let i = nb; i < L; i++) {
     layerStarts[i] = buf.n;
-    layerZ[i] = (i + 1) * h;
     const uS = seams[i];
     const { n, capped, simplified: thinned } = pointsAround(m, i * h, (i + 1) * h, layerCap);
     if (thinned) simplified = true;
@@ -846,24 +991,46 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     maxD = -Infinity;
     if (i === 0) {
       markSeam(0, uS, h);
-      outerLoop(0, uS, uS + 1, n, 0, KIND.outer, KIND.none, false);
+      outerLoop(0, uS, uS + 1, n, null, KIND.outer, KIND.none, false);
     } else {
-      // The climb grows over the first RAMP_IN_LAYERS wall layers and shrinks
-      // over the last as many, so the top layer is flat (D68).
-      const grow = i < firstRamped ? 0 : Math.min((i - firstRamped + 1) / RAMP_IN_LAYERS, 1);
-      const shrink = Math.min((L - 1 - i) / RAMP_IN_LAYERS, 1);
-      const rise = h * Math.min(grow, shrink);
       let ahead = uS - seams[i - 1];
       ahead -= Math.round(ahead);
       const u0 = ahead < 0 ? uS - ahead : uS;
-      markSeam(i, u0, i * h, 1);
-      stepOnto(i, u0, i * h, buf.lastKind() === KIND.inner ? KIND.connector : KIND.outer, true);
-      outerLoop(i, u0, uS + 1, n, rise, KIND.outer, KIND.none, true, true);
+      const zStart = layerZ[i - 1];
+      markSeam(i, u0, zStart, 1);
+      // On a flat layer the step onto a seam that moved on lays nothing: there is no gap under it.
+      stepOnto(i, u0, zStart, i === first ? KIND.none : buf.lastKind() === KIND.inner ? KIND.connector : KIND.outer, true);
+      let climb = null;
+      let bead = null;
+      if (i < top) {
+        climb = (theta, ramp) => wallHeight(m, i, theta, ramp);
+        // The growing bead: from the flat layer's top up to the wall.
+        if (i === first) bead = (a, z) => Math.min(Math.max(z - first * h, 0), h);
+      } else if (top > first) {
+        // The thinning bead: from the layer under it up to the level top.
+        // The top layer starts `lead` round from where that layer ended, and
+        // that layer is `short` of a full turn where its seam moved back; a
+        // place before its start lies on the layer below it, where it
+        // starts, and one past its end on the step onto this seam, where it
+        // ends. A twist turns the layer under by the height between them.
+        const lead = Math.max(ahead, 0);
+        const short = 1 - under.span;
+        const zTop = (i + 1) * h;
+        bead = (a) => {
+          let z = underAt(lead + a - short);
+          if (turnPerMm !== 0) for (let k = 0; k < 2; k++) z = underAt(lead + a - short + turnPerMm * (zTop - z));
+          return Math.min(Math.max(zTop - z, 0), h);
+        };
+      }
+      const record = i === top - 1 ? under : null;
+      outerLoop(i, u0, uS + 1, n, climb, KIND.outer, KIND.none, true, true, bead, record);
+      if (record) under.span = uS + 1 - u0;
     }
+    layerZ[i] = layerTop(m, i);
     // A smooth inner wall stands where innerWallDepths puts it (D123).
     const innerD = innerDepths ? innerDepths[i] : minD;
     if (maxD - innerD > maxGapMm) maxGapMm = maxD - innerD;
-    if (walls === 2) innerLoop(i, uS, n, innerD, KIND.connector);
+    if (walls === 2 && (i < top || topInner)) innerLoop(i, uS, n, innerD, KIND.connector, layerZ[i]);
     if (capped) {
       cappedLayers[i] = 1;
       for (let p = start; p < buf.n; p++) buf.issues[p] |= ISSUE.finePattern;
@@ -881,6 +1048,8 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     layerOf: buf.layer.slice(0, count),
     /** 1 where a point is a node of the Pattern (D37), or null without one. */
     nodes: buf.node ? buf.node.slice(0, count) : null,
+    /** The height of the bead ending at each point in mm (D113): a layer, less on the growing and thinning bead, 0 without clay. */
+    heights: buf.height.slice(0, count),
     layerStarts,
     layerZ,
     cappedLayers,

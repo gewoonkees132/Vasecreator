@@ -4,6 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { GcodeError, computePrint, emitGcode } from '../core/engine.js';
 import { beadAreaMm2, fnv1a, profileHash } from '../core/gcode.js';
 import { defaultPrinter, normalisePrinter } from '../core/printer.js';
+import { normaliseDesign } from '../core/design.js';
 import { cylinder, library, presets } from './support/fixtures.js';
 
 const gcode = (design, printer = defaultPrinter(), onProgress) => emitGcode(design, null, printer, { library, onProgress }).join('');
@@ -88,6 +89,85 @@ test('E follows the bead volume', () => {
   assert.ok(first);
   const perMm = area / ((Math.PI * 3.1 * 3.1) / 4);
   assert.ok(perMm > 0.5 && perMm < 0.6);
+});
+
+// The moves with clay of each layer, read back from the G-code: where each
+// starts and ends, its E and the ;TYPE it is under.
+function layerMoves(text) {
+  const layers = [];
+  let layer = null;
+  let type = '';
+  let x = NaN, y = NaN, z = NaN;
+  for (const line of text.split('\n')) {
+    if (line.startsWith(';LAYER:')) layers.push(layer = []);
+    else if (line.startsWith(';TYPE:')) type = line.slice(6);
+    else if (line.startsWith('G1 ')) {
+      const nx = word(line, 'X') ?? x;
+      const ny = word(line, 'Y') ?? y;
+      const nz = word(line, 'Z') ?? z;
+      const e = word(line, 'E');
+      if (layer && e > 0 && (nx !== x || ny !== y)) layer.push({ x0: x, y0: y, z0: z, x1: nx, y1: ny, z1: nz, e, type });
+      x = nx;
+      y = ny;
+      z = nz;
+    }
+  }
+  return layers;
+}
+
+test('E per mm follows the bead height on the first and the top wall layer, and is as before on the body (D113)', () => {
+  const printer = defaultPrinter();
+  const feed = printer.extrusion.feedDiameterMm;
+  for (const [name, design, text] of [['Classic vase', presets[0], classic], ['plain cylinder', cylinder(), gcode(cylinder())]]) {
+    const d = normaliseDesign(design);
+    const h = d.layers.layerHeightMm;
+    const w = d.layers.beadWidthMm;
+    // E per mm of a full bead, as the writer works it out.
+    const full = (beadAreaMm2(w, h) * printer.extrusion.eScale) / ((Math.PI * feed * feed) / 4);
+    const layers = layerMoves(text);
+    const L = layers.length;
+    const first = Math.max(d.base.layers, 1);
+    const length = (m) => Math.hypot(m.x1 - m.x0, m.y1 - m.y0, m.z1 - m.z0);
+    const share = (m) => m.e / length(m) / full;
+    // The layer under the top, to read the gap under the top layer's beads.
+    const under = layers[L - 2].filter((m) => m.type === 'WALL-OUTER');
+    const below = (x, y) => {
+      let top = -Infinity;
+      for (const m of under) {
+        const dx = m.x1 - m.x0, dy = m.y1 - m.y0;
+        const t = Math.min(Math.max(((x - m.x0) * dx + (y - m.y0) * dy) / (dx * dx + dy * dy), 0), 1);
+        if (Math.hypot(m.x0 + t * dx - x, m.y0 + t * dy - y) < w / 3) top = Math.max(top, m.z0 + t * (m.z1 - m.z0));
+      }
+      return top;
+    };
+    let grown = 0;
+    let thinned = 0;
+    for (let k = 0; k < L; k++) {
+      const start = layers[k][0];
+      for (const m of layers[k]) {
+        if (length(m) < 0.5) continue;
+        if (m.type === 'BASE') {
+          assert.ok(Math.abs(share(m) - printer.extrusion.baseFlow) < 0.005, `${name}, layer ${k}: the base's flow`);
+        } else if (m.type === 'WALL-OUTER' && k === first) {
+          // The growing bead sits on the flat layer under it: its height is its middle's height above that.
+          const height = (m.z0 + m.z1) / 2 - first * h;
+          assert.ok(Math.abs(share(m) - height / h) < 0.02, `${name}, layer ${k}: E for ${share(m).toFixed(3)} of a bead on a bead ${(height / h).toFixed(3)} h high`);
+          grown += 1;
+        } else if (m.type === 'WALL-OUTER' && k === L - 1) {
+          const x = (m.x0 + m.x1) / 2, y = (m.y0 + m.y1) / 2;
+          if (Math.hypot(x - start.x0, y - start.y0) < w) continue;
+          const top = below(x, y);
+          if (top === -Infinity) continue;
+          const height = (m.z0 + m.z1) / 2 - top;
+          assert.ok(Math.abs(share(m) - height / h) < 0.03, `${name}, layer ${k}: E for ${share(m).toFixed(3)} of a bead on a bead ${(height / h).toFixed(3)} h high`);
+          thinned += 1;
+        } else if (m.type === 'WALL-OUTER') {
+          assert.ok(Math.abs(share(m) - 1) < 0.005, `${name}, layer ${k}: E for ${share(m).toFixed(3)} of a full bead on the body`);
+        }
+      }
+    }
+    assert.ok(grown > 20 && thinned > 20, `${name}: ${grown} growing and ${thinned} thinning beads read`);
+  }
 });
 
 test('the origin maps the centred part onto the bed', () => {
