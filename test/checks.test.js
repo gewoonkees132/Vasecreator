@@ -231,37 +231,44 @@ test('the seam warning shows on no preset, plain or with any starter put on with
 });
 
 // Free runs read the long way, as the clay lies (D115): each outer bead of a
-// Pattern's layer, or of the layer on top of it (with one wall, the step onto
-// the next layer's seam too), against every bead laid on an earlier layer at
-// the height its foot is on (its top less its height, within half a layer),
-// in plan: the layers below, the inner loop and the base's fill alike. A run
-// is where the nearest of them is more than rules.supportRatio of a bead
-// width off, followed along the path as it is laid, over the seam into the
-// next layer, with the free share of the moves in and out. The toolpath
-// reads round a window of angles, against the layer below's path, its inner
-// loop and a floor drawn from the base's top; this reads every bead.
+// Pattern's layer, or of the layer on top of it, against every bead laid on
+// a layer below at the height its foot is on (its top less its height,
+// within half a layer), in plan: the layers below, the inner loop and the
+// base's fill alike; and from half a lap on, the move onto its own layer
+// (the step onto its seam, or its first bead), which the end of the lap
+// comes round over. A run is where the nearest of them is more than
+// rules.supportRatio of a bead width off, followed along the path as it is
+// laid, with the free share of the moves in and out; with one wall it goes
+// on over the seam into the next layer, whatever that layer is, until it
+// ends. The toolpath reads round a window of angles, against the two layers
+// below's paths, inner loops and a floor drawn from the base's top; this
+// reads every bead.
 function freeRuns(tp, design) {
   const { path, kinds, layerStarts, layerOf, heights } = tp;
   const lp = tp.model.pattern;
   const h = design.layers.layerHeightMm;
   const limit = design.rules.supportRatio * design.layers.beadWidthMm + 1e-9;
   const L = layerStarts.length - 1;
-  const read = (i) => i >= Math.max(tp.model.baseLayers, 1) && i < L && (lp.inRange(i) || lp.inRange(i - 1));
-  // Clay by the height it spans, a layer at a time.
+  const read = (i) => i >= Math.max(tp.model.baseLayers, 1) && (lp.inRange(i) || lp.inRange(i - 1));
+  // Clay by the height it spans, a layer at a time, and each layer's outer beads.
   const byHeight = Array.from({ length: L + 2 }, () => []);
+  const outerCount = new Array(L).fill(0);
   const band = (z) => Math.min(Math.max(Math.floor(z / h), 0), L + 1);
-  for (let q = 1; q < kinds.length; q++) {
-    if (kinds[q] === KIND.none) continue;
+  for (let q = 0; q < kinds.length; q++) {
+    if (kinds[q] === KIND.outer) outerCount[layerOf[q]]++;
+    if (q === 0 || kinds[q] === KIND.none) continue;
     const [za, zb] = [path[3 * q - 1], path[3 * q + 2]];
     for (let b = band(Math.min(za, zb)); b <= band(Math.max(za, zb)); b++) byHeight[b].push(q);
   }
   const off = (p) => {
     const [x, y, z] = [path[3 * p], path[3 * p + 1], path[3 * p + 2]];
+    const j = layerOf[p];
     const foot = z - heights[p];
+    const lapEnd = 2 * (p - layerStarts[j]) >= outerCount[j];
     let best = Infinity;
     for (let b = band(foot - h / 2); b <= band(foot + h / 2); b++) {
       for (const q of byHeight[b]) {
-        if (!(layerOf[q] < layerOf[p] || (q < p && q === layerStarts[layerOf[p]]))) continue;
+        if (!(layerOf[q] < j || (q === layerStarts[j] && q < p && lapEnd))) continue;
         const [za, zb] = [path[3 * q - 1], path[3 * q + 2]];
         if (Math.max(za, zb) < foot - h / 2 || Math.min(za, zb) > foot + h / 2) continue;
         const [ax, ay, dx, dy] = [path[3 * q - 3], path[3 * q - 2], path[3 * q] - path[3 * q - 3], path[3 * q + 1] - path[3 * q - 2]];
@@ -280,9 +287,8 @@ function freeRuns(tp, design) {
     run = null;
   };
   for (let p = 0; p < kinds.length; p++) {
-    const i = layerOf[p];
-    const step = tp.walls === 1 && p === layerStarts[i] && read(i - 1);
-    if (kinds[p] !== KIND.outer || !(read(i) || step)) continue;
+    const carried = tp.walls === 1 && run && p === last + 1;
+    if (kinds[p] !== KIND.outer || !(read(layerOf[p]) || carried)) continue;
     // A bead that doesn't follow on from the last one read starts afresh, from the move into it.
     if (p !== last + 1) {
       end();
@@ -290,7 +296,7 @@ function freeRuns(tp, design) {
     }
     const [here, before] = [off(p), lastOff];
     const move = length(p - 1, p);
-    if (here > limit && before <= limit) run = { layer: i, length: (move * (here - limit)) / (here - before), beads: [p] };
+    if (here > limit && before <= limit) run = { layer: layerOf[p], length: (move * (here - limit)) / (here - before), beads: [p] };
     else if (here > limit) {
       run.length += move;
       run.beads.push(p);
@@ -395,18 +401,29 @@ test('a leaning bead is read against the nearest place on the bead below, betwee
 });
 
 test('bridges on a real pot: only where a run of beads hangs free past three bead widths, as the long reading finds (D115)', () => {
+  // Every starter on every preset as one tap puts it on (Inset), and Centred:
+  // 128 pots. Before review round 1 of #26 two of them differed: on the
+  // Petal bowl with Herringbone a run reached the end of the layer on top of
+  // the Pattern and stopped there, and on the Twisted column with Brick bond
+  // (Centred) the end of a lap was read off its own first bead under it.
   const classic = presets[0];
   const w = classic.layers.beadWidthMm;
-  for (const entry of library.layerPatterns) {
-    const d = shapeOnly(normaliseDesign(classic));
-    setLayerPattern(d, entry);
-    const n = normaliseDesign(d);
-    const tp = buildToolpath(n, library);
-    const runs = freeRuns(tp, n);
-    const want = runs.filter((x) => x.length > 3 * w).flatMap((x) => x.beads).sort((a, b) => a - b);
-    assert.deepEqual(supportBeads(tp), want, entry.name);
-    const found = warning(computePreview(n, { library }), 'support');
-    assert.equal(found?.severity, want.length ? 'warning' : undefined, entry.name);
+  for (const preset of presets) {
+    for (const entry of library.layerPatterns) {
+      for (const sits of ['inset', 'centre']) {
+        const d = shapeOnly(normaliseDesign(preset));
+        setLayerPattern(d, entry);
+        d.pattern.sits = sits;
+        const n = normaliseDesign(d);
+        const tp = buildToolpath(n, library);
+        const runs = freeRuns(tp, n);
+        const want = runs.filter((x) => x.length > 3 * n.layers.beadWidthMm).flatMap((x) => x.beads).sort((a, b) => a - b);
+        const name = `${preset.meta.name} with ${entry.name}, ${sits}`;
+        assert.deepEqual(supportBeads(tp), want, name);
+        const found = warning(computePreview(n, { library }), 'support');
+        assert.equal(found?.severity, want.length ? 'warning' : undefined, name);
+      }
+    }
   }
   // Knit's free runs are short (13.1 mm at most); Brick bond's mortar rows, 5.33 mm in
   // from the bricks under them and more where the wall leans in, run up to 48.2 mm.
