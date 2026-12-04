@@ -192,17 +192,14 @@ test('Softness blurs a map of your own a little at a little, and more as it grow
   }
 });
 
-test('Softness is a Gaussian blur of the map in mm, round the widest layer and up the height (D116)', () => {
-  // A cylinder 40 mm in radius, 120 mm high: its round is 2π × 40 = 251.33 mm.
-  const rows = ['09900000', '00099000', '90000099'];
-  const softnessMm = 16;
-  const sigma = softnessMm / 2;
-  const round = 2 * Math.PI * 40;
-  const m = createWallModel(normaliseDesign(withMap(cylinder({ height: 120, radius: 40, baseLayers: 0 }), rows, { strengthMm: 6, softnessMm })), library);
-  // Worked apart from the code: the sharp push (expectedPush) averaged with Gaussian weights of σ = 8 mm,
-  // round the pot (it wraps) and up it (mirrored at the foot and the rim, review round 2), summed in steps
-  // of σ / 8 out to 5σ.
-  const blurred = (u, z) => {
+/**
+ * The sharp push (expectedPush) of a map on a cylinder `radius` round and `height` high, averaged with
+ * Gaussian weights of σ round the pot (it wraps) and up it (mirrored at the foot and the rim, review
+ * round 2), summed in steps of σ / 8 out to 5σ: worked apart from the code.
+ */
+function gaussianPush(rows, strength, sigma, radius, height) {
+  const round = 2 * Math.PI * radius;
+  return (u, z) => {
     let sum = 0;
     let total = 0;
     for (let i = -40; i <= 40; i++) {
@@ -210,15 +207,57 @@ test('Softness is a Gaussian blur of the map in mm, round the widest layer and u
         const dx = (i * sigma) / 8;
         const dz = (j * sigma) / 8;
         const w = Math.exp(-(dx * dx + dz * dz) / (2 * sigma * sigma));
-        sum += w * expectedPush(rows, 6, 1, u + dx / round, mirrored((z + dz) / 120));
+        sum += w * expectedPush(rows, strength, 1, u + dx / round, mirrored((z + dz) / height));
         total += w;
       }
     }
     return sum / total;
   };
+}
+
+test('Softness is a Gaussian blur of the map in mm, round the widest layer and up the height (D116)', () => {
+  // A cylinder 40 mm in radius, 120 mm high: its round is 2π × 40 = 251.33 mm.
+  const rows = ['09900000', '00099000', '90000099'];
+  const softnessMm = 16;
+  const m = createWallModel(normaliseDesign(withMap(cylinder({ height: 120, radius: 40, baseLayers: 0 }), rows, { strengthMm: 6, softnessMm })), library);
+  const blurred = gaussianPush(rows, 6, softnessMm / 2, 40, 120);
   for (const [u, z] of [[0.1, 60], [0.3, 20], [0.55, 100], [0.9, 5], [0.02, 118], [0.99, 40]]) {
     const want = blurred(u, z);
     assert.ok(Math.abs(m.morphAt(z, u) - want) < 0.01, `u ${u}, z ${z}: ${m.morphAt(z, u)} against ${want}`);
+  }
+});
+
+// Review round 2: on a map of 64 cells the table had 3 points a cell, read straight between them, which
+// spread a small blur up to 0.83 mm of 10 wider than a Gaussian's. Its step is now a quarter of σ, down
+// to 1024 points a side, so 0s and 9s side by side, 64 round (3.93 mm each) and 64 up (1.875 mm each),
+// stay within 0.05 mm of 10 from Softness 2 mm; at 1 and 0.5 mm the 1024 points hold the step to 0.26 mm
+// round, about σ, and they come within 0.08 and 0.15 mm.
+test('Softness is a Gaussian blur on a map of 64 cells too (D116)', () => {
+  const allowed = { 0.5: 0.15, 1: 0.08, 2: 0.05, 4: 0.05 };
+  const maps = [['09'.repeat(32)], Array.from({ length: 64 }, (_, i) => String((i % 2) * 9))];
+  for (const rows of maps) {
+    // Each map changes one way only, so the Gaussian is a sum along that way, here in steps of σ / 32.
+    const sharp = rows.length === 1 ? (u, z, d) => expectedPush(rows, 10, 1, u + d / (2 * Math.PI * 40), 0.5)
+      : (u, z, d) => expectedPush(rows, 10, 1, 0, mirrored((z + d) / 120));
+    for (const softnessMm of [0.5, 1, 2, 4]) {
+      const sigma = softnessMm / 2;
+      const m = createWallModel(normaliseDesign(withMap(cylinder({ height: 120, radius: 40, baseLayers: 0 }), rows, { strengthMm: 10, softnessMm })), library);
+      let worst = 0;
+      for (let k = 0; k < 24; k++) {
+        // Points at cell middles, at their edges and between, round the pot and up it.
+        const u = (k * 0.6180339887) % 1;
+        const z = 10 + ((k * 37.3) % 100);
+        let sum = 0;
+        let total = 0;
+        for (let i = -192; i <= 192; i++) {
+          const w = Math.exp(-(i * i) / (2 * 32 * 32));
+          sum += w * sharp(u, z, (i * sigma) / 32);
+          total += w;
+        }
+        worst = Math.max(worst, Math.abs(m.morphAt(z, u) - sum / total));
+      }
+      assert.ok(worst < allowed[softnessMm], `${rows.length} × ${rows[0].length}, softness ${softnessMm} mm: ${worst} mm from the Gaussian`);
+    }
   }
 });
 

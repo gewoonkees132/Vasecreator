@@ -180,16 +180,29 @@ function widestRoundMm(design) {
 // between: a sum of tents, one a cell, that wrap round the pot and are
 // mirrored at the rim and the foot (so the blur keeps the map's average on
 // the outline; held there instead, a large softness pulled it off, by
-// 4.66 mm at Softness 300 on a map of 0s at the ends). A Gaussian blur of a tent is known in closed form,
-// so the blurred map is worked exactly at the points of a fine table and
-// read bilinearly between them. Each cell has an odd number of points, so
-// its middle is one of them, and as the softness goes to 0 the table goes
-// to the sharp map with no step. (Blurring the map's own few cells, as an
-// image's pixels are, did nothing to a small map until σ reached a quarter
-// cell, then jumped.)
+// 4.66 mm at Softness 300 on a map of 0s at the ends). A Gaussian blur of
+// a tent is known in closed form, so the blurred map is worked exactly at
+// the points of a fine table and read bilinearly between them. Each cell
+// has an odd number of points, so its middle is one of them, and as the
+// softness goes to 0 the table goes to the sharp map with no step.
+// (Blurring the map's own few cells, as an image's pixels are, did nothing
+// to a small map until σ reached a quarter cell, then jumped.) The table's
+// step is σ / 4 or finer, within 1024 points a side: a random map of 64 ×
+// 64 reads within 0.06 mm of 10 of a Gaussian at any softness, and 0s and
+// 9s side by side, 64 round a wide pot, within 0.17 mm at Softness 0.5 to
+// 2, where the 1024 points hold the step (3 points a cell, before review
+// round 2, read up to 0.83 mm off).
 
-/** About the most points a side of the softened table has. */
+/** About the fewest points a side of the softened table has. */
 const SOFT_TABLE_SIDE = 256;
+/** About the most: a table of 1024 × 1024 is 4 MB. */
+const SOFT_TABLE_MOST = 1024;
+/**
+ * Table points to σ, within SOFT_TABLE_MOST. Read bilinearly between them,
+ * the blurred map is within about 0.05 × Δ × step² / σ of the Gaussian,
+ * Δ the change of slope at a cell's middle: 0.003 × Δ × σ at this step.
+ */
+const POINTS_PER_SIGMA = 4;
 // Past 8.5 σ the Gaussian's tail is under 1e-16, so a ramp there is its own blur.
 const TAIL = 8.5;
 const INV_SQRT2 = 0.7071067811865476;
@@ -208,10 +221,44 @@ function blurredTent(s, h, sigma) {
   return (blurredRamp(s + h, sigma) - 2 * blurredRamp(s, sigma) + blurredRamp(s - h, sigma)) / h;
 }
 
-// Points a cell: the most, and odd, that keep the side within SOFT_TABLE_SIDE.
-function pointsPerCell(cells) {
-  const most = Math.max(1, Math.floor(SOFT_TABLE_SIDE / cells));
-  return most % 2 ? most : most - 1;
+// Points a cell, odd so that a cell's middle is a point: about
+// SOFT_TABLE_SIDE a side, or more, for a step of σ / POINTS_PER_SIGMA,
+// within SOFT_TABLE_MOST.
+function pointsPerCell(cells, sigmaCells) {
+  const odd = (n) => (n % 2 ? n : n - 1);
+  const least = odd(Math.max(1, Math.floor(SOFT_TABLE_SIDE / cells)));
+  const most = Math.max(least, odd(Math.floor(SOFT_TABLE_MOST / cells)));
+  const want = Math.ceil(POINTS_PER_SIGMA / sigmaCells);
+  return want <= least ? least : Math.min(most, want % 2 ? want : want + 1);
+}
+
+// A tent blurred and repeated every `period` points: at d points from its middle.
+function periodicTent(period, h, sigma) {
+  const tent = new Float64Array(period);
+  // A blur as wide as the period leaves the tent's average, h / period: the
+  // next term of its Fourier series is under e^(−2π²), 3e-9 of it.
+  if (sigma >= period) return tent.fill(h / period);
+  const reach = h + TAIL * sigma;
+  for (let d = 0; d < period; d++) {
+    let sum = 0;
+    for (let k = Math.ceil((d - reach) / period); k <= Math.floor((d + reach) / period); k++) sum += blurredTent(d - k * period, h, sigma);
+    tent[d] = sum;
+  }
+  return tent;
+}
+
+const nonzero = (w) => w > 1e-15 || w < -1e-15;
+
+// A periodic tent as weights for the points `start`, `start` + 1, … on from
+// a middle (start ≤ 0), to add up without wrapping and fold once after.
+function tentKernel(tent) {
+  const N = tent.length;
+  let reach = 0;
+  for (let d = 1; d < N; d++) if (nonzero(tent[d])) reach = Math.max(reach, Math.min(d, N - d));
+  if (2 * reach + 1 >= N) return { weights: tent, start: 0 };
+  const weights = new Float64Array(2 * reach + 1);
+  for (let t = 0; t <= 2 * reach; t++) weights[t] = tent[(t - reach + N) % N];
+  return { weights, start: -reach };
 }
 
 const softened = new Map();
@@ -229,64 +276,98 @@ function softenedLevels(rows, grid, sigmaRound, sigmaUp) {
   if (hit) return hit;
   const W = grid.columns;
   const R = grid.rows;
-  const sx = pointsPerCell(W);
-  const sy = pointsPerCell(R);
+  const v = grid.values;
+  // A map one cell wide (or high) is the same all round (or all the way up).
+  const sx = W === 1 ? 1 : pointsPerCell(W, sigmaRound * W);
+  const sy = R === 1 ? 1 : pointsPerCell(R, sigmaUp * R);
   const NX = W * sx;
   const NY = R * sy;
   // Round the pot, in table points: a column's tent blurred, d points on
   // from its middle, with the turns either side that reach it.
-  const sigmaX = sigmaRound * NX;
-  const reach = sx + TAIL * sigmaX;
-  const tent = new Float64Array(NX);
-  const reached = [];
-  for (let d = 0; d < NX; d++) {
-    let sum = 0;
-    for (let k = Math.ceil((d - reach) / NX); k <= Math.floor((d + reach) / NX); k++) sum += blurredTent(d - k * NX, sx, sigmaX);
-    tent[d] = sum;
-    if (sum > 1e-15 || sum < -1e-15) reached.push(d);
-  }
-  const round = new Float64Array(R * NX);
-  for (let r = 0; r < R; r++) {
-    for (let c = 0; c < W; c++) {
-      const v = grid.values[r * W + c];
-      if (v === 0) continue;
-      const middle = c * sx + (sx - 1) / 2;
-      for (const d of reached) round[r * NX + ((middle + d) % NX)] += v * tent[d];
-    }
-  }
+  const { weights: kernel, start } = tentKernel(periodicTent(NX, sx, sigmaRound * NX));
+  const L = kernel.length;
   // Up the pot the rows are mirrored at the rim and the foot (row −1 is row
   // 0 again, row R is row R − 1, and so on), so a blur of any size keeps
   // the map's average on the outline, as round the pot the wrap does. On
   // the sharp map this is the same as holding the top and bottom rows to
   // the rim and the foot. In table points the rim is at −0.5, so a middle
   // m has its mirror image at −1 − m, and the whole repeats every 2·NY.
-  const sigmaY = sigmaUp * NY;
-  const reachY = sy + TAIL * sigmaY;
+  // One row mirrored is the same level everywhere. Each table row keeps the
+  // map rows that reach it, and their weights.
   const period = 2 * NY;
-  const tentUp = new Float64Array(period);
-  for (let d = 0; d < period; d++) {
-    let sum = 0;
-    for (let k = Math.ceil((d - reachY) / period); k <= Math.floor((d + reachY) / period); k++) sum += blurredTent(d - k * period, sy, sigmaY);
-    tentUp[d] = sum;
-  }
+  const tentUp = periodicTent(period, sy, sigmaUp * NY);
   const tentAt = (d) => tentUp[((d % period) + period) % period];
-  const middleOf = (r) => r * sy + (sy - 1) / 2;
-  // One row mirrored is the same level everywhere.
-  const weight = (j, r) => (R === 1 ? 1 : tentAt(j - middleOf(r)) + tentAt(j + 1 + middleOf(r)));
+  const upFrom = new Int32Array(NY + 1);
+  const upRows = [];
+  const upWeights = [];
+  for (let j = 0; j < NY; j++) {
+    for (let r = 0; r < R; r++) {
+      const middle = r * sy + (sy - 1) / 2;
+      const w = R === 1 ? 1 : tentAt(j - middle) + tentAt(j + 1 + middle);
+      if (nonzero(w)) {
+        upRows.push(r);
+        upWeights.push(w);
+      }
+    }
+    upFrom[j + 1] = upRows.length;
+  }
+  // Round the pot: levels at the columns' middles, blurred into `line`.
+  const unwrapped = new Float64Array(NX + L);
+  const blurRound = (levels, at, line) => {
+    unwrapped.fill(0);
+    for (let c = 0; c < W; c++) {
+      const level = levels[at + c];
+      if (level === 0) continue;
+      const base = c * sx + (sx - 1) / 2;
+      for (let t = 0; t < L; t++) unwrapped[base + t] += level * kernel[t];
+    }
+    line.fill(0);
+    for (let k = 0; k < NX + L; k++) {
+      const i = k + start;
+      line[i < 0 ? i + NX : i >= NX ? i - NX : i] += unwrapped[k];
+    }
+  };
+  // The blur is separable: round the map's own rows and then up the table,
+  // or up the map's own columns and then round the table, whichever is less.
   const values = new Float32Array(NX * NY);
   const line = new Float64Array(NX);
-  for (let j = 0; j < NY; j++) {
-    line.fill(0);
-    for (let r = 0; r < R; r++) {
-      const w = weight(j, r);
-      if (!(w > 1e-15 || w < -1e-15)) continue;
-      for (let i = 0; i < NX; i++) line[i] += w * round[r * NX + i];
+  const upCount = upRows.length;
+  if (R * (W * L + NX) + upCount * NX <= upCount * W + NY * (W * L + NX)) {
+    const round = new Float64Array(R * NX);
+    for (let r = 0; r < R; r++) blurRound(v, r * W, round.subarray(r * NX, (r + 1) * NX));
+    for (let j = 0; j < NY; j++) {
+      line.fill(0);
+      for (let k = upFrom[j]; k < upFrom[j + 1]; k++) {
+        const w = upWeights[k];
+        const from = upRows[k] * NX;
+        for (let i = 0; i < NX; i++) line[i] += w * round[from + i];
+      }
+      values.set(line, j * NX);
     }
-    values.set(line, j * NX);
+  } else {
+    const column = new Float64Array(W);
+    for (let j = 0; j < NY; j++) {
+      column.fill(0);
+      for (let k = upFrom[j]; k < upFrom[j + 1]; k++) {
+        const w = upWeights[k];
+        const from = upRows[k] * W;
+        for (let c = 0; c < W; c++) column[c] += w * v[from + c];
+      }
+      blurRound(column, 0, line);
+      values.set(line, j * NX);
+    }
   }
   const entry = { values, width: NX, height: NY };
-  if (softened.size >= 8) softened.delete(softened.keys().next().value);
+  // The last eight kept, as a drag back and forth comes by them again, within
+  // 16 MB: a table of a small blur can be 4 MB, one of a wide blur 150 kB.
   softened.set(key, entry);
+  let bytes = 0;
+  for (const kept of softened.values()) bytes += kept.values.byteLength;
+  while (softened.size > 8 || (softened.size > 1 && bytes > 16 * 1024 * 1024)) {
+    const [oldest, kept] = softened.entries().next().value;
+    softened.delete(oldest);
+    bytes -= kept.values.byteLength;
+  }
   return entry;
 }
 
