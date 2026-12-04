@@ -160,6 +160,23 @@ function supportUnder(tp, k, x, y, w) {
   return support;
 }
 
+// The top of layer k's outer bead under the place (x, y): its highest point
+// within a third of a bead width in plan, on a bead or at its nearest place
+// along one; −Infinity where there is none.
+function topBelow(tp, k, x, y, w) {
+  let top = -Infinity;
+  for (let q = tp.layerStarts[k]; q < tp.layerStarts[k + 1]; q++) {
+    if (tp.kinds[q] !== KIND.outer) continue;
+    if (Math.hypot(tp.path[3 * q] - x, tp.path[3 * q + 1] - y) < w / 3) top = Math.max(top, tp.path[3 * q + 2]);
+    if (q === tp.layerStarts[k] || tp.kinds[q - 1] === KIND.none) continue;
+    const ax = tp.path[3 * (q - 1)], ay = tp.path[3 * (q - 1) + 1], az = tp.path[3 * (q - 1) + 2];
+    const dx = tp.path[3 * q] - ax, dy = tp.path[3 * q + 1] - ay, dz = tp.path[3 * q + 2] - az;
+    const t = Math.min(Math.max(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0), 1);
+    if (Math.hypot(ax + t * dx - x, ay + t * dy - y) < w / 3) top = Math.max(top, az + t * dz);
+  }
+  return top;
+}
+
 const gapCases = [
   ['four base layers', cylinder({ baseLayers: 4 })],
   ['a sleeve', cylinder({ baseLayers: 0 })],
@@ -260,15 +277,27 @@ test('the rim stays level, and the first wall layer stands on the bed or the bas
     for (let p = tp.layerStarts[L - 1]; p < tp.layerStarts[L]; p++) {
       if (tp.kinds[p] === KIND.outer) assert.equal(tp.path[3 * p + 2], L * h, `${name}: the top layer's bead ${p} is below the rim`);
     }
-    // The growing bead's bottom lies on the flat layer under it all round: it grows from nothing.
+    // The growing bead's bottom (the middle of its move less its height) lies
+    // on the layer under it all round, read off that layer's path: the top of
+    // its outer bead under the middle of the move. So it grows from nothing.
+    // Layer 0 on the bed stays flat with no base (D113): the issue counts the
+    // Classic vase's layer 1 as the first wall layer above a flat one.
     let least = Infinity;
-    for (let p = tp.layerStarts[first]; p < tp.layerStarts[first + 1]; p++) {
+    let read = 0;
+    const w = design.layers.beadWidthMm;
+    for (let p = tp.layerStarts[first] + 1; p < tp.layerStarts[first + 1]; p++) {
       if (tp.kinds[p] !== KIND.outer) continue;
+      const x = (tp.path[3 * p] + tp.path[3 * p - 3]) / 2;
+      const y = (tp.path[3 * p + 1] + tp.path[3 * p - 2]) / 2;
       const middle = (tp.path[3 * p + 2] + tp.path[3 * p - 1]) / 2;
+      const under = topBelow(tp, first - 1, x, y, w);
+      if (under === -Infinity) continue;
       const bottom = middle - tp.heights[p];
-      assert.ok(Math.abs(bottom - first * h) < 1e-9, `${name}, point ${p}: the bead's bottom is ${(bottom - first * h).toFixed(3)} mm off the layer under it`);
+      assert.ok(Math.abs(bottom - under) < 1e-6, `${name}, point ${p}: the bead's bottom is ${(bottom - under).toFixed(3)} mm off the layer under it`);
       least = Math.min(least, tp.heights[p]);
+      read++;
     }
+    assert.ok(read > 0.9 * (tp.layerStarts[first + 1] - tp.layerStarts[first]) / walls, `${name}: ${read} beads read`);
     assert.ok(least < 0.05 * h, `${name}: the first wall layer's bead starts at ${(least / h).toFixed(2)} h, not from nothing`);
   }
 });
