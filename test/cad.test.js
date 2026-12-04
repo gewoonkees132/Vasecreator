@@ -358,13 +358,8 @@ test('solid: a sleeve is a closed tube, its bottom a flat ring the width of the 
   assert.equal(bottom, 2 * sleeve.ringPoints, 'one flat ring of quads');
 });
 
-test('solid: two smooth walls, the inner skin follows the toolpath\'s inner wall where a Pattern starts and ends', () => {
-  // The toolpath and the solid take each layer's inner wall from one place
-  // (D123): at every layer top the inner skin is half a bead inside it.
-  const d = withStarter(presets[0], 'lib:rib-1x1@1');
-  d.finish.walls = 2;
-  d.finish.innerWall = 'smooth';
-  const design = normaliseDesign(d);
+// At every layer top the solid's inner skin is half a bead inside the toolpath's inner wall (D123).
+function innerSkinFollowsToolpath(design) {
   const tp = buildToolpath(design, library, { walls: 2 });
   const mesh = buildSolid(design, library);
   const w = design.layers.beadWidthMm;
@@ -387,20 +382,62 @@ test('solid: two smooth walls, the inner skin follows the toolpath\'s inner wall
       const x = p[3 * (start + j)];
       const y = p[3 * (start + j) + 1];
       let near = Infinity;
+      let nearR = Infinity;
       for (let s = 0; s < wall.length; s++) {
         const [ax, ay] = wall[s];
         const [bx, by] = wall[(s + 1) % wall.length];
         const dx = bx - ax, dy = by - ay;
         const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
-        near = Math.min(near, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+        const d = Math.hypot(x - ax - t * dx, y - ay - t * dy);
+        if (d < near) [near, nearR] = [d, Math.hypot(ax + t * dx, ay + t * dy)];
       }
-      // Inside the inner wall, not outside it: nearer the axis than the wall's nearest point.
-      const inside = Math.hypot(x, y) < Math.min(...wall.map(([wx, wy]) => Math.hypot(wx - x, wy - y) < 2 * w ? Math.hypot(wx, wy) : Infinity));
-      assert.ok(inside, `layer ${i}: the inner skin lies outside the toolpath's inner wall`);
+      // Inside the inner wall, not outside it: nearer the axis than the wall's nearest point
+      // (the point itself: a wall that follows the Pattern has deeper points close by).
+      assert.ok(Math.hypot(x, y) < nearR, `${design.finish.innerWall}, layer ${i}: the inner skin lies outside the toolpath's inner wall`);
       worst = Math.max(worst, Math.abs(near - w / 2));
     }
-    assert.ok(worst <= 0.5, `layer ${i}: the inner skin is ${worst.toFixed(2)} mm off half a bead inside the toolpath's inner wall`);
+    assert.ok(worst <= 0.5, `${design.finish.innerWall}, layer ${i}: the inner skin is ${worst.toFixed(2)} mm off half a bead inside the toolpath's inner wall`);
   }
+}
+
+test("solid: two smooth walls, the inner skin follows the toolpath's inner wall where a Pattern starts and ends", () => {
+  // The toolpath and the solid take each layer's inner wall from one place
+  // (D123): at every layer top the inner skin is half a bead inside it.
+  const d = withStarter(presets[0], 'lib:rib-1x1@1');
+  d.finish.walls = 2;
+  d.finish.innerWall = 'smooth';
+  innerSkinFollowsToolpath(normaliseDesign(d));
+});
+
+// The audit of 2026-12-04: since D113 the top layer has no inner loop of its own, and the highest
+// one, the layer under it, keeps behind the deeper of its own row and the top's (besideAbove). The
+// solid's top ring read the top's row alone: on the Classic vase with Knit up to the rim, 3 mm off
+// the ring under it, though both stand at that one inner loop.
+test("solid: two walls that follow the Pattern, the top ring's inner skin is the highest inner loop's (D113)", () => {
+  const d = withStarter(presets[0], 'lib:knit@1');
+  d.pattern.fromLayer = 20;
+  d.pattern.toLayer = 34;
+  d.finish.walls = 2;
+  d.finish.innerWall = 'followPattern';
+  const design = normaliseDesign(d);
+  assert.equal(design.pattern.toLayer, 34);
+  const tp = buildToolpath(design, library, { walls: 2 });
+  const L = tp.layerZ.length;
+  // The top layer lays no inner loop: the layer under it ends at the rim.
+  let topInner = 0;
+  for (let q = tp.layerStarts[L - 1]; q < tp.pointCount; q++) if (tp.kinds[q] === KIND.inner) topInner++;
+  assert.equal(topInner, 0);
+  const mesh = buildSolid(design, library);
+  const N = mesh.ringPoints;
+  const p = mesh.positions;
+  const inner = (k, j) => [p[3 * (2 * k * N + N + j)], p[3 * (2 * k * N + N + j) + 1]];
+  let most = 0;
+  for (let j = 0; j < N; j++) {
+    const [ax, ay] = inner(L - 1, j);
+    const [bx, by] = inner(L, j);
+    most = Math.max(most, Math.hypot(ax - bx, ay - by));
+  }
+  assert.ok(most < 1e-6, `the top ring's inner skin is ${most.toFixed(3)} mm off the ring under it`);
 });
 
 test('solid: the triangle budget lowers the points per ring', () => {

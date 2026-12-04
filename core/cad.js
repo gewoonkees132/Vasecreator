@@ -24,7 +24,7 @@
 // the skins are smooth, their rings at the layer tops.
 
 import { TAU, dcos, dsin, datan2 } from './math.js';
-import { besideAbove, createWallModel, innerWallDepths, layerTop, pointsAround } from './toolpath.js';
+import { besideAbove, createWallModel, innerWallDepths, layerTop, pointsAround, topHasInnerLoop } from './toolpath.js';
 
 // ---------- DXF ----------
 
@@ -250,6 +250,12 @@ export function buildSolid(design, library, { images, maxTriangles = MAX_SOLID_T
   const outerStart = [];
   const innerStart = [];
   const floor = Math.max(rMin - spacing, w / 2);
+  // The top layer lays no inner loop of its own when the layer under it ends
+  // at the rim (D113): the inner wall's top is that layer's loop, so the top
+  // ring follows it too (the audit of 2026-12-04: following the Pattern, the
+  // top ring read the top's row alone, 3 mm off on the Classic vase with
+  // Knit up to the rim). Smooth, innerWallDepths gives the top that depth.
+  const topLoopBelow = L > 1 && !topHasInnerLoop(m);
   for (let k = 0; k <= L; k++) {
     const z = k * h;
     // A slanted Pattern turns each layer's points round (#19): ring k, the
@@ -270,12 +276,13 @@ export function buildSolid(design, library, { images, maxTriangles = MAX_SOLID_T
     // height its loop runs, the layer's top or under the rim above it
     // (D113), while the ring stays at the layer's top.
     if (walls === 2) {
-      const zIn = k > 0 ? layerTop(m, layer) : z;
-      const above = !innerDepths && besideAbove(m, layer);
+      const loop = !innerDepths && topLoopBelow && layer === L - 1 ? layer - 1 : layer;
+      const zIn = k > 0 ? layerTop(m, loop) : z;
+      const above = !innerDepths && besideAbove(m, loop);
       for (let j = 0; j < N; j++) {
         // Where the layer above comes down beside the inner loop, follow keeps behind both rows.
-        const upper = above ? m.centrePoint(j / N + t, zIn, layer + 1).D : Infinity;
-        const c = m.centrePoint(j / N + t, zIn, layer);
+        const upper = above ? m.centrePoint(j / N + t, zIn, loop + 1).D : Infinity;
+        const c = m.centrePoint(j / N + t, zIn, loop);
         // Moved in along the same direction from the axis: smooth stands
         // where innerWallDepths puts the toolpath's inner wall on this
         // ring's layer, follow keeps the pattern (D27).

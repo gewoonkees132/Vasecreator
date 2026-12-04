@@ -309,8 +309,9 @@ function holdBack(m) {
   // The room for the Pattern at u, height z: how far in from the wall the
   // deepest bead may go, 0 where the wall is at rMin or within the slack of
   // it. -1 where the shape is narrow already, as centrePoint reads it: the
-  // Pattern can't help there, and that place doesn't count.
-  const roomAt = (u, z) => {
+  // Pattern can't help there, and that place doesn't count. `less` is what
+  // an inner loop needs more than the outer wall (innerLess).
+  const roomAt = (u, z, less = 0) => {
     plan.unitPoint(u, unit);
     const unitLength = Math.sqrt(unit[0] * unit[0] + unit[1] * unit[1]);
     let base = profile.at(z);
@@ -318,7 +319,7 @@ function holdBack(m) {
       base += m.morphAt(z, u);
       if (base < rMin) return -1;
     }
-    const room = base * unitLength - rMin;
+    const room = base * unitLength - rMin - less;
     if (room < -1e-9) return -1;
     return Math.max(room - HOLD_SLACK_MM, 0);
   };
@@ -353,6 +354,14 @@ function holdBack(m) {
   // the Pattern's own points is slimmer.
   const walls2 = design.finish.walls === 2;
   const smooth = walls2 && design.finish.innerWall === 'smooth';
+  // An inner loop lies `spacing` inside the wall and may come in to
+  // max(rMin − spacing, w / 2) (innerPoint): to rMin less the spacing, as
+  // the outer wall to rMin, until the walls are more than 1.5 bead widths
+  // apart; past that to half a bead, so it needs this much more room than
+  // the outer wall (the audit of 2026-12-04: walls 20 mm apart on a
+  // cylinder of radius 30 left Knit's inner loops narrow in the print).
+  const spacing = design.finish.wallSpacingMm;
+  const innerLess = Math.max(rMin - spacing, m.w / 2) - (rMin - spacing);
   const cap = layerCapOf(m, 2, MAX_TOOLPATH_POINTS);
   const topInner = topHasInnerLoop(m);
   const hasLoop = (j) => j >= nb && j <= top && (j < top || topInner);
@@ -362,11 +371,11 @@ function holdBack(m) {
     const fit = (i, j) => {
       if (!hasLoop(j)) return;
       const z = layerTop(m, j);
-      if (roomy(z, z, reach[i])) return;
+      if (roomy(z, z, reach[i] + innerLess)) return;
       const { n } = pointsAround(m, j * h, (j + 1) * h, cap);
       for (let k = 0; k < n; k++) {
         const u = seams[j] + k / n;
-        const room = roomAt(u, z);
+        const room = roomAt(u, z, innerLess);
         const r = reachAt(i, u);
         if (room >= 0 && r > 0) shares[i] = Math.min(shares[i], room / r);
       }
@@ -389,10 +398,10 @@ function holdBack(m) {
     for (let j = nb; j <= top; j++) {
       if (!hasLoop(j)) continue;
       const z = layerTop(m, j);
-      if (roomy(z, z, most)) continue;
+      if (roomy(z, z, most + innerLess)) continue;
       const { n } = pointsAround(m, j * h, (j + 1) * h, cap);
       for (let k = 0; k < n; k++) {
-        const room = roomAt(seams[j] + k / n, z);
+        const room = roomAt(seams[j] + k / n, z, innerLess);
         if (room >= 0 && room < loopRoom[j]) loopRoom[j] = room;
       }
       any = true;
@@ -430,8 +439,13 @@ function holdBack(m) {
   }
 
   // The outer wall, from the layer above the range down: each point's room,
-  // and how far in the layer's own row and the row below reach there.
-  const most = MAX_POINTS_PER_LAYER + 4;
+  // and how far in the layer's own row and the row below reach there. Read
+  // at the points the preview and the print lay, each as many a layer as its
+  // point budget allows (layerCapOf): MAX_POINTS_PER_LAYER on any usual pot,
+  // fewer on one of thousands of layers, where Soften's curve dips between
+  // the points of one layout and not the other (the audit of 2026-12-04).
+  const caps = [...new Set([layerCapOf(m, 1, MAX_PREVIEW_POINTS), layerCapOf(m, design.finish.walls, MAX_TOOLPATH_POINTS)])];
+  const most = caps.length * (MAX_POINTS_PER_LAYER + 4);
   const pRoom = new Float64Array(most);
   const pOwn = new Float64Array(most);
   const pBelow = new Float64Array(most);
@@ -446,14 +460,7 @@ function holdBack(m) {
     const u0 = ahead < 0 ? seams[i] - ahead : seams[i];
     const u1 = seams[i] + 1;
     const span = u1 - u0;
-    const { n } = pointsAround(m, i * h, (i + 1) * h);
-    const onGrid = lp.inRange(i) && n <= MAX_POINTS_PER_LAYER;
     const off = lp.turn(i);
-    const rampCells = onGrid ? patternRampCells(m) : 0;
-    const rampSteps = Math.max(1, Math.min(rampPoints, Math.floor(n / 2)));
-    const gFirst = Math.floor((u0 - off) * n + 1e-7) + 1;
-    const gEnd = (u1 - off) * n - 1e-7;
-    const count = onGrid ? Math.max(0, Math.ceil(gEnd) - gFirst) + 1 : Math.max(1, Math.round(n * span));
     let c = 0;
     const visit = (u, z, share) => {
       // A ramp's last point is on its own row, whatever the rounding says.
@@ -463,15 +470,24 @@ function holdBack(m) {
       pBelow[c] = below * reachAt(i - 1, u);
       c++;
     };
-    visit(u0, z0, 1);
-    for (let j = 0; j <= count; j++) {
-      const u = onGrid ? (j === 0 ? u0 : j === count ? u1 : (gFirst + j - 1) / n + off) : j === count ? u1 : u0 + (span * j) / count;
-      let ramp = 1;
-      if (j === 0) ramp = 0;
-      else if (rampCells > 0) ramp = Math.min(((u - u0) * lp.nodes) / rampCells, 1);
-      else ramp = Math.min(j / rampSteps, 1);
-      const z = i < top ? wallHeight(m, i, j === count ? 1 : (u - u0) / span, ramp) : (i + 1) * h;
-      visit(u, z, 1 - ramp);
+    for (const layerCap of caps) {
+      const { n } = pointsAround(m, i * h, (i + 1) * h, layerCap);
+      const onGrid = lp.inRange(i) && n <= MAX_POINTS_PER_LAYER;
+      const rampCells = onGrid ? patternRampCells(m) : 0;
+      const rampSteps = Math.max(1, Math.min(rampPoints, Math.floor(n / 2)));
+      const gFirst = Math.floor((u0 - off) * n + 1e-7) + 1;
+      const gEnd = (u1 - off) * n - 1e-7;
+      const count = onGrid ? Math.max(0, Math.ceil(gEnd) - gFirst) + 1 : Math.max(1, Math.round(n * span));
+      visit(u0, z0, 1);
+      for (let j = 0; j <= count; j++) {
+        const u = onGrid ? (j === 0 ? u0 : j === count ? u1 : (gFirst + j - 1) / n + off) : j === count ? u1 : u0 + (span * j) / count;
+        let ramp = 1;
+        if (j === 0) ramp = 0;
+        else if (rampCells > 0) ramp = Math.min(((u - u0) * lp.nodes) / rampCells, 1);
+        else ramp = Math.min(j / rampSteps, 1);
+        const z = i < top ? wallHeight(m, i, j === count ? 1 : (u - u0) / span, ramp) : (i + 1) * h;
+        visit(u, z, 1 - ramp);
+      }
     }
     // The layer's own share first, as if the row below took no room; then
     // the row below's, from what is left.
@@ -846,7 +862,7 @@ export function layerTop(m, i) {
  * under it ends at the rim already (D113), where its inner loop is the top.
  * @param {ReturnType<typeof createWallModel>} m
  */
-function topHasInnerLoop(m) {
+export function topHasInnerLoop(m) {
   const top = m.layerCount - 1;
   return top < 1 || layerTop(m, top - 1) < (top + 1) * m.h - 1e-9;
 }
