@@ -330,6 +330,16 @@ test('a refused map says why, and the Morph with it (D116)', () => {
   assert.equal(reason('waves', map(['09'])), 'a map of your own goes under an id that starts with "map:"');
   assert.equal(reason('map:a', { kind: 'recipe', recipe: { kind: 'bitmap', rows: ['+-'] } }), 'a drawing of your own goes under an id that starts with "user:"');
   assert.equal(reason('map:a', { kind: 'bitmap', rows: ['09'] }), 'a map of your own is { "kind": "levels", "name": …, "rows": [...] }');
+  // Review round 2: something not an object under a map: id is told a map's shape, not a drawing's.
+  for (const entry of [null, 'x', 5, ['09']]) {
+    assert.equal(reason('map:a', entry), 'an entry of assets is an object: { "kind": "levels", "name": …, "rows": [...] }', JSON.stringify(entry));
+  }
+  assert.equal(reason('user:a', null), 'an entry of assets is an object: { "kind": "recipe", "name": …, "recipe": … }');
+  const nothing = applyPatch(normaliseDesign(presets[0]), { assets: { 'map:x': null }, form: { morph: { map: 'map:x' } } });
+  assert.deepEqual(nothing.corrections.map((c) => [c.path, c.reason]).sort(), [
+    ['assets.map:x', 'an entry of assets is an object: { "kind": "levels", "name": …, "rows": [...] }'],
+    ['form.morph', 'its map was refused; the correction at assets.map:x says why'],
+  ]);
   // 64 × 64 is the most, and is kept.
   const big = Array.from({ length: 64 }, (_, r) => Array.from({ length: 64 }, (_, c) => String((r + c) % 10)).join(''));
   assert.deepEqual(normaliseDesignReport({ assets: { 'map:big': map(big) }, form: { morph: { map: 'map:big' } } }).corrections, []);

@@ -227,7 +227,11 @@ const assetName = (name, fallback) => (typeof name === 'string' && name.trim() ?
  * @returns {string | null}
  */
 export function assetFault(key, entry) {
-  if (!isObject(entry)) return 'an entry of assets is an object: { "kind": "recipe", "name": …, "recipe": … }';
+  // Under a map: id the shape asked for is a map's (D116, review round 2), else a drawing's.
+  if (!isObject(entry)) {
+    return isOwnMap(key) ? 'an entry of assets is an object: { "kind": "levels", "name": …, "rows": [...] }'
+      : 'an entry of assets is an object: { "kind": "recipe", "name": …, "recipe": … }';
+  }
   if (key.length > 80) return 'an id is at most 80 characters';
   if (entry.kind === 'recipe') {
     if (!key.startsWith('user:') || key.length <= 5) return 'a drawing of your own goes under an id that starts with "user:"';
