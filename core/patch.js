@@ -134,7 +134,9 @@ export function applyPatch(design, partial, { size } = {}) {
   }
   const report = normaliseDesignReport(asked);
   const leaves = leafPaths(partial);
-  const corrections = [...kept, ...report.corrections.filter((c) => askedBy(c.path, leaves))];
+  // A Morph this change did not name but took away (its map, sent again and refused) is said too,
+  // so the AI knows it went (D116, review round 1).
+  const corrections = [...kept, ...report.corrections.filter((c) => askedBy(c.path, leaves) || c.path === 'form.morph')];
   if (!size) return { design: report.design, corrections };
 
   const sized = cloneDesign(report.design);

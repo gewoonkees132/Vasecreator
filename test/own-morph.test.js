@@ -270,16 +270,53 @@ test('a refused map says why, and the Morph with it (D116)', () => {
   // 64 × 64 is the most, and is kept.
   const big = Array.from({ length: 64 }, (_, r) => Array.from({ length: 64 }, (_, c) => String((r + c) % 10)).join(''));
   assert.deepEqual(normaliseDesignReport({ assets: { 'map:big': map(big) }, form: { morph: { map: 'map:big' } } }).corrections, []);
-  // A Morph whose map is refused goes too, and says what it needs.
+  // A Morph whose map is refused goes too, and points to the map's own correction (review round 1).
   const both = normaliseDesignReport({ assets: { 'map:a': map(['09', '9']) }, form: { morph: { map: 'map:a', strengthMm: 5 } } });
   assert.equal(both.design.form.morph, null);
   assert.deepEqual(both.corrections.map(correctionText), [
     'Asked Drawings, maps and images {"kind":"levels","name":"M","rows":["09","9"]}, made nothing: row 1 has 2 levels, row 2 has 1: every row needs the same number',
-    'Asked Morph {"map":"map:a","strengthMm":5}, made nothing: a map of your own needs its levels in assets under the same id',
+    'Asked Morph {"map":"map:a","strengthMm":5}, made nothing: its map was refused; the correction at assets.map:a says why',
   ]);
+  // Rows that only look like digits are refused the same way (the reviewer's: spaces, Arabic-Indic and full-width digits).
+  for (const rows of [['  09'], ['0\u0663'], ['\uff109']]) {
+    const report = normaliseDesignReport({ assets: { 'map:a': map(rows) }, form: { morph: { map: 'map:a' } } });
+    assert.equal(report.corrections.find((c) => c.path === 'form.morph')?.reason, 'its map was refused; the correction at assets.map:a says why', rows[0]);
+  }
+  // So is the 33rd entry of assets: refused for the cap, and the Morph says so.
+  const full = Object.fromEntries(Array.from({ length: 32 }, (_, i) => [`map:${i}`, map(['09'])]));
+  const over = normaliseDesignReport({ assets: { ...full, 'map:new': map(['90']) }, form: { morph: { map: 'map:new' } } });
+  assert.deepEqual(over.corrections.map((c) => [c.path, c.reason]).sort(), [
+    ['assets.map:new', 'at most 32 drawings, maps and images'],
+    ['form.morph', 'its map was refused; the correction at assets.map:new says why'],
+  ]);
+  // A Morph naming a map that was never sent says what it needs.
+  assert.deepEqual(normaliseDesignReport({ form: { morph: { map: 'map:none' } } }).corrections.map((c) => [c.path, c.reason]),
+    [['form.morph', 'a map of your own needs its levels in assets under the same id']]);
   // Repeats do not apply: it goes once round.
   const once = normaliseDesignReport({ assets: { 'map:a': map(['09']) }, form: { morph: { map: 'map:a', repeats: 3 } } });
   assert.deepEqual(once.corrections.map((c) => [c.path, c.reason]), [['form.morph.repeats', 'a map of your own goes once round the pot']]);
+});
+
+// Review round 1: a refused map sent under the id of the map in use. As a refused drawing drops its
+// Pattern, the Morph goes; the AI is told so though its change did not name form.morph, and the
+// history says the Morph went, not that its map was edited.
+test('a refused map under the Morph\'s own id removes the Morph, says so, and is not an edit (D116)', () => {
+  const d = normaliseDesign(withMap(structuredClone(presets[0]), BAND, { strengthMm: 8 }, 'map:band'));
+  const bad = { kind: 'levels', name: 'Band', rows: ['0123', '012'] };
+  const out = applyPatch(d, { assets: { 'map:band': bad } });
+  assert.equal(out.design.form.morph, null);
+  assert.equal(out.design.assets['map:band'], undefined);
+  assert.deepEqual(out.corrections.map((c) => [c.path, c.reason]).sort(), [
+    ['assets.map:band', 'row 1 has 4 levels, row 2 has 3: every row needs the same number'],
+    ['form.morph', 'its map was refused; the correction at assets.map:band says why'],
+  ]);
+  assert.deepEqual(describeChange(d, out.design), [{ part: 'shape', lines: ['Morph removed'] }]);
+  // A good map under the same id is an edit, and the Morph stays.
+  const good = applyPatch(d, { assets: { 'map:band': { ...bad, rows: [...BAND].reverse() } } });
+  assert.deepEqual(good.corrections, []);
+  assert.deepEqual(describeChange(d, good.design), [{ part: 'shape', lines: ['Morph map edited'] }]);
+  // A change that leaves the Morph be tells nothing of it.
+  assert.deepEqual(applyPatch(d, { form: { height: 180 } }).corrections, []);
 });
 
 test('a strong step in a map of your own is a warning, not a crash (D116)', () => {

@@ -125,6 +125,13 @@ function knotCorrections(asked, made, d) {
   return asked.flatMap((k, i) => pointCorrections(k, i, made[became.get(i)], d));
 }
 
+// Why a Morph naming a map of your own has none: the map was sent and refused, or never sent.
+function ownMapMissing(json, id) {
+  return isObject(json.assets) && Object.hasOwn(json.assets, id)
+    ? `its map was refused; the correction at assets.${id} says why`
+    : 'a map of your own needs its levels in assets under the same id';
+}
+
 /**
  * normaliseDesign, with what it changed and why.
  * @param {unknown} json
@@ -142,8 +149,9 @@ export function normaliseDesignReport(json) {
       if (grouped.has(parent)) continue;
       grouped.add(parent);
       const whole = valueAt(json, parent.split('.'));
-      // A map of your own lives in assets (D116): without it there, the Morph has nothing to draw.
-      const reason = parent === 'form.morph' && isOwnMap(whole?.map) ? 'a map of your own needs its levels in assets under the same id' : NULLABLE[parent];
+      // A map of your own lives in assets (D116): without it there, the Morph has nothing to draw. When
+      // it was there and refused, its own correction says why (review round 1).
+      const reason = parent === 'form.morph' && isOwnMap(whole?.map) ? ownMapMissing(json, whole.map) : NULLABLE[parent];
       if (whole !== null) corrections.push({ path: parent, asked: whole, made: null, reason });
       continue;
     }
@@ -158,7 +166,7 @@ export function normaliseDesignReport(json) {
       // A drawing sent as rows (#8) is kept as cells: what it was read as is what was asked.
       if (same(asked, made) || (made !== undefined && same(readAsset(keys[1], asked), made))) continue;
       const reason = made !== undefined ? 'not allowed here'
-        : assetFault(keys[1], asked) ?? `at most ${MAX_ASSETS} drawings and images`;
+        : assetFault(keys[1], asked) ?? `at most ${MAX_ASSETS} drawings, maps and images`;
       corrections.push({ path, asked, made, reason });
       continue;
     }

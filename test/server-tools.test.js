@@ -564,7 +564,7 @@ test('a refused Morph map says why through change_design, and no Morph comes of 
     assert.equal(b.s.corrections.length, 2, JSON.stringify(b.s.corrections));
     const map = b.s.corrections.find((t) => t.startsWith('Asked Drawings, maps and images {"kind":"levels"'));
     assert.ok(map?.endsWith(`, made nothing: ${why}`), JSON.stringify(b.s.corrections));
-    assert.ok(b.s.corrections.some((t) => /^Asked Morph \{.*"map":"map:m".*\}, made nothing: a map of your own needs its levels in assets under the same id$/.test(t)),
+    assert.ok(b.s.corrections.some((t) => /^Asked Morph \{.*"map":"map:m".*\}, made nothing: its map was refused; the correction at assets\.map:m says why$/.test(t)),
       JSON.stringify(b.s.corrections));
     assert.deepEqual(b.s.applied, []);
   }
@@ -582,6 +582,17 @@ test('a refused Morph map says why through change_design, and no Morph comes of 
   const after = await call(c, 'get_design', { room: a.s.room });
   assert.equal(after.s.design.form.morph, undefined);
   assert.deepEqual(after.s.design.assets, { 'map:band': band });
+  // A refused map under the id of the map in use takes it and the Morph, and says so though
+  // the change names no Morph (review round 1).
+  await call(c, 'change_design', { room: a.s.room, changes: { form: { morph: { map: 'map:band' } } }, summary: 'Band again' });
+  const same = await call(c, 'change_design', { room: a.s.room, changes: { assets: { 'map:band': { ...band, rows: ['0123', '012'] } } }, summary: 'Band, wrong' });
+  assert.equal(same.s.corrections.length, 2, JSON.stringify(same.s.corrections));
+  assert.ok(same.s.corrections.some((t) => /^Asked Morph \{.*"map":"map:band".*\}, made nothing: its map was refused; the correction at assets\.map:band says why$/.test(t)),
+    JSON.stringify(same.s.corrections));
+  assert.deepEqual(same.s.applied, [{ part: 'shape', lines: ['Morph removed'] }]);
+  const gone = await call(c, 'get_design', { room: a.s.room });
+  assert.equal(gone.s.design.form.morph, undefined);
+  assert.equal(gone.s.design.assets, undefined);
 });
 
 test('a Morph map of your own goes into a room and comes back whole, as a design and as a link (D116)', async () => {

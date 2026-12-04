@@ -140,7 +140,7 @@ test('a drawing sent as rows is no correction, and a dropped one says why (#8)',
   assert.equal(reason('user:w', { kind: 'drawing', recipe: rows.recipe }), 'kind must be "recipe" (a drawing of your own)');
   assert.equal(reason('user:w', 'x'), 'an entry of assets is an object: { "kind": "recipe", "name": …, "recipe": … }');
   const many = Object.fromEntries(Array.from({ length: 33 }, (_, i) => [`user:${i}`, rows]));
-  assert.equal(normaliseDesignReport({ assets: many }).corrections.find((c) => c.path === 'assets.user:32').reason, 'at most 32 drawings and images');
+  assert.equal(normaliseDesignReport({ assets: many }).corrections.find((c) => c.path === 'assets.user:32').reason, 'at most 32 drawings, maps and images');
   // In words, the reason is what the AI reads.
   const words = correctionText(normaliseDesignReport({ assets: { 'user:bad': { kind: 'recipe', recipe: { kind: 'bitmap', columns: 2, rows: 1, cells: '+x' } } } }).corrections[0]);
   assert.match(words, /only \+ 0 - are cells: cells has "x" at character 2$/);

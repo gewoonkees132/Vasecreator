@@ -131,8 +131,9 @@ export function describeChange(before, after, { drawingName } = {}) {
         edited = true;
         say(d, 'Pattern drawing edited');
       }
-      // A map of your own (D116): its levels changed, under the Morph or beside it.
-      if (id.startsWith('map:') && !mapEdited && !(id === mapAfter && mapBefore !== mapAfter)) {
+      // A map of your own (D116): its levels changed, under the Morph or beside it. One that is
+      // gone was refused, and took its Morph with it: "Morph removed" says that (review round 1).
+      if (id.startsWith('map:') && !mapEdited && !(id === mapAfter && mapBefore !== mapAfter) && after.assets?.[id] !== undefined) {
         mapEdited = true;
         say(d, 'Morph map edited');
       }
