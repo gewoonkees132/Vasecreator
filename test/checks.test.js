@@ -186,6 +186,31 @@ test('the seam warning shows on no preset, plain or with any starter put on with
   }
 });
 
+test('warnings and refills give layer tops, (i + 1)·h, however the bead climbs to the rim (D113)', () => {
+  // The last wall layers climb 1.2 h a lap to meet the level top (D113): the
+  // path runs ahead of the layer count there, the heights people read don't.
+  const classic = presets[0];
+  const h = classic.layers.layerHeightMm;
+  const knit = shapeOnly(normaliseDesign(classic));
+  setLayerPattern(knit, library.layerPatterns.find((e) => e.name === 'Knit'));
+  assert.equal(warning(computePreview(knit, { library }), 'support').message, 'Pattern bridges at 15–45, 65–125 and 145–165 mm');
+  // Every height in every warning on the Classic vase with each starter is a
+  // layer top: a whole number of 5 mm layers, at most the pot's height.
+  for (const entry of library.layerPatterns) {
+    const d = shapeOnly(normaliseDesign(classic));
+    setLayerPattern(d, entry);
+    d.pattern.density = { by: 'spacing', spacingMm: 4, points: 96 };
+    for (const w of computePreview(d, { library }).warnings) {
+      const heights = w.message.replace(/in \d+ places|\d+°/g, '').match(/\d+/g) ?? [];
+      for (const z of heights) assert.ok(Number(z) % h === 0 && Number(z) <= classic.form.height, `${entry.name}: ${w.message}`);
+    }
+  }
+  const printer = defaultPrinter();
+  printer.reservoirMl = 60;
+  const refill = computePrint(classic, { library, printer }).checks.find((c) => c.id === 'refill');
+  for (const z of refill.message.split(' at ')[1].match(/\d+/g)) assert.equal(Number(z) % h, 0, refill.message);
+});
+
 test('height ranges read in mm, merged and counted', () => {
   const z = Float64Array.from({ length: 100 }, (_, i) => (i + 1) * 1.5);
   const flags = new Uint8Array(100);

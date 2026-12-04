@@ -159,7 +159,7 @@ export function planRefills(tp, design, printer, skirt) {
   const pauses = [];
   for (let k = 0; k < volumes.length; k++) {
     if (k > 0 && used + volumes[k] > usable && used > prime) {
-      pauses.push({ layer: k, zMm: tp.layerZ[k - 1] });
+      pauses.push({ layer: k, zMm: tp.layerTops[k - 1] });
       used = prime;
     }
     used += volumes[k];
@@ -420,7 +420,9 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
   }
   flush();
 
-  const { path, kinds, layerStarts, layerZ } = tp;
+  // The layer comments and templates give each layer's own top (layerTops),
+  // not where its path ends, which under the rim is higher (D113).
+  const { path, kinds, layerStarts, layerTops } = tp;
   const refillAt = new Map(refills.map((r, i) => [r.layer, i]));
   const segment = (p) => {
     const dx = path[3 * p] - path[3 * p - 3];
@@ -449,7 +451,7 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
         resume_x: f3(cx + ox),
         resume_y: f3(cy + oy),
         resume_z: f3(cz),
-        layer_z: f3(layerZ[k]),
+        layer_z: f3(layerTops[k]),
       };
       restoreModes(expand('refill', context), false);
       // A refill template that doesn't come back down to {resume_z} would
@@ -465,7 +467,7 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
       // The template moved the head; write every word of the next move again.
       lastX = lastY = lastZ = lastF = '';
     }
-    lines.push(`;LAYER:${k}`, `;Z:${f3(layerZ[k])}`);
+    lines.push(`;LAYER:${k}`, `;Z:${f3(layerTops[k])}`);
 
     // Minimum layer time: slow the beads down (not below the minimum speed),
     // then dwell for whatever is still missing.
@@ -517,7 +519,7 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
     }
   }
   if (end.liftMm > 0) move(cx, cy, cz + end.liftMm, KIND.none, speeds.zMmS);
-  expand('end', { ...common, layer_z: f3(L > 0 ? layerZ[L - 1] : 0) });
+  expand('end', { ...common, layer_z: f3(L > 0 ? layerTops[L - 1] : 0) });
   flush();
   return chunks;
 }

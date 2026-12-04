@@ -188,6 +188,29 @@ test('short layers slow down, then dwell for the rest of the minimum layer time'
   assert.ok(feeds.some((f) => f < 25 * 60));
 });
 
+test('each layer\'s ;Z: and a refill\'s {layer_z} are the layer\'s top, (k + 1)·h, wherever its bead ends (D113)', () => {
+  // The last layers climb 1.2 h a lap to meet the level top (D113), so the
+  // path's heights there run ahead of the layer count; the comments and the
+  // templates keep the layer's own top, as every height people read does.
+  const printer = normalisePrinter({ reservoirMl: 60, templates: { refill: '; refill at {layer_z}\n{pause_cmd}' } });
+  const lines = gcode(presets[0], printer).split('\n');
+  const h = presets[0].layers.layerHeightMm;
+  let k = -1;
+  let refills = 0;
+  for (const line of lines) {
+    if (line.startsWith(';LAYER:')) k = Number(line.slice(7));
+    if (line.startsWith(';Z:')) assert.equal(line, `;Z:${((k + 1) * h).toFixed(3)}`, `layer ${k}`);
+    const at = line.match(/^; refill at (.*)$/);
+    if (at) {
+      // The pause comes before the layer's own comment; {layer_z} is the top of the layer it starts.
+      assert.equal(at[1], ((k + 2) * h).toFixed(3), `refill after layer ${k}`);
+      refills++;
+    }
+  }
+  assert.equal(k, 33);
+  assert.ok(refills > 0);
+});
+
 test('a refill pause goes in at a layer start with the firmware pause command', () => {
   for (const [firmware, cmd] of [['marlin', 'M0'], ['rrf', 'M226'], ['klipper', 'PAUSE']]) {
     const printer = defaultPrinter();

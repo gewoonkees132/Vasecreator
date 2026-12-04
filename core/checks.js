@@ -27,10 +27,11 @@ const mm = (z) => `${Math.round(z)}`;
  * Groups flagged layers into height ranges. Ranges closer than `gap` layers
  * merge, so one leaning band reads as one place.
  * @param {Uint8Array} flagged per layer, 1 when the layer has a flagged bead
- * @param {Float64Array} layerZ layer tops in mm
+ * @param {Float64Array} tops each layer's top in mm, (i + 1)·h (the toolpath's
+ *   layerTops, not layerZ: under the rim the path ends above the layer's top, D113)
  * @returns {{ from: number, to: number }[]} heights in mm
  */
-export function heightRanges(flagged, layerZ, gap = 2) {
+export function heightRanges(flagged, tops, gap = 2) {
   const ranges = [];
   let start = -1;
   let last = -1;
@@ -40,11 +41,11 @@ export function heightRanges(flagged, layerZ, gap = 2) {
       last = i;
       continue;
     }
-    if (start >= 0) ranges.push({ from: layerZ[start], to: layerZ[last] });
+    if (start >= 0) ranges.push({ from: tops[start], to: tops[last] });
     start = i;
     last = i;
   }
-  if (start >= 0) ranges.push({ from: layerZ[start], to: layerZ[last] });
+  if (start >= 0) ranges.push({ from: tops[start], to: tops[last] });
   return ranges;
 }
 
@@ -226,7 +227,7 @@ export function designChecks(tp, design, printer) {
   if (overhang) {
     warnings.push({
       id: 'overhang', severity: 'warning', bit: ISSUE.overhang,
-      message: `Leans past ${Math.round(leanLimitDeg(design))}° ${describeHeights(heightRanges(overhang, tp.layerZ))}`,
+      message: `Leans past ${Math.round(leanLimitDeg(design))}° ${describeHeights(heightRanges(overhang, tp.layerTops))}`,
     });
   }
 
@@ -237,7 +238,7 @@ export function designChecks(tp, design, printer) {
   if (support) {
     warnings.push({
       id: 'support', severity: 'info', bit: ISSUE.support,
-      message: `Pattern bridges ${describeHeights(heightRanges(support, tp.layerZ))}`,
+      message: `Pattern bridges ${describeHeights(heightRanges(support, tp.layerTops))}`,
     });
   }
 
@@ -245,7 +246,7 @@ export function designChecks(tp, design, printer) {
   if (fine) {
     warnings.push({
       id: 'finePattern', severity: 'warning', bit: ISSUE.finePattern,
-      message: `Pattern finer than the bead can print ${describeHeights(heightRanges(fine, tp.layerZ), 'dash')}`,
+      message: `Pattern finer than the bead can print ${describeHeights(heightRanges(fine, tp.layerTops), 'dash')}`,
     });
   }
 
@@ -253,15 +254,15 @@ export function designChecks(tp, design, printer) {
   if (narrow) {
     warnings.push({
       id: 'narrow', severity: 'warning', bit: ISSUE.narrow,
-      message: `Too narrow for the bead ${describeHeights(heightRanges(narrow, tp.layerZ))}`,
+      message: `Too narrow for the bead ${describeHeights(heightRanges(narrow, tp.layerTops))}`,
     });
   }
 
   const seam = markSeams(tp, h, w);
   if (seam) {
     const { stepped, shifted } = seam;
-    const step = stepped ? `steps up ${describeHeights(heightRanges(stepped, tp.layerZ))}` : '';
-    const shift = shifted ? `shifts sideways ${describeHeights(heightRanges(shifted, tp.layerZ))}` : '';
+    const step = stepped ? `steps up ${describeHeights(heightRanges(stepped, tp.layerTops))}` : '';
+    const shift = shifted ? `shifts sideways ${describeHeights(heightRanges(shifted, tp.layerTops))}` : '';
     warnings.push({ id: 'seam', severity: 'warning', bit: ISSUE.seam, message: `Seam ${[step, shift].filter(Boolean).join(' and ')}` });
   }
 

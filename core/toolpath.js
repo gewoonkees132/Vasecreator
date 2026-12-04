@@ -1051,7 +1051,10 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     /** The height of the bead ending at each point in mm (D113): a layer, less on the growing and thinning bead, 0 without clay. */
     heights: buf.height.slice(0, count),
     layerStarts,
+    /** Where each layer's path ends in mm (above its top under the rim, D113). */
     layerZ,
+    /** Each layer's own top, (i + 1)·h: the height of every message, the G-code's ;Z: and {layer_z}. */
+    layerTops: Float64Array.from(layerZ, (_, i) => (i + 1) * h),
     cappedLayers,
     seamLine,
     seams,
