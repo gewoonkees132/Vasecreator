@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EXAMPLES, GUIDE_VERSION, SERVER_INSTRUCTIONS, buildGuide } from '../core/guide.js';
 import { QUESTIONS } from '../core/questions.js';
-import { MORPH_DEFAULTS, MORPH_MAPS, MORPH_START_STRENGTH_MM } from '../core/morph.js';
+import { FACETS_MAP, MORPH_DEFAULTS, MORPH_MAPS, MORPH_START_STRENGTH_MM } from '../core/morph.js';
 import { applyPatch } from '../core/patch.js';
 import { LIMITS, MAX_ASSETS, normaliseDesign } from '../core/design.js';
 import { FIELDS } from '../core/fields.js';
@@ -161,4 +161,30 @@ test('the guide says what a Morph of your own starts at, where a level lies and 
   assert.deepEqual(computePreview(out.design, { library }).warnings.filter((w) => w.severity !== 'ok' && w.severity !== 'info').map((w) => w.id), []);
   const worked = EXAMPLES.find((ex) => typeof ex.changes.form?.morph?.map === 'string' && ex.changes.form.morph.map.startsWith('map:'));
   assert.deepEqual(worked.changes, { assets, form });
+});
+
+// Review round 2 of D116: three of the guide's words were untrue. A row finer than a layer does print,
+// unevenly (row 24 of 64 on the Classic vase, on the 105 mm layer, pushes it 7.76 mm at Softness 0; row
+// 23, between two layers, moves them 0.59 mm at most, but a point of the seam's climb 7.76 mm). From
+// Facets a map starts again at the defaults. And the ridge pushes out strengthMm times the blend.
+test('the guide says a row finer than a layer prints unevenly, what a Morph from Facets starts at, and the blend in a push (D116)', () => {
+  const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
+  const line = (...words) => g.maps.how.find((l) => words.every((w) => l.includes(w)));
+  assert.ok(!g.maps.how.some((l) => l.includes('does not print')), 'a fine row does print');
+  assert.ok(line('finer than a layer', 'prints unevenly', 'seam', 'numbers.morphMap.cellMm.high', 'numbers.layerHeightMm', 'soften'), 'how a fine row prints');
+  // What the guide says a Morph turned on keeps is what the code does: from a built-in map its own numbers,
+  // from Facets the defaults.
+  const { assets } = g.maps.example;
+  const from = (morph) => {
+    const d = structuredClone(presets[0]);
+    d.form.morph = morph;
+    const m = applyPatch(normaliseDesign(d), { assets, form: { morph: { map: Object.keys(assets)[0] } } }).design.form.morph;
+    return [m.strengthMm, m.softnessMm, m.blend];
+  };
+  const starts = [MORPH_START_STRENGTH_MM, MORPH_DEFAULTS.softnessMm, MORPH_DEFAULTS.blend];
+  assert.deepEqual(from({ map: FACETS_MAP, strengthMm: 7, softnessMm: 2, repeats: 6, blend: 1 }), starts);
+  assert.deepEqual(from({ map: MORPH_MAPS[0].id, strengthMm: 9, softnessMm: 10, repeats: 4, blend: 0.6 }), [9, 10, 0.6]);
+  assert.ok(line(`strengthMm ${MORPH_START_STRENGTH_MM}`, 'keeps its own', 'Facets', 'starts again'), 'from Facets');
+  assert.ok(line('ridge', 'pushes out strengthMm × blend'), 'the ridge pushes out strength times blend');
+  assert.ok(line('strengthMm × blend is the largest push'), 'the largest push is strength times blend');
 });
