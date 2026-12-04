@@ -19,7 +19,7 @@ The review of 2026-11-30 (design §3, D101–D112) opened GitHub issues #8 to #2
 
 | GitHub issue | Drafts it touches | How |
 |---|---|---|
-| #18, the seam on the first and last wall layers | 16, 6 | 16 checks the first four wall layers above the base (`RAMP_IN_LAYERS`) on a printer; #18 changes how those layers print. Of #18's candidates, a bead that grows in height varies the layer thickness as 6 does, and a ramp as long as the lap comes near the continuous spiral that D10 and 6 leave out. |
+| #18, the seam on the first and last wall layers | 16, 6 | 16 checks the first four wall layers above the base (`RAMP_IN_LAYERS`) on a printer; #18 changes how those layers print: since D113 (built 2026-12-03 on branch `claude/issue-18-growing-bead`) the first wall layer above a flat one climbs its whole lap with a growing bead, the top layer's bead thins out at the level rim, and six layers at each end (`CLIMB_LAYERS`) climb with a bead as high as the gap under it, with no step at the seam; 16 checks those. Of #18's candidates, a bead that grows in height varies the layer thickness as 6 does, and a ramp as long as the lap comes near the continuous spiral that D10 and 6 leave out. |
 | #19, Slant in degrees (built) | none | |
 | #20, the Pattern's range in layers (built) | 10 | 10 says warnings give heights in mm, never layers (D7, D15). That still holds: D111 makes an exception for the Pattern's From and To only. |
 | #21, a Morph of your own | 18, 13, 19 | #21's bitmap is the size of the pot's own grid, one cell a point round and one row a layer: the same whole-wall grid as 18, with the same open question (what happens to it when the grid changes). The paint brush (D79–D87, removed) took up 18 in another form. 13 samples a mesh into a radius per height and angle, which a Morph of your own could carry. 19 turns an image into a drawing; making a Morph of your own from an image is still to work out in #21. |
@@ -211,7 +211,7 @@ Phase 1 has 1 or 2 walls with no link between them (Q3). A zigzag or ribs betwee
 
 ### Acceptance criteria
 - [ ] Property test: every link point lies between the inner and outer wall at its height.
-- [ ] The seam still steps up cleanly, and the ramp rules (`RAMP_IN_LAYERS`) still hold.
+- [ ] The seam still climbs without a step, and the growing bead, the thinning bead and the climbing layers at both ends (`CLIMB_LAYERS`, D113) still hold.
 - [ ] A golden G-code file for one preset with a zigzag link. Unlinked output doesn't change.
 - [ ] Prepare print stays within 3 s at 150 k points on a mid-range Android phone (research §10.3).
 - [ ] Works on desktop and a mid-range Android phone (D3).
@@ -616,7 +616,7 @@ D4 deferred physical verification, so the generic gantry profile is labelled "dr
 Print the cylinder and the presets (the golden files; at least the first three) and check each process move:
 - Prime: the stationary prime at the park point, its volume, and that the blob isn't printed into.
 - Skirt: offset and loops.
-- Seam ramp: the climb over `rampLengthMm`, and the first 4 wall layers above the base (`RAMP_IN_LAYERS`).
+- Seam ramp: the climb over `rampPoints` (D67); the first wall layer above a flat one, whose bead grows from nothing, the top layer, whose bead thins out at the level rim, and the six layers at each end that climb with a bead as high as the gap under it (`CLIMB_LAYERS`, D113).
 - Base spiral: alternating direction, ending at the seam.
 - Refill pause: `M0` (Marlin), `M226` (RRF) and `PAUSE` (Klipper), then the resume onto the seam.
 - End moves: the lift (at least 5 mm), `G28 X Y`, `M84`.

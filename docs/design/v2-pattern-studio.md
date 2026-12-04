@@ -112,7 +112,7 @@ The order of terms is unchanged for what exists today: profile radius, then Morp
 | D65 | **Around the pot, every lap ends on the same column of the drawing.** In the Pattern's range every layer's seam sits on one column of the drawing, the *seam column*, so each lap starts and ends at the same place in the drawing and the seam is one straight line that turns with the columns. Up the pot nothing changes: the range stays in mm and may stop partway through the drawing. **The range is in layers since D111** (issue #20); it may still stop partway through the drawing. The rest stands, and D108 keeps it. | Owner (2026-11-26): "around the pot, so it ends consistently at the seam. not up the pot" |
 | D66 | **Hidden picks the quietest column.** A hidden seam takes the column where the rows change least across the seam ramp, all the way up the drawing, preferring grooves; *fixed angle* and *follows twist* take the drawing's left edge (column 0). **The left edge is revised by D108** (issue #17): a fixed or following seam takes the point nearest its angle, on any column. Hidden stands. | Builder's proposal, agreed by the owner (2026-11-26) |
 | D67 | **The seam ramp is a number of points, not a distance.** The climb of one layer height and the change of row (D60) are shared out over *n* points, 4 by default. In the Pattern's range a point is a cell, so the climb ends on a node; outside it a point is one of the layer's own points, about half a bead apart. **At least 2 points since D108** (issue #17). | Owner (2026-11-26): "spread the Z over number of points, vs distance" |
-| D68 | **The rim is level.** The last wall layers shrink their climb to nothing, as the first wall layers grow it (`RAMP_IN_LAYERS`), so the top layer is flat and the rim has no notch at the seam. | Builder's proposal (2026-11-26), part of the approach the owner agreed |
+| D68 | **The rim is level.** The last wall layers shrink their climb to nothing, as the first wall layers grow it (`RAMP_IN_LAYERS`), so the top layer is flat and the rim has no notch at the seam. | Builder's proposal (2026-11-26), part of the approach the owner agreed. Replaced by D113 (design brainstorm §3, built 2026-12-03): the rim stays level, but no layer steps up at its seam; the last wall layers climb to the rim and the top layer's bead thins out, and `RAMP_IN_LAYERS` is gone (`CLIMB_LAYERS`, `wallHeight`) |
 | D78 | **Sits: the Pattern centred on, cut into or standing out of the plain wall** (owner, 2026-11-26). The wall layers above and below the Pattern print plain. `pattern.sits` says where they lie against it: *Centred* (on the drawing's flat cells, as before, and the default until D106), *Inset* (on its outermost cells, so the Pattern is cut into the wall) or *Offset* (on its innermost cells, so it stands out). The Pattern is what moves, by the same share of the depth on every node and with the Fade; the pot's shape and base stay. The outermost and innermost cells are those of the drawing after Soften, so a drawing with only flat and out cells stands on its flat cells. Inset and Offset double the step between the plain wall and the Pattern's far cells, up to 1⅓ bead; the support check reports it as it does inside the Pattern. A toggle in the Pattern step, beside Depth, and a tool in the phone dock. A saved Pattern keeps it. **Inset is the default since D106** (issue #15), for a person and for an AI that names no `sits`. |
 
 **What this revises:**
@@ -795,14 +795,14 @@ The owner wants both hiding and designing the seam: 2, built as 1 first (this se
   - As today, the ramp is capped at half a lap.
   - The Layers & seam control and the dock's *Ramp* read in points.
   - The design version goes to 5. An older design gets 4 points without a word (D50).
-- **Level rim (D68).** `RAMP_IN_LAYERS` gets a mirror. The last 4 wall layers climb ¾, ½, ¼ and 0 of a layer, with the rest as a step up at the seam with no bead, so the top layer is flat. The gap to the bead below stays between h and 1.25 h, the mirror of the ramp-in's 0.75 h.
+- **Level rim (D68).** `RAMP_IN_LAYERS` gets a mirror. The last 4 wall layers climb ¾, ½, ¼ and 0 of a layer, with the rest as a step up at the seam with no bead, so the top layer is flat. The gap to the bead below stays between h and 1.25 h, the mirror of the ramp-in's 0.75 h. *Replaced by D113 (2026-12-03):* no step at the seam; the first wall layer above a flat one climbs its whole lap with a growing bead, the top layer stays level while its bead thins out, and six layers at each end (`CLIMB_LAYERS`) change the climb between that and the seam ramp, with a bead as high as the gap under it (`ARCHITECTURE.md`, the toolpath paragraph).
 - **The start and end of the range** keep D60's blend from the plain wall, and to it at the top, now over `n` points on the seam column, so their mark shrinks with the ramp.
 
 **Left to the builder.**
 - *Fixed angle on a twisting pot:* in the range the seam follows the columns (D65 wins over the angle), and outside the range it keeps the angle.
 - *Rectangle footprint:* in the range the seam column wins over the corner, and outside the range the corner stays.
 - There is no control to pick the seam column by hand for now.
-- Whether the ramp-out takes 4 layers or follows `RAMP_IN_LAYERS` (one constant for both).
+- Whether the ramp-out takes 4 layers or follows `RAMP_IN_LAYERS` (one constant for both). Settled by D113: one constant, `CLIMB_LAYERS` (6), for both ends.
 
 **Tests to add.**
 - Every lap in the range starts and ends on the seam column.
@@ -820,7 +820,7 @@ The owner wants both hiding and designing the seam: 2, built as 1 first (this se
   - Below the range a backward pass walks the seam to that u, a bead width a layer at most. Above it the seam walks back to its own place the same way.
   - A bead width is measured on the wider of the two layers, so a widening pot never moves it further.
   - `patternRampCells(m)` is the ramp in cells (at most half the nodes). `outerLoop` climbs over those cells in the range and over `rampPoints` of the layer's own points elsewhere.
-  - The rise is `h · min(grow, shrink)`. `shrink` is (L − 1 − i) / `RAMP_IN_LAYERS`, so one constant serves both ends.
+  - The rise is `h · min(grow, shrink)`. `shrink` is (L − 1 − i) / `RAMP_IN_LAYERS`, so one constant serves both ends. (Since D113, 2026-12-03, `wallHeight` and `CLIMB_LAYERS` in its place.)
 - **UI.** *Seam ramp* is in points in the Layers & seam section and in the dock's *Ramp* dial, with the note "in a Pattern a point is a cell". The Hidden notes now read "a Pattern's quietest column, else the corner nearest this angle".
 - **Checked in the browser** (headless Chrome, a Classic vase with Diamond and Herringbone, 4 mm bead, before at d92ad7e and after):
   - The hidden seam no longer wanders through the drawing. It is one straight line, and the drawing runs on across it.
