@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EXAMPLES, GUIDE_VERSION, SERVER_INSTRUCTIONS, buildGuide } from '../core/guide.js';
 import { QUESTIONS } from '../core/questions.js';
-import { MORPH_MAPS } from '../core/morph.js';
+import { MORPH_DEFAULTS, MORPH_MAPS, MORPH_START_STRENGTH_MM } from '../core/morph.js';
 import { applyPatch } from '../core/patch.js';
-import { LIMITS, normaliseDesign } from '../core/design.js';
+import { LIMITS, MAX_ASSETS, normaliseDesign } from '../core/design.js';
 import { FIELDS } from '../core/fields.js';
 import { readRecipe, recipeFault, validateRecipe } from '../core/patterns.js';
 import { computePreview } from '../core/engine.js';
@@ -132,4 +132,33 @@ test('the guide says how to write a Morph map of your own, and its own example i
   assert.ok(computePreview(out.design, { library }).size.widthMm !== computePreview(normaliseDesign(presets[0]), { library }).size.widthMm);
   // One of the worked examples writes one too.
   assert.ok(EXAMPLES.some((ex) => typeof ex.changes.form?.morph?.map === 'string' && ex.changes.form.morph.map.startsWith('map:')));
+});
+
+// Review round 1 of D116 and a fresh AI's run: what a Morph turned on starts at, how to keep a detailed
+// map's detail, where a level lies and which way round, what strengthMm measures, and how to change a map.
+test('the guide says what a Morph of your own starts at, where a level lies and which way round, and how to change one (D116)', () => {
+  const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
+  const line = (...words) => g.maps.how.find((l) => words.every((w) => l.includes(w)));
+  const classic = normaliseDesign(presets[0]);
+  // The numbers it gives are the code's: a Morph turned on, with nothing else sent, and the Classic vase's rows and layers.
+  const { assets, form } = g.maps.example;
+  const turnedOn = applyPatch(classic, { assets, form: { morph: { map: form.morph.map } } }).design.form.morph;
+  assert.deepEqual([turnedOn.strengthMm, turnedOn.softnessMm, turnedOn.blend], [MORPH_START_STRENGTH_MM, MORPH_DEFAULTS.softnessMm, MORPH_DEFAULTS.blend]);
+  assert.ok(line(`strengthMm ${MORPH_START_STRENGTH_MM}`, `softnessMm ${MORPH_DEFAULTS.softnessMm}`, `blend ${MORPH_DEFAULTS.blend}`), 'what a Morph starts at');
+  assert.ok(line('detailed', 'softnessMm', '0 to 6', 'blend 1'), 'how to keep the detail');
+  assert.equal(classic.layers.layerHeightMm, 5);
+  assert.ok(line('finer than a layer', `${(classic.form.height / 64).toFixed(2)} mm`, '5 mm layers'), 'rows finer than a layer');
+  assert.ok(line('middle', 'half a column past angle 0'), 'where a level lies');
+  assert.ok(line('counter-clockwise', 'from above', '"back"', '"right"'), 'which way round');
+  assert.ok(line('average', 'a little too', 'not the height'), 'what strengthMm measures');
+  assert.ok(line('same id', 'replaces', `at most ${MAX_ASSETS} drawings, maps and images`), 'how to change a map');
+  // The example sends the softness and the blend it means, under a name of its own, and needs no fixing.
+  assert.equal(form.morph.softnessMm, 12);
+  assert.equal(form.morph.blend, 1);
+  assert.ok(!MORPH_MAPS.some((m) => m.name === assets[form.morph.map].name), assets[form.morph.map].name);
+  const out = applyPatch(classic, { assets, form });
+  assert.deepEqual(out.corrections, []);
+  assert.deepEqual(computePreview(out.design, { library }).warnings.filter((w) => w.severity !== 'ok' && w.severity !== 'info').map((w) => w.id), []);
+  const worked = EXAMPLES.find((ex) => typeof ex.changes.form?.morph?.map === 'string' && ex.changes.form.morph.map.startsWith('map:'));
+  assert.deepEqual(worked.changes, { assets, form });
 });
