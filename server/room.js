@@ -218,7 +218,7 @@ function pot(s, env) {
     warnings: preview.warnings.filter((w) => w.severity !== 'ok' && w.severity !== 'info').map(({ id, severity, message }) => ({ id, severity, message })),
     notes: preview.warnings.filter((w) => w.severity === 'info').map(({ id, message }) => ({ id, message })),
     // The pot's own limits and grid (#8, #9), so an AI draws to size and stays inside them.
-    numbers: potNumbers(s.design, env.library),
+    numbers: potNumbers(s.design, env.library, preview),
     seq: s.seq,
     protocol: PROTOCOL_VERSION,
   };
