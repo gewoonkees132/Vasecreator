@@ -1388,7 +1388,10 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
       supportFrom(out, outerFrom[k], out.onto ? outerTo[k] + 1 : outerTo[k]);
       supportReady(out);
       inner.n = 0;
-      inner.onto = true;
+      // The connector out onto the next layer's start is clay, but onto the
+      // first wall layer the print lays it as nothing (KIND.none: there is
+      // no gap under that step), so it carries nothing there.
+      inner.onto = k + 1 < L && k + 1 !== first;
       if (hasInner(k)) {
         // In from the outer loop's end, round, and out to the next layer's start.
         supportFrom(inner, outerTo[k] - 1, outerTo[k]);
@@ -1400,7 +1403,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
             supportPush(inner, ix, iy, layerZ[k]);
           }
         }
-        supportFrom(inner, outerFrom[k + 1], outerFrom[k + 1] + 1);
+        if (inner.onto) supportFrom(inner, outerFrom[k + 1], outerFrom[k + 1] + 1);
         supportReady(inner);
       }
       if (k === nb - 1 && floorOf !== k) {
@@ -1519,9 +1522,10 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
       const ls = layerStarts[i];
       const half = outerTo[i] - laidAt[i];
       if (walls === 1 && hasInner(i - 1) && outerFrom[i] !== ls) {
-        // The print's connector out, onto the point the layer below ended on.
+        // The print's connector out, onto the point the layer below ended on:
+        // onto the first wall layer it lays no clay, and a run ends there.
         const q = ls - 1;
-        readPoint(xyz[3 * q], xyz[3 * q + 1], layerZ[i - 1], h, i, false, -1, true, true);
+        readPoint(xyz[3 * q], xyz[3 * q + 1], layerZ[i - 1], i === first ? 0 : h, i, false, -1, true, true);
       }
       const end = layerStarts[i + 1];
       const tailOf = walls === 1 && hasInner(i);

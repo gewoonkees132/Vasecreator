@@ -719,7 +719,7 @@ test('with two walls a bead is read against the clay the print lays under it, th
 
 // A design the review's random designs found (fuzz-support.mjs, seed and
 // index in the name): the parts it sets on the default design.
-function fuzzPot({ height, interp = 'catmullRomCentripetal', radii, plan, twist, morph, w, h, seam, base, hole = 0, walls, innerWall, pattern }) {
+function fuzzPot({ height, interp = 'catmullRomCentripetal', radii, plan, twist, morph, w, h, spacing = 0.9 * w, seam, base, hole = 0, walls, innerWall, pattern }) {
   const d = defaultDesign();
   d.form.height = height;
   d.form.profile = { interp, tension: 0.5, cornerMm: 0, knots: radii.map((r, k) => ({ z: (height * k) / (radii.length - 1), r })) };
@@ -732,7 +732,7 @@ function fuzzPot({ height, interp = 'catmullRomCentripetal', radii, plan, twist,
   d.base.layers = base;
   d.base.hole = { diameter: hole };
   d.finish.walls = walls;
-  d.finish.wallSpacingMm = 0.9 * w;
+  d.finish.wallSpacingMm = spacing;
   d.finish.innerWall = innerWall;
   d.pattern = { density: { by: 'spacing', spacingMm: 8, points: 96 }, fade: { shape: 'even', amount: 1 }, softenCells: 0, slant: { degrees: 0, perFacet: false, toDegrees: 0 }, sits: 'inset', ...pattern };
   return normaliseDesign(d);
@@ -791,6 +791,34 @@ test('on a pot that twists the layer below is read on every lap within half a tu
     w: 8, h: 2.5, seam: { rampPoints: 2, position: 'fixed', angleDeg: 317 }, base: 0, walls: 1, innerWall: 'smooth',
     pattern: { drawing: 'lib:seed@1', depthMm: 5.33, fromLayer: 4, toLayer: 19, sits: 'offset' },
   }), 'seed 5 #178');
+});
+
+test('with two walls on the bed the preview reads no clay where the print lays none, the step onto the first wall layer (D115, review round 3 of #26)', () => {
+  // Two walls with no base: the print's connector out from the first
+  // layer's inner loop onto the next layer's start lays nothing there (the
+  // first wall layer climbs from a flat one, with no gap under its step),
+  // and a run ends on it. The preview, which lays one wall, read its stand-in
+  // for that connector as a full bead, started a run on it and warned at
+  // the first wall layer where the print does not: seed 29's #256 "at 0 mm"
+  // against no warning, #117 "at 8 and 60–72 mm" against "between 60 and
+  // 72 mm" (review round 3's fuzz, forced onto the bed with two walls).
+  // Test 'with two walls the preview reads the inner loop…' sits on a base,
+  // where the layer under the first wall layer has no inner loop.
+  for (const [name, n, want] of [
+    ['seed 29 #256', fuzzPot({
+      height: 67, radii: [3.4, 5.5, 4.2, 3.1], twist: 260, morph: { map: 'lib:swirl@1', softnessMm: 24, strengthMm: 6, repeats: 5, blend: 1 },
+      w: 0.5, h: 0.2, spacing: 0.5, seam: { rampPoints: 4, position: 'fixed', angleDeg: 230 }, base: 0, walls: 2, innerWall: 'followPattern',
+      pattern: { drawing: 'lib:knit@1', depthMm: 0.11, density: { by: 'spacing', spacingMm: 0.4, points: 96 }, fromLayer: 1, toLayer: 335, sits: 'centre' },
+    }), undefined],
+    ['seed 29 #117', fuzzPot({
+      height: 86, interp: 'linear', radii: [51.6, 35.4, 29.2, 17.2, 35.6, 17.4],
+      w: 8, h: 4, seam: { rampPoints: 40, position: 'followTwist', angleDeg: 355 }, base: 0, walls: 2, innerWall: 'smooth',
+      pattern: { drawing: 'lib:herringbone@1', depthMm: 5.33, density: { by: 'spacing', spacingMm: 21.4, points: 96 }, fromLayer: 1, toLayer: 19 },
+    }), 'Pattern bridges between 60 and 72 mm'],
+  ]) {
+    assert.equal(warning(computePrint(n, { library }), 'support')?.message, want, `${name}, the print`);
+    assert.equal(warning(computePreview(n, { library }), 'support')?.message, want, `${name}, the preview`);
+  }
 });
 
 test('warnings and refills give layer tops, (i + 1)·h, however the bead climbs to the rim (D113)', () => {
