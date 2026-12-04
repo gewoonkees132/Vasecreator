@@ -324,7 +324,7 @@ function freeRuns(tp, design) {
 // The beads the toolpath flags for bead support.
 const supportBeads = (tp) => tp.issues.reduce((list, bits, p) => (bits & ISSUE.support ? [...list, p] : list), []);
 
-test('a bridge is a length: beads that hang free warn past three bead widths along the layer, at any bead (D115)', () => {
+test('a bridge is a length: beads that hang free warn past three bead widths along the path, at any bead (D115)', () => {
   // A row of eight "+" and two "-" cells, cut into a straight wall (Inset): on the
   // Pattern's first layer the two "-" nodes lie 2 × depth in from the plain wall
   // below, past 70 % of a bead, and the moves to them hang free from 70 % of the way

@@ -46,7 +46,8 @@ test('the guide says which words in an answer are other people\'s, never instruc
 });
 test('the guide says a long bridge is a warning, and that a Pattern holds back on a slim wall and where (D114, D115, guide version 7)', () => {
   const text = buildGuide({ presets, layerPatterns: library.layerPatterns }).howToWork.join(' ');
-  assert.match(text, /bridges where its beads hang free of the beads below for more than three bead widths/);
+  // Along the path, over the seam and with two walls through the inner loop (review round 2 of #26).
+  assert.match(text, /bridges where its beads hang free of the beads below for more than three bead widths along the path:/);
   assert.doesNotMatch(text, /the clay usually carries it/);
   assert.match(text, /holds back by itself/);
   assert.match(text, /numbers\.pattern\.lessDeep says where \("Less deep at 120–160 mm"\)/);

@@ -28,7 +28,7 @@ export const RULES = Object.freeze([
   {
     id: 'support', warning: 'support', name: 'Bead support',
     ok: 'The Pattern bridges nowhere',
-    fields: [{ key: 'supportRatio', label: 'Bridge from', unit: '%', scale: 100, decimals: 0, info: 'How far a bead of the Pattern may sit off the one below, of a bead width, before it hangs free; past three bead widths along a layer it bridges' }],
+    fields: [{ key: 'supportRatio', label: 'Bridge from', unit: '%', scale: 100, decimals: 0, info: 'How far a bead of the Pattern may sit off the one below, of a bead width, before it hangs free; past three bead widths along the path it bridges' }],
   },
   {
     id: 'fineness', warning: 'finePattern', name: 'Fineness',
