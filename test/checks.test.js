@@ -136,12 +136,14 @@ function shortPot() {
   d.base.layers = 0;
   return normaliseDesign(d);
 }
-// A wide, short cylinder whose seam follows half a turn of twist: the seam
-// moves 12.6 mm round the wall a layer, four bead widths.
-function twistedSeam() {
+// A wide, short cylinder with half a turn of twist and its seam fixed at one
+// angle: the wall turns under it, so the seam moves back 12.6 mm along the
+// wall a layer, four bead widths. A seam that follows the twist stays on
+// the same place of the wall, however far it turns round the axis.
+function twistedSeam(position = 'fixed') {
   const d = cylinder({ height: 30, radius: 80 });
   d.form.twist.degrees = 180;
-  d.layers.seam = { rampPoints: 4, position: 'followTwist', angleDeg: 0 };
+  d.layers.seam = { rampPoints: 4, position, angleDeg: 0 };
   return normaliseDesign(d);
 }
 
@@ -162,13 +164,43 @@ test('the seam warning: a step straight up of more than half a layer, or a shift
   assert.equal(shiftWarning.severity, 'warning');
   assert.match(shiftWarning.message, /^Seam shifts sideways .*\d+ mm$/);
   assert.ok(flaggedHeights(shift, ISSUE.seam).length > 0);
+  // Following the twist, it turns 12.6 mm round the axis a layer but stays on its place of the wall.
+  assert.equal(warning(computePreview(twistedSeam('followTwist'), { library }), 'seam'), undefined);
+});
+
+test('the seam warning reads the seam\'s move along the wall, as the layers below lie under it (D121)', () => {
+  // Along the outline, which turns with a twist, and in a slanted Pattern's
+  // range along its columns, which turn with the slant: the layer below's
+  // beads lie under the layer's own in that frame. A Hidden seam on the
+  // Twisted column with each starter, and each preset with each starter
+  // slanting 8° a layer either way, stay on their column; where the seam
+  // walks to and from it, it moves a bead width a layer at most.
+  const pots = [];
+  for (const entry of library.layerPatterns) {
+    const d = shapeOnly(normaliseDesign(presets[1]));
+    d.layers.seam = { ...d.layers.seam, position: 'hidden' };
+    setLayerPattern(d, entry);
+    pots.push([`Twisted column, Hidden, with ${entry.name}`, d]);
+    for (const preset of presets) {
+      for (const degrees of [8, -8]) {
+        const e = shapeOnly(normaliseDesign(preset));
+        setLayerPattern(e, entry);
+        e.pattern.slant = { degrees, perFacet: false, toDegrees: degrees };
+        pots.push([`${preset.meta.name} with ${entry.name} slanting ${degrees}°`, e]);
+      }
+    }
+  }
+  for (const [name, d] of pots) {
+    const r = computePreview(normaliseDesign(d), { library });
+    assert.equal(warning(r, 'seam'), undefined, `${name}: ${warning(r, 'seam')?.message}`);
+  }
 });
 
 test('the seam warning shows on no preset, plain or with any starter put on with one tap (D121)', () => {
   // Each preset as it ships, as the app first opens it (its shape alone), and
   // with each starter put on as one tap puts it (inset) and centred, as the
-  // starters were before #15. The closest is the Square planter with
-  // Herringbone centred, whose seam walks back 0.99 bead widths at the rim.
+  // starters were before #15. The closest are the seams walking to and from
+  // a Pattern's seam column a bead width a layer (D65), read as the walk is.
   for (const preset of presets) {
     const pots = [[preset.meta.name, normaliseDesign(structuredClone(preset))], [`${preset.meta.name} plain`, shapeOnly(normaliseDesign(preset))]];
     for (const entry of library.layerPatterns) {

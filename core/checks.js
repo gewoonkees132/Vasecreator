@@ -125,21 +125,22 @@ function markCurvature(tp, limit) {
 // The seam (D121): where each wall layer starts. A move without clay there
 // that climbs more than half a layer is a step, which a person sees as a
 // fault; since D113 only a pot too short for the climb to reach its level
-// rim has one, at the top layer's seam. A seam that moves round the wall by
-// more than a bead width from the seam of the layer below (a seam following
-// a strong twist on a wide pot, or a slanted Pattern's seam, #19) leaves the
-// layer's start beside the layer below's instead of on it. Only the move
-// round the wall counts: moving out or in with the wall is the overhang
-// check's, so the farther of the two seam points is taken in along its
-// radius to the nearer one's distance from the axis before they are
-// measured. That also keeps a Pattern's relief out of it: the seam walks
-// back to its own place a bead width a layer on the plain wall (D65), and
-// on an out cell the same turn is a longer way round (1.01 bead widths on
-// the Square planter with Herringbone centred, measured unscaled). The
-// beads within two bead widths of such a seam are flagged.
+// rim has one, at the top layer's seam. A seam that moves along the wall by
+// more than a bead width from the seam of the layer below leaves the layer's
+// start beside the layer below's instead of on it. The move is read where
+// the layer below's beads lie under the layer's own: along the outline,
+// which turns with a twist, and in a slanted Pattern's range along the
+// drawing's columns, which turn with the slant (u less the slant's turn,
+// #19). A seam that follows the twist, or a slanted Pattern's seam on its
+// column, so stays in place; a fixed seam on a strongly twisted pot moves
+// back along the wall by the twist each layer. It is measured as the seam's
+// walk is (seamPositions in core/toolpath.js): its share of a lap times the
+// plain outline round the wider of the two layers, so a walk of a bead width
+// a layer (D65) is at most a bead width. The beads within two bead widths
+// of such a seam are flagged.
 // Returns the layers that step and that shift, or null for none.
 function markSeams(tp, h, w) {
-  const { path, kinds, issues, layerOf, layerStarts, seamLine, pointCount } = tp;
+  const { path, kinds, issues, layerOf, layerStarts, seamLine, seams, pointCount, model: m } = tp;
   const L = tp.layerZ.length;
   const nb = L - seamLine.length / 3;
   const stepped = new Uint8Array(L);
@@ -153,15 +154,15 @@ function markSeams(tp, h, w) {
       steps = true;
     }
   }
-  for (let k = 1; k < seamLine.length / 3; k++) {
-    const ra = Math.sqrt(seamLine[3 * k - 3] * seamLine[3 * k - 3] + seamLine[3 * k - 2] * seamLine[3 * k - 2]);
-    const rb = Math.sqrt(seamLine[3 * k] * seamLine[3 * k] + seamLine[3 * k + 1] * seamLine[3 * k + 1]);
-    const r = Math.min(ra, rb);
-    const sa = ra > 0 ? r / ra : 0, sb = rb > 0 ? r / rb : 0;
-    const dx = seamLine[3 * k] * sb - seamLine[3 * k - 3] * sa;
-    const dy = seamLine[3 * k + 1] * sb - seamLine[3 * k - 2] * sa;
-    if (dx * dx + dy * dy > (w + 1e-9) * (w + 1e-9)) {
-      shifted[nb + k] = 1;
+  const lp = m.pattern;
+  // Where layer i's seam lies along the drawing's columns when it and layer j are both in the range.
+  const along = (i, j) => seams[i] - (lp && lp.inRange(i) && lp.inRange(j) ? lp.turn(i) : 0);
+  for (let i = nb + 1; i < L; i++) {
+    let d = along(i, i - 1) - along(i - 1, i);
+    d -= Math.round(d);
+    const round = Math.max(m.profile.at(i * h), m.profile.at((i + 1) * h)) * m.plan.unitPerimeter;
+    if (Math.abs(d) * round > w + 1e-9) {
+      shifted[i] = 1;
       shifts = true;
     }
   }
