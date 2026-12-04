@@ -47,6 +47,9 @@
 // exempt from the overhang rule: that one looks at the pot before the
 // Pattern (#10). Where a bead of the Pattern sits far off the bead below it
 // bridges, which is noted and not warned about (D43, #11).
+// Where the wall is too slim for the depth, so that a bead would come under
+// two bead widths from the middle, the Pattern holds back by itself, one
+// share of its depth a layer, read on the path as it is laid (holdBack, D114).
 //
 // Phase 2: the geometry morph M(z, u) (core/morph.js) is added to the profile
 // radius before the footprint, D and the minimum-radius clamp, so the walls,
@@ -240,8 +243,180 @@ export function createWallModel(design, library, { images } = {}) {
     patternPoints: 0,
   };
   // The nodes alone when crisp; with Soften the same extra points in each gap (D58, D59).
-  if (lp) model.patternPoints = lp.pointsPerLayer;
+  if (lp) {
+    model.patternPoints = lp.pointsPerLayer;
+    holdBack(model);
+  }
   return model;
+}
+
+/**
+ * Room the hold-back leaves between the deepest bead and two bead widths
+ * from the axis (D114), in mm. With none, the deepest bead came 4e-15 mm
+ * under rMin on the 64 pots of #26 and its edge cases, which is rounding,
+ * and the inner loop's floor (a plain `<`) flagged that as narrow on three
+ * of them. A hundredth of a mm, finer than any print, clears it, and leaves
+ * a little for points between the ones read (a layer the point budget caps
+ * lower).
+ */
+export const HOLD_SLACK_MM = 0.01;
+
+/**
+ * The hold-back (D114): where the wall is too slim for the drawing's full
+ * depth, every node of a layer keeps the same share of it, so no bead of
+ * the Pattern comes nearer the axis than two bead widths (rMin) and none is
+ * clamped there (`narrow`). The share is read on every outer wall point as
+ * buildToolpath lays it, at its own height: a layer starts on the row
+ * below and changes to its own over the seam ramp (D60), so a point there
+ * holds both rows. Layers are read from the top down: a layer keeps as
+ * much as its own points let it, and the row below it as much as what is
+ * left on the ramp lets it, so the share is never less than one point
+ * needs. A share holds the deepest the drawing goes at each place round
+ * the layer, over every row (deepestAt), as well as the layer's own row:
+ * the rows at one height are held alike, the drawing keeps its proportions,
+ * and the depth changes from layer to layer only as fast as the wall's room
+ * does. With two walls (finish.walls, so the preview holds as the print
+ * does) the inner loops stand behind the rows next to them (innerWallDepths,
+ * D123), and those rows fit at that loop's height too. Where the shape
+ * itself is narrower than rMin the Pattern can't help, and that place
+ * doesn't count. Computed, not stored: the design keeps its depth.
+ * @param {ReturnType<typeof createWallModel>} m
+ */
+function holdBack(m) {
+  const { pattern: lp, profile, plan, h, rMin, layerCount: L, design } = m;
+  const top = L - 1;
+  const seams = seamPositions(m);
+  const shares = new Float64Array(L).fill(1);
+  const unit = new Float64Array(2);
+  // The room for the Pattern at u, height z: how far in from the wall the
+  // deepest bead may go. At most 0 where the shape is narrow already.
+  const roomAt = (u, z) => {
+    plan.unitPoint(u, unit);
+    const unitLength = Math.sqrt(unit[0] * unit[0] + unit[1] * unit[1]);
+    let base = profile.at(z);
+    if (m.morph) base += m.morphAt(z, u);
+    return base * unitLength - rMin - HOLD_SLACK_MM;
+  };
+  // How far in layer i's row reaches at u, unheld: its own, or the deepest any row goes there.
+  const reachAt = (i, u) => (lp.inRange(i) ? Math.max(0, -lp.at(i, u), -lp.deepestAt(i, u)) : 0);
+  const n2 = 2 * lp.pointsPerLayer;
+  const gridU = (i, g) => g / n2 + lp.turn(i);
+  // Each layer's furthest reach, and a quick look at whether its heights leave room for it.
+  const reach = new Float64Array(L);
+  for (let i = lp.first; i <= lp.last; i++) {
+    for (let g = 0; g < n2; g++) reach[i] = Math.max(reach[i], reachAt(i, gridU(i, g)));
+  }
+  let unitLeast = Infinity;
+  for (let k = 0; k < 256; k++) {
+    plan.unitPoint(k / 256, unit);
+    unitLeast = Math.min(unitLeast, Math.sqrt(unit[0] * unit[0] + unit[1] * unit[1]));
+  }
+  const roomy = (z0, z1, wanted) => {
+    let least = Infinity;
+    const steps = Math.max(2, Math.ceil((8 * (z1 - z0)) / h));
+    for (let k = 0; k <= steps; k++) {
+      const z = z0 + ((z1 - z0) * k) / steps;
+      least = Math.min(least, (profile.at(z) + (m.morph ? m.morphRange(z).lo : 0)) * unitLeast);
+    }
+    // Some to spare for a profile that dips between the heights looked at.
+    return least - rMin - HOLD_SLACK_MM - 0.5 >= wanted;
+  };
+
+  // Two walls: the rows each inner loop stands behind fit at its height.
+  if (design.finish.walls === 2) {
+    const smooth = design.finish.innerWall === 'smooth';
+    for (let i = lp.first; i <= lp.last; i++) {
+      const heights = [layerTop(m, i)];
+      if (i - 1 >= 0 && besideAbove(m, i - 1)) heights.push(layerTop(m, i - 1));
+      if (smooth && i + 1 <= top) heights.push(layerTop(m, i + 1));
+      for (const z of heights) {
+        if (roomy(z, z, reach[i])) continue;
+        let least = Infinity;
+        for (let g = 0; g < n2; g++) {
+          const u = gridU(i, g);
+          const room = roomAt(u, z);
+          const r = reachAt(i, u);
+          // The smooth inner wall stands behind the row's deepest all round.
+          if (smooth) least = Math.min(least, room);
+          else if (room > 0 && r > 0) shares[i] = Math.min(shares[i], room / r);
+        }
+        if (smooth && least > 0 && reach[i] > 0) shares[i] = Math.min(shares[i], least / reach[i]);
+      }
+    }
+  }
+
+  // The outer wall, from the layer above the range down: each point's room,
+  // and how far in the layer's own row and the row below reach there.
+  const most = MAX_POINTS_PER_LAYER + 4;
+  const pRoom = new Float64Array(most);
+  const pOwn = new Float64Array(most);
+  const pBelow = new Float64Array(most);
+  const rampPoints = design.layers.seam.rampPoints;
+  for (let i = Math.min(lp.last + 1, top); i >= Math.max(lp.first, 1); i--) {
+    const z0 = layerTop(m, i - 1);
+    if (roomy(z0, layerTop(m, i), Math.max(reach[i], reach[i - 1]))) continue;
+    // Laid out as buildToolpath lays the layer: from where the layer below
+    // ended (stepOnto, all on the row below) round to its seam.
+    let ahead = seams[i] - seams[i - 1];
+    ahead -= Math.round(ahead);
+    const u0 = ahead < 0 ? seams[i] - ahead : seams[i];
+    const u1 = seams[i] + 1;
+    const span = u1 - u0;
+    const { n } = pointsAround(m, i * h, (i + 1) * h);
+    const onGrid = lp.inRange(i) && n <= MAX_POINTS_PER_LAYER;
+    const off = lp.turn(i);
+    const rampCells = onGrid ? patternRampCells(m) : 0;
+    const rampSteps = Math.max(1, Math.min(rampPoints, Math.floor(n / 2)));
+    const gFirst = Math.floor((u0 - off) * n + 1e-7) + 1;
+    const gEnd = (u1 - off) * n - 1e-7;
+    const count = onGrid ? Math.max(0, Math.ceil(gEnd) - gFirst) + 1 : Math.max(1, Math.round(n * span));
+    let c = 0;
+    const visit = (u, z, share) => {
+      // A ramp's last point is on its own row, whatever the rounding says.
+      const below = share < 1e-9 ? 0 : share > 1 - 1e-9 ? 1 : share;
+      pRoom[c] = roomAt(u, z);
+      pOwn[c] = (1 - below) * reachAt(i, u);
+      pBelow[c] = below * reachAt(i - 1, u);
+      c++;
+    };
+    visit(u0, z0, 1);
+    for (let j = 0; j <= count; j++) {
+      const u = onGrid ? (j === 0 ? u0 : j === count ? u1 : (gFirst + j - 1) / n + off) : j === count ? u1 : u0 + (span * j) / count;
+      let ramp = 1;
+      if (j === 0) ramp = 0;
+      else if (rampCells > 0) ramp = Math.min(((u - u0) * lp.nodes) / rampCells, 1);
+      else ramp = Math.min(j / rampSteps, 1);
+      const z = i < top ? wallHeight(m, i, j === count ? 1 : (u - u0) / span, ramp) : (i + 1) * h;
+      visit(u, z, 1 - ramp);
+    }
+    // The layer's own share first, as if the row below took no room; then
+    // the row below's, from what is left.
+    let own = shares[i];
+    for (let k = 0; k < c; k++) if (pRoom[k] > 0 && pOwn[k] > 0) own = Math.min(own, pRoom[k] / pOwn[k]);
+    own = Math.max(own, 0);
+    if (lp.inRange(i)) shares[i] = own;
+    let below = shares[i - 1];
+    for (let k = 0; k < c; k++) {
+      if (pRoom[k] <= 0 || pBelow[k] <= 0) continue;
+      below = Math.min(below, Math.max(pRoom[k] - own * pOwn[k], 0) / pBelow[k]);
+    }
+    if (lp.inRange(i - 1)) shares[i - 1] = below;
+  }
+  // The first wall layer on the bed has no layer below to start on.
+  if (lp.first === 0 && !roomy(h, h, reach[0])) {
+    for (let g = 0; g < n2; g++) {
+      const u = gridU(0, g);
+      const room = roomAt(u, h);
+      const r = reachAt(0, u);
+      if (room > 0 && r > 0) shares[0] = Math.min(shares[0], room / r);
+    }
+  }
+  for (let i = lp.first; i <= lp.last; i++) {
+    if (shares[i] < 1) {
+      lp.setHold(shares);
+      return;
+    }
+  }
 }
 
 // Growable point buffer: Float64 positions (the canonical toolpath) plus

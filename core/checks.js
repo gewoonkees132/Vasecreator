@@ -68,6 +68,28 @@ export function describeHeights(ranges, style = 'between') {
   return style === 'dash' ? `at ${mm(from)}–${mm(to)} mm` : `between ${mm(from)} and ${mm(to)} mm`;
 }
 
+/**
+ * Where the hold-back keeps the Pattern less deep than it is set (D114), as
+ * the panel and an AI read it: "Less deep at 120–160 mm", or '' where the
+ * Pattern keeps its depth all the way.
+ * @param {{ h: number, layerCount: number, pattern: object | null }} m the wall model (createWallModel)
+ */
+export function lessDeepText(m) {
+  const lp = m.pattern;
+  if (!lp) return '';
+  const held = new Uint8Array(m.layerCount);
+  let any = false;
+  for (let i = lp.first; i <= lp.last; i++) {
+    if (lp.held(i) < 1) {
+      held[i] = 1;
+      any = true;
+    }
+  }
+  if (!any) return '';
+  const tops = Float64Array.from(held, (_, i) => (i + 1) * m.h);
+  return `Less deep ${describeHeights(heightRanges(held, tops), 'dash')}`;
+}
+
 function flaggedLayers(tp, bit) {
   const flagged = new Uint8Array(tp.layerZ.length);
   let any = false;

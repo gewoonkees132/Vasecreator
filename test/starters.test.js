@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultDesign, normaliseDesign, designsEqual } from '../core/design.js';
-import { MAX_POINTS_PER_LAYER, buildToolpath } from '../core/toolpath.js';
+import { HOLD_SLACK_MM, KIND, MAX_POINTS_PER_LAYER, buildToolpath } from '../core/toolpath.js';
 import { designChecks } from '../core/checks.js';
 import { normalisePrinter } from '../core/printer.js';
 import { computePreview } from '../core/engine.js';
@@ -79,9 +79,9 @@ test('every starter starts two thirds of a bead deep (D61): fine on a straight w
     for (const preset of presets) {
       const before = warningsOf(shapeOnly(normaliseDesign(preset)));
       const after = warningsOf(withStarter(shapeOnly(normaliseDesign(preset)), p.id));
-      // Inset reaches up to twice the depth in, so on a slim neck (the Bud vase, the Oval flask)
-      // the wall can drop under two bead widths: 'narrow' is allowed here until #26 settles the starting depth.
-      assert.deepEqual(after.filter((id) => id !== 'support' && id !== 'finePattern' && id !== 'narrow'), before, `${p.name} on the ${preset.meta.name}`);
+      // Inset reaches up to twice the depth in; on a slim neck (the Bud vase, the Oval flask)
+      // the Pattern holds back (D114), so the wall never drops under two bead widths.
+      assert.deepEqual(after.filter((id) => id !== 'support' && id !== 'finePattern'), before, `${p.name} on the ${preset.meta.name}`);
       // Centred, as starters were before #15, nothing but the two speaks up.
       const centred = withStarter(shapeOnly(normaliseDesign(preset)), p.id);
       centred.pattern.sits = 'centre';
@@ -90,6 +90,88 @@ test('every starter starts two thirds of a bead deep (D61): fine on a straight w
   }
   // defaultDesign() is the same pot.
   assert.ok(designsEqual(normaliseDesign(defaultDesign()), { ...defaultPot(), meta: {} }));
+});
+
+test('the hold-back is only where the wall is too slim for the depth, and by no more than it needs (D114)', () => {
+  // Inset, a drawing reaches in by its depth times its highest less its lowest cell.
+  const reachOf = (d) => {
+    const cells = bitmapValues(findLayerEntry(library, d.pattern.drawing).recipe);
+    return d.pattern.depthMm * (Math.max(...cells) - Math.min(...cells));
+  };
+  // The Classic vase and a straight cylinder have room for every starter: no layer is held.
+  for (const pot of [defaultPot, () => cylinder({ height: 60, radius: 40 })]) {
+    for (const p of STARTERS) {
+      const d = withStarter(pot(), p.id);
+      const lp = buildToolpath(d, library).model.pattern;
+      for (let i = lp.first; i <= lp.last; i++) assert.equal(lp.held(i), 1, `${p.name} on ${d.meta.name}, layer ${i}`);
+      assert.equal(computePreview(d, { library, printer }).pattern.lessDeep, '', `${p.name} on ${d.meta.name}`);
+    }
+  }
+  // The Bud vase's neck narrows to 21.9 mm, under two bead widths (16 mm) and the 10.66 mm a
+  // deep starter reaches in; its body, 28 mm and more up to 100 mm, has room.
+  const bud = presets.find((p) => p.meta.name === 'Bud vase');
+  let deep = 0;
+  for (const p of STARTERS) {
+    const d = withStarter(shapeOnly(normaliseDesign(bud)), p.id);
+    const tp = buildToolpath(d, library);
+    const m = tp.model;
+    const lp = m.pattern;
+    const reach = reachOf(d);
+    const { columns, rows } = findLayerEntry(library, p.id).recipe;
+    const cells = bitmapValues(findLayerEntry(library, p.id).recipe);
+    const radius = (q) => Math.hypot(tp.path[3 * q], tp.path[3 * q + 1]);
+    const held = [];
+    for (let i = lp.first; i <= lp.last; i++) {
+      // Where the layer's row prints: from where the layer below ended to its own end, and on
+      // the next layer's seam ramp, which starts on it (D60).
+      let room = Infinity;
+      for (let z = i * m.h; z <= (i + 2) * m.h + 1e-9; z += m.h / 8) room = Math.min(room, m.profile.at(z) - m.rMin);
+      if (lp.held(i) < 1) {
+        held.push(i);
+        assert.ok(room < reach, `${p.name}: layer ${i} is held, with ${room.toFixed(2)} mm of room for ${reach.toFixed(2)} mm`);
+      } else {
+        assert.ok(m.profile.at((i + 1) * m.h) - m.rMin >= reach - 1e-9, `${p.name}: layer ${i} needs holding and is not`);
+      }
+      // Never nearer the axis than two bead widths and the slack.
+      let least = Infinity;
+      for (let q = tp.layerStarts[i]; q < tp.layerStarts[i + 1]; q++) if (tp.kinds[q] === KIND.outer) least = Math.min(least, radius(q));
+      assert.ok(least >= m.rMin + HOLD_SLACK_MM - 1e-9, `${p.name}: layer ${i}'s deepest bead ${least.toFixed(3)} mm from the axis`);
+      // No more than it needs: a held row that goes as deep as the drawing does touches the
+      // limit, on its own beads or the next layer's ramp. Within 0.05 mm: a ramp bead is a
+      // blend of two rows, each held as the deepest the drawing goes at its place (deepestAt),
+      // which a row can stop short of there (0.043 mm on Herringbone, the most). The last
+      // row also prints on the plain layer above's ramp, whose points lie between its nodes,
+      // where the deepest the drawing goes is read between the nodes' deepest (0.22 mm off on
+      // Herringbone); it is not read here.
+      const row = cells.slice(lp.rowOf(i) * columns, (lp.rowOf(i) + 1) * columns);
+      if (lp.held(i) < 1 && i < lp.last && Math.min(...row) === Math.min(...cells)) {
+        for (let q = tp.layerStarts[i + 1], k = 0; k <= d.layers.seam.rampPoints + 1; q++) if (tp.kinds[q] === KIND.outer) { least = Math.min(least, radius(q)); k++; }
+        assert.ok(least < m.rMin + HOLD_SLACK_MM + 0.05, `${p.name}: held layer ${i}'s deepest bead ${(least - m.rMin).toFixed(3)} mm outside the limit`);
+      }
+    }
+    // The rows at a height are held alike, so the depth follows the wall's room, not the
+    // row: from layer to layer it changes by about as much as the room does. A Diamond row
+    // that stops short of the drawing's deepest keeps the share of the rows round it.
+    for (let k = 1; k < held.length; k++) {
+      const [a, b] = [held[k - 1], held[k]];
+      if (b !== a + 1) continue;
+      const change = Math.abs(lp.held(b) - lp.held(a)) * reach;
+      const roomChange = Math.abs(m.profile.at((b + 1) * m.h) - m.profile.at((a + 1) * m.h));
+      assert.ok(change <= roomChange + 0.2, `${p.name}: the depth changes ${change.toFixed(2)} mm between layers ${a} and ${b}, the room ${roomChange.toFixed(2)} mm`);
+    }
+    const lessDeep = computePreview(d, { library, printer }).pattern.lessDeep;
+    if (reach > 6) {
+      // The deep starters: held on the neck alone, from where it narrows to the Pattern's top.
+      deep++;
+      assert.ok(held.length > 15 && (held[0] + 1) * m.h >= 100 && held.at(-1) === lp.last, `${p.name}: held ${(held[0] + 1) * m.h}–${(held.at(-1) + 1) * m.h} mm`);
+      assert.equal(lessDeep, `Less deep at ${(held[0] + 1) * m.h}–${(held.at(-1) + 1) * m.h} mm`, p.name);
+    } else {
+      // 5.33 mm fits the neck's 5.9 mm.
+      assert.deepEqual(held, [], p.name);
+      assert.equal(lessDeep, '', p.name);
+    }
+  }
+  assert.equal(deep, 5, 'Knit, the two Ribs, Herringbone and Diamond reach 10.66 mm in');
 });
 
 test('one tap puts Knit on the pot, as one history step', () => {

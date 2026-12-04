@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { TOOLS, TOOL_NAMES, callTool, newRoomId } from '../server/tools.js';
 import { EXAMPLES, SERVER_INSTRUCTIONS } from '../core/guide.js';
 import { normaliseDesign } from '../core/design.js';
+import { computePreview } from '../core/engine.js';
 import { patternReadout } from '../core/layer-pattern.js';
 import { readLinkHash } from '../core/link.js';
 import { designLink, unpackDesign } from '../store/link.js';
@@ -490,4 +491,21 @@ test('every answer with a pot carries the pot\'s own numbers, and its Pattern\'s
   // The numbers follow the bead: a 12 mm bead leans further and draws deeper.
   const d = await call(c, 'change_design', { room: a.s.room, changes: { layers: { beadWidthMm: 12 } }, summary: 'Wider bead' });
   assert.deepEqual([d.s.numbers.limits.leanMm, d.s.numbers.limits.patternDepthMaxMm, d.s.numbers.limits.spacingMm.min], [9, 8, 6]);
+  // The Classic vase has room for Knit's full depth: it is held back nowhere (D114).
+  assert.equal(p.lessDeep, '');
+});
+
+test('numbers.pattern says where a Pattern holds back on a slim wall, as the panel does (D114)', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', { from: 'Bud vase' });
+  const b = await call(c, 'change_design', { room: a.s.room, changes: { pattern: { drawing: 'lib:knit@1' } }, summary: 'Knit' });
+  // Knit reaches 10.66 mm in; from 110 mm up the neck has less room than that above two bead widths.
+  assert.equal(b.s.numbers.pattern.lessDeep, 'Less deep at 110–200 mm');
+  const now = await call(c, 'get_design', { room: a.s.room });
+  assert.equal(now.s.numbers.pattern.lessDeep, computePreview(normaliseDesign(now.s.design), { library }).pattern.lessDeep);
+  // Nothing in the answer says the wall is too narrow: the Pattern held back instead.
+  assert.ok(!b.s.warnings.some((w) => w.id === 'narrow'), JSON.stringify(b.s.warnings));
+  // Seed reaches 5.33 mm in, which the neck has room for.
+  const seed = await call(c, 'change_design', { room: a.s.room, changes: { pattern: { drawing: 'lib:seed@1' } }, summary: 'Seed' });
+  assert.equal(seed.s.numbers.pattern.lessDeep, '');
 });

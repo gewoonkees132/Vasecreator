@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { leanLimitMm, normaliseDesign } from '../core/design.js';
-import { CLIMB_LAYERS, KIND, buildToolpath, innerWallDepths, onBody } from '../core/toolpath.js';
+import { CLIMB_LAYERS, HOLD_SLACK_MM, KIND, buildToolpath, innerWallDepths, onBody } from '../core/toolpath.js';
+import { ISSUE } from '../core/checks.js';
+import { computePreview } from '../core/engine.js';
 import { newPattern } from '../core/layer-pattern.js';
 import { TILES, cylinder, distance, library, presets, withPattern } from './support/fixtures.js';
 
@@ -800,5 +802,113 @@ test('the highest inner loop stands a lean out from the Pattern\'s last row, fur
       return depths[m.layerCount - 2] < Math.min(0, depths[m.layerCount - 3] + m.stepLimit) - 1;
     });
     assert.ok(deeper.length >= 4, `${preset.meta.name}: a 40-point ramp takes ${deeper.length} starters' highest inner loop further in`);
+  }
+});
+
+// The hold-back (D114) on the edge cases of #26, each with the deep starters
+// (Knit reaches 2 × depth in, as the Ribs, Herringbone and Diamond do) and
+// Seed (depth alone): no bead comes nearer the axis than two bead widths, in
+// the preview's toolpath or the print's (finish.walls), so nothing is clamped
+// there and nothing says "Too narrow".
+const bud = () => normaliseDesign({ ...structuredClone(presets.find((p) => p.meta.name === 'Bud vase')), form: { ...presets.find((p) => p.meta.name === 'Bud vase').form, morph: null } });
+const holdEdges = {
+  'a 30 mm pot on a base of 2, two smooth walls, 2.5 mm layers': (id) => {
+    const d = cylinder({ height: 30, radius: 21, baseLayers: 2, walls: 2 });
+    Object.assign(d.layers, { beadWidthMm: 8, layerHeightMm: 2.5 });
+    d.finish.wallSpacingMm = 7.2;
+    d.pattern = newPattern(normaliseDesign(d), id);
+    return d;
+  },
+  'a 20 mm pot on the bed, the Pattern on every layer': (id) => {
+    const d = cylinder({ height: 20, radius: 20, baseLayers: 0 });
+    Object.assign(d.layers, { beadWidthMm: 8, layerHeightMm: 5 });
+    d.pattern = { ...newPattern(normaliseDesign(d), id), fromLayer: 1, toLayer: 4 };
+    return d;
+  },
+  'the Bud vase, the Pattern from the foot to the rim': (id) => {
+    const d = bud();
+    d.pattern = { ...newPattern(d, id), fromLayer: 1, toLayer: 42 };
+    return d;
+  },
+  'the Bud vase on a base of 2, two walls following the Pattern': (id) => {
+    const d = bud();
+    d.base.layers = 2;
+    d.finish = { ...d.finish, walls: 2, innerWall: 'followPattern' };
+    d.pattern = newPattern(normaliseDesign(d), id);
+    return d;
+  },
+  'the Bud vase twisted 120°, slanted 5°': (id) => {
+    const d = bud();
+    d.form.twist = { degrees: 120 };
+    d.pattern = { ...newPattern(d, id), slant: { degrees: 5, perFacet: false, toDegrees: 0 } };
+    return d;
+  },
+  'the Bud vase 1.3 times as wide with Facets, slanted per facet': (id) => {
+    // The Bud vase's own neck with Facets is under two bead widths without a Pattern.
+    const d = bud();
+    d.form.profile.knots = d.form.profile.knots.map((k) => ({ ...k, r: k.r * 1.3 }));
+    d.form.morph = { map: 'lib:facets@1', repeats: 6, softnessMm: 2, blend: 0.3, strengthMm: 3, facets: { rows: 4, stagger: true, irregularity: 0.5, seed: 1, rimMm: 20 } };
+    d.pattern = { ...newPattern(normaliseDesign(d), id), slant: { degrees: 2, perFacet: true, toDegrees: -3 } };
+    return d;
+  },
+  'the Bud vase, softened half a cell': (id) => {
+    const d = bud();
+    d.pattern = { ...newPattern(d, id), softenCells: 0.5 };
+    return d;
+  },
+  'a 3 m Bud vase': (id) => {
+    const d = bud();
+    d.form.height = 3000;
+    d.form.profile.knots = d.form.profile.knots.map((k) => ({ ...k, z: (k.z * 3000) / 210 }));
+    d.pattern = newPattern(normaliseDesign(d), id);
+    return d;
+  },
+  'the smallest bead, 0.5 mm, on a 1.2 mm radius': (id) => {
+    const d = cylinder({ height: 20, radius: 1.2, baseLayers: 2 });
+    Object.assign(d.layers, { beadWidthMm: 0.5, layerHeightMm: 0.2 });
+    d.finish.wallSpacingMm = 0.45;
+    d.pattern = newPattern(normaliseDesign(d), id);
+    return d;
+  },
+};
+test('the hold-back keeps every bead two bead widths from the axis on the edge cases of #26, in the preview and the print (D114)', () => {
+  for (const [name, make] of Object.entries(holdEdges)) {
+    for (const id of ['lib:knit@1', 'lib:seed@1']) {
+      const design = normaliseDesign(make(id));
+      const preview = computePreview(design, { library });
+      assert.ok(!preview.warnings.some((w) => w.id === 'narrow'), `${name}, ${id}: ${preview.warnings.map((w) => w.message).join('; ')}`);
+      const tp = buildToolpath(design, library, { walls: design.finish.walls });
+      const { rMin } = tp.model;
+      const lp = tp.model.pattern;
+      let held = 0;
+      for (let i = lp.first; i <= lp.last; i++) if (lp.held(i) < 1) held++;
+      // Knit is held on each of these slim walls, and Seed on the shortest pots and the smallest bead.
+      if (id === 'lib:knit@1') assert.ok(held > 0, `${name}: Knit is held nowhere`);
+      assert.equal(preview.pattern.lessDeep === '', held === 0, `${name}, ${id}: ${preview.pattern.lessDeep}`);
+      for (let p = 0; p < tp.pointCount; p++) {
+        assert.equal(tp.issues[p] & ISSUE.narrow, 0, `${name}, ${id}: point ${p} is narrow`);
+        if (tp.kinds[p] === KIND.outer && tp.layerOf[p] >= lp.first) {
+          const r = Math.hypot(tp.path[3 * p], tp.path[3 * p + 1]);
+          assert.ok(r >= rMin + HOLD_SLACK_MM - 1e-9, `${name}, ${id}: a bead ${r.toFixed(3)} mm from the axis`);
+        }
+      }
+    }
+  }
+});
+
+test('the hold-back keeps D123\'s two smooth walls: the presets that hold back are held on them, and no inner loop is clamped (D114)', () => {
+  // The tests above read every starter on two smooth walls on every preset: the
+  // inner wall 7.2 mm inside the outer wall, moving no more than a layer may lean.
+  // On the slim ones the Pattern is held there too, inner loops and all.
+  for (const name of ['Bud vase', 'Oval flask']) {
+    for (const id of ['lib:knit@1', 'lib:rib-2x2@1', 'lib:diamond@1']) {
+      const design = twoSmoothWalls(presets.find((p) => p.meta.name === name), id);
+      const tp = buildToolpath(design, library, { walls: 2 });
+      const lp = tp.model.pattern;
+      let held = 0;
+      for (let i = lp.first; i <= lp.last; i++) if (lp.held(i) < 1) held++;
+      assert.ok(held > 5, `${name} with ${id}: ${held} layers held`);
+      for (let p = 0; p < tp.pointCount; p++) assert.equal(tp.issues[p] & ISSUE.narrow, 0, `${name} with ${id}: point ${p} (kind ${tp.kinds[p]}) is narrow`);
+    }
   }
 });
