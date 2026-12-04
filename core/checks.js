@@ -7,8 +7,9 @@
 //
 // A finding has a severity: 'error' blocks the export, 'warning' is
 // something to fix, and 'info' is a note, something to know. The Pattern's
-// bead support is a note (#11): clay bridges, so a bead of the Pattern that
-// hangs free of the one below usually prints.
+// bead support is a warning (D115; a note before, #11): clay bridges a short
+// span, so only a run of beads that hangs free for more than three bead
+// widths along the path (over the seam too) is flagged.
 
 /** Issue bits per point (ARCHITECTURE.md). */
 export const ISSUE = Object.freeze({ overhang: 1, finePattern: 2, narrow: 4, bed: 8, support: 16, seam: 32 });
@@ -68,7 +69,29 @@ export function describeHeights(ranges, style = 'between') {
   return style === 'dash' ? `at ${mm(from)}–${mm(to)} mm` : `between ${mm(from)} and ${mm(to)} mm`;
 }
 
-function flaggedLayers(tp, bit) {
+/**
+ * Where the hold-back keeps the Pattern less deep than it is set (D114), as
+ * the panel and an AI read it: "Less deep at 120–160 mm", or '' where the
+ * Pattern keeps its depth all the way.
+ * @param {{ h: number, layerCount: number, pattern: object | null }} m the wall model (createWallModel)
+ */
+export function lessDeepText(m) {
+  const lp = m.pattern;
+  if (!lp) return '';
+  const held = new Uint8Array(m.layerCount);
+  let any = false;
+  for (let i = lp.first; i <= lp.last; i++) {
+    if (lp.held(i) < 1) {
+      held[i] = 1;
+      any = true;
+    }
+  }
+  if (!any) return '';
+  const tops = Float64Array.from(held, (_, i) => (i + 1) * m.h);
+  return `Less deep ${describeHeights(heightRanges(held, tops), 'dash')}`;
+}
+
+function flaggedLayers(tp, bit, alsoLayers = null) {
   const flagged = new Uint8Array(tp.layerZ.length);
   let any = false;
   for (let p = 0; p < tp.pointCount; p++) {
@@ -77,6 +100,8 @@ function flaggedLayers(tp, bit) {
       any = true;
     }
   }
+  // More layers to name, never a finding of their own.
+  if (alsoLayers) for (let k = 0; k < flagged.length; k++) flagged[k] |= alsoLayers[k];
   return any ? flagged : null;
 }
 
@@ -232,13 +257,18 @@ export function designChecks(tp, design, printer) {
     });
   }
 
-  // Bead support (D43): a bead of the Pattern, or of the layer on top of it,
-  // sits more than rules.supportRatio of a bead width off the bead below.
-  // A note, not a warning (#11): there the bead bridges.
-  const support = flaggedLayers(tp, ISSUE.support);
+  // Bead support (D43, D115): a run of the Pattern's beads, or of the layer
+  // on top of it, lies more than rules.supportRatio of a bead width from the
+  // bead below for more than BRIDGE_BEADS bead widths (markBridges in
+  // core/toolpath.js). The owner set the length, 3 bead lengths (D115,
+  // 2026-12-03), and made it a warning, on #31: a span that long may sag.
+  // With two walls the preview has no bead of its own on the print's inner
+  // loop and connectors, so markBridges names the layers a flagged run
+  // covers there (unlaidSupport), and the preview gives the print's heights.
+  const support = flaggedLayers(tp, ISSUE.support, tp.unlaidSupport);
   if (support) {
     warnings.push({
-      id: 'support', severity: 'info', bit: ISSUE.support,
+      id: 'support', severity: 'warning', bit: ISSUE.support,
       message: `Pattern bridges ${describeHeights(heightRanges(support, tp.layerTops))}`,
     });
   }

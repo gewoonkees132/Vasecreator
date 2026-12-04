@@ -12,8 +12,9 @@ import { LIMITS, leanLimitDeg } from '../core/design.js';
  * is a line of text, or a function of the design for a line that follows it
  * (the angle the rest share gives, #10).
  *
- * Bead support's finding is a note, not a warning (#11): its line reads
- * "Pattern bridges at …" and does not count in the chip.
+ * Bead support's finding is a warning since D115 (a note before, #11): its
+ * line reads "Pattern bridges at …" where beads hang free for more than three
+ * bead widths along the path, and it counts in the chip.
  */
 export const RULES = Object.freeze([
   {
@@ -27,7 +28,7 @@ export const RULES = Object.freeze([
   {
     id: 'support', warning: 'support', name: 'Bead support',
     ok: 'The Pattern bridges nowhere',
-    fields: [{ key: 'supportRatio', label: 'Bridge from', unit: '%', scale: 100, decimals: 0, info: 'How far a bead of the Pattern may sit off the one below, of a bead width, before it counts as a bridge' }],
+    fields: [{ key: 'supportRatio', label: 'Bridge from', unit: '%', scale: 100, decimals: 0, info: 'How far a bead of the Pattern may sit off the one below, of a bead width, before it hangs free; past three bead widths along the path it bridges' }],
   },
   {
     id: 'fineness', warning: 'finePattern', name: 'Fineness',
@@ -57,7 +58,7 @@ export function ruleInfo(design, field) {
   return typeof field.info === 'function' ? field.info(design) : field.info;
 }
 
-/** The findings that count as warnings: everything listed but the notes (severity 'info', #11). */
+/** The findings that count as warnings: everything listed but the notes (severity 'info'). */
 export function counted(warnings) {
   return warnings.filter((w) => w.severity !== 'info');
 }

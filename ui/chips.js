@@ -32,8 +32,8 @@ function el(tag, props = {}, children = []) {
 }
 
 /**
- * Findings worth listing: everything a check flagged, not the passes. The
- * notes among them (severity 'info': the Pattern bridges, #11) are listed
+ * Findings worth listing: everything a check flagged, not the passes. Notes
+ * among them (severity 'info'; bead support was one until D115) are listed
  * but not counted: the chip counts warnings and errors only (`counted`).
  */
 function listed(result) {

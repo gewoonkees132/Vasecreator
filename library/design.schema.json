@@ -471,7 +471,7 @@
         },
         "supportRatio": {
           "title": "Bridge from",
-          "description": "How far a bead of the Pattern may sit off the bead below, as a share of a bead width, before it counts as a bridge. A bridge is noted, not warned about.",
+          "description": "How far a bead of the Pattern may sit off the bead below, as a share of a bead width, before it hangs free. Where a run of beads hangs free for more than three bead widths along the path, the Pattern bridges, and that is a warning.",
           "type": "number",
           "x-part": "pattern"
         },

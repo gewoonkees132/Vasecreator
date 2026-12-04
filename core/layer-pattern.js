@@ -334,7 +334,9 @@ export function patternReadout(design, library) {
  *   extra: number, pointsPerLayer: number,
  *   inRange(layer: number): boolean, rowOf(layer: number): number, at(layer: number, u: number, below?: number): number,
  *   seamColumn(rampCells: number): number, seamShift(layer: number): number,
- * }} null when the design has no Pattern; seamShift is how many cells the seam column moves on a layer (D72)
+ *   held(layer: number): number, setHold(shares: ArrayLike<number>): void,
+ * }} null when the design has no Pattern; seamShift is how many cells the seam column moves on a layer (D72);
+ *   held is a layer's share of its depth, 0–1, which the toolpath's hold-back sets once with setHold (D114)
  */
 export function createLayerPattern(design, library, wall) {
   const p = design.pattern;
@@ -372,6 +374,11 @@ export function createLayerPattern(design, library, wall) {
   const h = design.layers.layerHeightMm;
   const mod = (a, b) => ((a % b) + b) % b;
 
+  // The hold-back (D114): one share a layer, 0–1, of the depth every node
+  // of the layer keeps, set by the wall model (core/toolpath.js) where the
+  // wall is too slim for the drawing's full depth; 1 elsewhere.
+  const hold = new Float64Array(Math.max(wall.layerCount, 1)).fill(1);
+
   // Node displacements per layer. Wall points alternate between their own
   // layer and the one below (the checks), so two layers are kept.
   const cache = [{ layer: -1, values: new Float64Array(N) }, { layer: -1, values: new Float64Array(N) }];
@@ -382,13 +389,18 @@ export function createLayerPattern(design, library, wall) {
     const entry = cache[flip];
     flip ^= 1;
     entry.layer = i;
+    fillNodes(i, entry.values);
+    if (hold[i] !== 1) for (let j = 0; j < N; j++) entry.values[j] *= hold[i];
+    return entry.values;
+  }
+  // The node values of layer i's row, unheld.
+  function fillNodes(i, v) {
     const offset = rowOf(i) * columns;
     const t = (i - first) / span;
     const uniform = p.fade.shape !== 'diagonal';
     const strength = uniform ? fadeAt(p.fade, t, 0) : 1;
     const k = i - first;
     const zMid = (i + 0.5) * h;
-    const v = entry.values;
     const faceOf = slanted ? faceRow : null;
     const lap = turn(i);
     for (let j = 0; j < N; j++) {
@@ -411,7 +423,6 @@ export function createLayerPattern(design, library, wall) {
         if ((v[j] - v[a]) * (v[j] - v[b]) > 1e-9) v[j] = 0.5 * (v[a] + v[b]);
       }
     }
-    return v;
   }
   const faceRow = new Int32Array(N);
 
@@ -493,6 +504,14 @@ export function createLayerPattern(design, library, wall) {
     columns, rows, repeats, nodes: N, clamped, first, last, depthMm: p.depthMm,
     extra, pointsPerLayer, spacingMm, spacingMinMm, spacingMaxMm,
     inRange, rowOf, at, seamColumn,
+    /** The share of its depth layer i keeps (D114): 1 unless held back. */
+    held: (i) => (inRange(i) ? hold[i] : 1),
+    /** Sets the share each layer keeps (D114), one per layer. */
+    setHold(shares) {
+      hold.set(shares);
+      cache[0].layer = -1;
+      cache[1].layer = -1;
+    },
     // How far layer i's nodes are turned round, a share of a lap (#19): node j is at j / N + turn(i).
     turn,
     // The cells one layer turns past the one below, either way (0 per facet).

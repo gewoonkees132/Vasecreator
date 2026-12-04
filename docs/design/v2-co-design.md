@@ -200,7 +200,7 @@ A small set, at the level of intent, not one per slider. Names may change in the
 | `undo_my_work` | Takes back this AI's last burst. |
 
 - **Every answer carries the warnings and the corrections,** so the AI can fix its own work without asking.
-- **Notes apart from warnings** (D102, since 2026-12-01). Where a Pattern bridges, the answer says so under `notes`, beside `warnings`: something to know, not to fix.
+- **Notes apart from warnings** (D102, since 2026-12-01). A note comes under `notes`, beside `warnings`: something to know, not to fix. Until D115 (2026-12-04) a Pattern that bridges was one; now it is a warning where its beads hang free for more than three bead widths along the path, and no check gives a note.
 - **The pot's own numbers** (D110, since 2026-12-02). Every answer with a pot carries `numbers` (§7.13).
 - **A burst is one step (C49).** Changes the AI makes count as one burst until it sends `done`, or until it has been quiet for about ten seconds. The step's label is the AI's summary; the lines under it are written by the app from what actually changed.
 - **The state the tools return is the design file itself.** What an AI learns at level 0 carries over unchanged.
@@ -283,7 +283,7 @@ The site serves every file in the repository, so none of these files is kept in 
 Decided with the owner on 2026-11-30 (GitHub issues #8, #9, #11, #13, #20); the decisions are in the design's §3.
 
 - **The guide's version.** 2 until the review; 3 on 2026-12-01; **4** on 2026-12-02. Version 3 added `drawings` (how an AI writes a drawing of its own, with a worked example, D109), `limits` (the least and the most of every field that has one, read from the code, D110) and `limitNotes`, and said that a new pot has no base (D104). Version 4 goes with four changes: a drawing may be written as `rows`, a list of strings, top row first (D109); a drawing that is dropped says why in its correction ("only + 0 - are cells", "at most 64 cells a side"); every answer with a pot carries `numbers` (D110); and the Pattern's range is in wall layers, `pattern.fromLayer` and `pattern.toLayer` (D111).
-- **`notes` in an answer** (D102). The Pattern's bead support is a note, not a warning: "Pattern bridges at …". It comes under `notes`, beside `warnings`. A note is to know, not to fix.
+- **`notes` in an answer** (D102). The Pattern's bead support was a note, not a warning: "Pattern bridges at …", under `notes`, beside `warnings`. A note is to know, not to fix. Since D115 (2026-12-04, guide version 7) bead support is a warning, and only where a run of beads hangs free for more than three bead widths along the path.
 - **`numbers` in an answer** (D110). Every answer with a pot carries what its limits come to for its bead and layer height (how far it may lean in mm and degrees, the deepest Pattern, the spacing range, the smallest radius), its layers (base and wall), and its grid: points round × layers at one bead apart, with the size of one cell in mm. With a Pattern, `numbers.pattern` gives the Pattern's own grid, its range in layers and in mm, the tile's size, and how many times it goes round and up.
 - **D90 is revised in part.** The AI no longer learns a limit only by breaking it. The published schema still names no limits, and the app still corrects a value outside one and says so; it never refuses it.
 - **Not checked yet** (GitHub issue #27): the Worker's answers against `wrangler dev` or the live Worker (they are tested in code, `test/server-*.test.js`), and an AI drawing a Pattern from the guide alone.

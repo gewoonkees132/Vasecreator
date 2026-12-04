@@ -212,7 +212,7 @@ test('one row is one layer, also after the layer height changes', () => {
   }
 });
 
-test('bead support notes a bridge over half a bead and not at it; the Pattern is exempt from the overhang rule', () => {
+test('bead support flags a bridge over half a bead and not at it; the Pattern is exempt from the overhang rule', () => {
   // Rows of out over in: each layer steps 2 × depth off the one below.
   const at = (depthMm, rules) => {
     const d = withPattern(cylinder({ height: 30, radius: 30 }), TILES.rows, { depthMm });
@@ -246,9 +246,12 @@ test('bead support counts the sharp start and stop of the range and every other 
   const warning = warningsOf(built.design, built.tp).find((x) => x.id === 'support');
   assert.ok(warning, 'the start of the range steps out past half a bead on a flaring wall');
   // Heights are layer tops: the first layer in the range ends at 7.5 mm.
-  // A note, not a warning (#11): the bead bridges.
-  assert.equal(warning.severity, 'info');
-  assert.match(warning.message, /^Pattern bridges at 8 mm$/);
+  // A warning (D115; a note before, #11): the whole lap hangs free, far more
+  // than three bead widths. The run goes on over the seam (review round 1
+  // of #26) and ends on the next layer's first bead, the move over the seam
+  // back onto clay, which is flagged with it: that layer ends at 9 mm.
+  assert.equal(warning.severity, 'warning');
+  assert.match(warning.message, /^Pattern bridges between 8 and 9 mm$/);
 });
 
 test('Fade runs over From–To and never changes the drawing', () => {

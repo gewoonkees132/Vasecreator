@@ -8,6 +8,8 @@ import { DEPTH_BEADS, SPACING_BEADS, patternReadout } from './layer-pattern.js';
 import { createProfile } from './profile.js';
 import { createPlan } from './plan.js';
 import { wholePairs } from './base-infill.js';
+import { createWallModel } from './toolpath.js';
+import { lessDeepText } from './checks.js';
 
 const r2 = (n) => Math.round(n * 100) / 100;
 const r1 = (n) => Math.round(n * 10) / 10;
@@ -20,7 +22,7 @@ const r1 = (n) => Math.round(n * 10) / 10;
  *   limits: { leanMm: number, leanDeg: number, radiusMinMm: number, patternDepthMaxMm: number, spacingMm: { min: number, max: number } },
  *   grid: { pointsRound: number, layers: number, cellMm: { round: number, high: number }, text: string },
  *   pattern?: { pointsRound: number, layers: number, fromLayer: number, toLayer: number, fromMm: number, toMm: number, cellMm: { round: number, roundNarrowest: number, roundWidest: number, high: number },
- *     tilesRound: number, tileColumns: number, tileRows: number, tilesUp: number, text: string },
+ *     tilesRound: number, tileColumns: number, tileRows: number, tilesUp: number, text: string, lessDeep: string },
  * }}
  *   grid is the wall at one bead width apart, where a new Pattern starts;
  *   pattern is the Pattern's own grid, when it has a drawing that prints
@@ -81,6 +83,10 @@ export function potNumbers(design, library) {
       tileRows: p.rows,
       tilesUp: r2(p.layers / p.rows),
       text: `${cell(p.spacingMm, { points: p.nodes, layers: p.layers })}; the tile (${p.columns} × ${p.rows} cells) goes ${p.repeats} times round and ${r2(p.layers / p.rows)} times up`,
+      // Where the wall is too slim for the depth asked and the Pattern holds
+      // back by itself (D114), as the panel says it: "Less deep at 120–160 mm",
+      // or '' where it keeps its depth all the way.
+      lessDeep: lessDeepText(createWallModel(design, library)),
     };
   }
   return out;
