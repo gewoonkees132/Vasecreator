@@ -70,6 +70,7 @@ const MARK_WORDS = Object.freeze({
   bed: 'off the printer',
   finePattern: 'too fine to print',
   support: 'the Pattern bridges',
+  seam: 'seam steps or shifts',
 });
 
 // The light comes from the upper left, raking across the pot so the

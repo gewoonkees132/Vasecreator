@@ -4,6 +4,8 @@ import { ISSUE, describeHeights, heightRanges } from '../core/checks.js';
 import { defaultDesign, leanLimitDeg, normaliseDesign } from '../core/design.js';
 import { computePreview, computePrint } from '../core/engine.js';
 import { defaultPrinter } from '../core/printer.js';
+import { setLayerPattern } from '../ui/pattern-actions.js';
+import { shapeOnly } from '../ui/steps.js';
 import { TILES, cylinder, library, linearDesign, presets, withPattern } from './support/fixtures.js';
 
 // A crisp zigzag half a bead apart and a quarter bead deep: the tightest
@@ -122,6 +124,66 @@ test('the tightest curve is a design setting (rules.curveRatio)', () => {
   const loose = zigzag(0.3);
   assert.equal(warning(loose, 'finePattern'), undefined);
   assert.ok(loose.issues.every((i) => !(i & ISSUE.finePattern)));
+});
+
+// ---------- The seam (D121) ----------
+
+// A pot four layers tall: too short for the climb to reach the level rim
+// smoothly (D113), so the top layer steps up 0.6 of a layer at its seam.
+function shortPot() {
+  const d = defaultDesign();
+  d.form.height = 20;
+  d.base.layers = 0;
+  return normaliseDesign(d);
+}
+// A wide, short cylinder whose seam follows half a turn of twist: the seam
+// moves 12.6 mm round the wall a layer, four bead widths.
+function twistedSeam() {
+  const d = cylinder({ height: 30, radius: 80 });
+  d.form.twist.degrees = 180;
+  d.layers.seam = { rampPoints: 4, position: 'followTwist', angleDeg: 0 };
+  return normaliseDesign(d);
+}
+
+test('the seam warning: a step straight up of more than half a layer, or a shift of more than a bead width (D121)', () => {
+  const step = computePreview(shortPot(), { library });
+  const stepWarning = warning(step, 'seam');
+  assert.ok(stepWarning, 'a seam that steps up 0.6 of a layer is a warning');
+  assert.equal(stepWarning.severity, 'warning');
+  assert.equal(stepWarning.bit, ISSUE.seam);
+  // The step is at the top layer's seam, 15–20 mm up, and the message says so in mm.
+  assert.match(stepWarning.message, /^Seam steps up .*\d+ mm$/);
+  const stepped = flaggedHeights(step, ISSUE.seam);
+  assert.ok(stepped.length > 0 && stepped.every((z) => z > 15 - 1e-9), `flagged at ${stepped}`);
+
+  const shift = computePreview(twistedSeam(), { library });
+  const shiftWarning = warning(shift, 'seam');
+  assert.ok(shiftWarning, 'a seam that moves four bead widths a layer is a warning');
+  assert.equal(shiftWarning.severity, 'warning');
+  assert.match(shiftWarning.message, /^Seam shifts sideways .*\d+ mm$/);
+  assert.ok(flaggedHeights(shift, ISSUE.seam).length > 0);
+});
+
+test('the seam warning shows on no preset, plain or with any starter put on with one tap (D121)', () => {
+  // Each preset as it ships, as the app first opens it (its shape alone), and
+  // with each starter put on as one tap puts it (inset) and centred, as the
+  // starters were before #15. The closest is the Square planter with
+  // Herringbone centred, whose seam walks back 0.99 bead widths at the rim.
+  for (const preset of presets) {
+    const pots = [[preset.meta.name, normaliseDesign(structuredClone(preset))], [`${preset.meta.name} plain`, shapeOnly(normaliseDesign(preset))]];
+    for (const entry of library.layerPatterns) {
+      for (const sits of ['inset', 'centre']) {
+        const d = shapeOnly(normaliseDesign(preset));
+        setLayerPattern(d, entry);
+        d.pattern.sits = sits;
+        pots.push([`${preset.meta.name} with ${entry.name} ${sits}`, d]);
+      }
+    }
+    for (const [name, d] of pots) {
+      const r = computePreview(normaliseDesign(d), { library });
+      assert.equal(warning(r, 'seam'), undefined, `${name}: ${warning(r, 'seam')?.message}`);
+    }
+  }
 });
 
 test('height ranges read in mm, merged and counted', () => {

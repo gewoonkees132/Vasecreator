@@ -11,11 +11,12 @@
 // hangs free of the one below usually prints.
 
 /** Issue bits per point (ARCHITECTURE.md). */
-export const ISSUE = Object.freeze({ overhang: 1, finePattern: 2, narrow: 4, bed: 8, support: 16 });
+export const ISSUE = Object.freeze({ overhang: 1, finePattern: 2, narrow: 4, bed: 8, support: 16, seam: 32 });
 
 import { leanLimitDeg } from './design.js';
 
 // Layer kinds as numbers, to stay free of an import cycle with toolpath.js.
+const NONE = 0;
 const OUTER = 1;
 const INNER = 2;
 
@@ -120,6 +121,62 @@ function markCurvature(tp, limit) {
   }
 }
 
+// The seam (D121): where each wall layer starts. A move without clay there
+// that climbs more than half a layer is a step, which a person sees as a
+// fault; since D113 only a pot too short for the climb to reach its level
+// rim has one, at the top layer's seam. A seam that moves round the wall by
+// more than a bead width from the seam of the layer below (a seam following
+// a strong twist on a wide pot, or a slanted Pattern's seam, #19) leaves the
+// layer's start beside the layer below's instead of on it. Only the move
+// round the wall counts: moving out or in with the wall is the overhang
+// check's, so the farther of the two seam points is taken in along its
+// radius to the nearer one's distance from the axis before they are
+// measured. That also keeps a Pattern's relief out of it: the seam walks
+// back to its own place a bead width a layer on the plain wall (D65), and
+// on an out cell the same turn is a longer way round (1.01 bead widths on
+// the Square planter with Herringbone centred, measured unscaled). The
+// beads within two bead widths of such a seam are flagged.
+// Returns the layers that step and that shift, or null for none.
+function markSeams(tp, h, w) {
+  const { path, kinds, issues, layerOf, layerStarts, seamLine, pointCount } = tp;
+  const L = tp.layerZ.length;
+  const nb = L - seamLine.length / 3;
+  const stepped = new Uint8Array(L);
+  const shifted = new Uint8Array(L);
+  let steps = false;
+  let shifts = false;
+  // Base layers climb with a step by design: they are not wall layers.
+  for (let p = Math.max(nb < L ? layerStarts[nb] : pointCount, 1); p < pointCount; p++) {
+    if (kinds[p] === NONE && path[3 * p + 2] - path[3 * p - 1] > h / 2 + 1e-9) {
+      stepped[layerOf[p]] = 1;
+      steps = true;
+    }
+  }
+  for (let k = 1; k < seamLine.length / 3; k++) {
+    const ra = Math.sqrt(seamLine[3 * k - 3] * seamLine[3 * k - 3] + seamLine[3 * k - 2] * seamLine[3 * k - 2]);
+    const rb = Math.sqrt(seamLine[3 * k] * seamLine[3 * k] + seamLine[3 * k + 1] * seamLine[3 * k + 1]);
+    const r = Math.min(ra, rb);
+    const sa = ra > 0 ? r / ra : 0, sb = rb > 0 ? r / rb : 0;
+    const dx = seamLine[3 * k] * sb - seamLine[3 * k - 3] * sa;
+    const dy = seamLine[3 * k + 1] * sb - seamLine[3 * k - 2] * sa;
+    if (dx * dx + dy * dy > (w + 1e-9) * (w + 1e-9)) {
+      shifted[nb + k] = 1;
+      shifts = true;
+    }
+  }
+  if (!steps && !shifts) return null;
+  for (let i = nb; i < L; i++) {
+    if (!stepped[i] && !shifted[i]) continue;
+    const sx = seamLine[3 * (i - nb)], sy = seamLine[3 * (i - nb) + 1];
+    for (let p = layerStarts[i]; p < layerStarts[i + 1]; p++) {
+      if (kinds[p] === NONE) continue;
+      const dx = path[3 * p] - sx, dy = path[3 * p + 1] - sy;
+      if (dx * dx + dy * dy < 4 * w * w) issues[p] |= ISSUE.seam;
+    }
+  }
+  return { stepped: steps ? stepped : null, shifted: shifts ? shifted : null };
+}
+
 /** Half extents the part needs on the bed, centreline plus half a bead. */
 function footprintExtent(tp, w) {
   let ex = 0;
@@ -198,6 +255,14 @@ export function designChecks(tp, design, printer) {
       id: 'narrow', severity: 'warning', bit: ISSUE.narrow,
       message: `Too narrow for the bead ${describeHeights(heightRanges(narrow, tp.layerZ))}`,
     });
+  }
+
+  const seam = markSeams(tp, h, w);
+  if (seam) {
+    const { stepped, shifted } = seam;
+    const step = stepped ? `steps up ${describeHeights(heightRanges(stepped, tp.layerZ))}` : '';
+    const shift = shifted ? `shifts sideways ${describeHeights(heightRanges(shifted, tp.layerZ))}` : '';
+    warnings.push({ id: 'seam', severity: 'warning', bit: ISSUE.seam, message: `Seam ${[step, shift].filter(Boolean).join(' and ')}` });
   }
 
   if (offBed) warnings.push({ id: 'bed', severity: 'error', bit: ISSUE.bed, message: "Doesn't fit the printer bed" });
