@@ -91,7 +91,7 @@ export function lessDeepText(m) {
   return `Less deep ${describeHeights(heightRanges(held, tops), 'dash')}`;
 }
 
-function flaggedLayers(tp, bit) {
+function flaggedLayers(tp, bit, alsoLayers = null) {
   const flagged = new Uint8Array(tp.layerZ.length);
   let any = false;
   for (let p = 0; p < tp.pointCount; p++) {
@@ -100,6 +100,8 @@ function flaggedLayers(tp, bit) {
       any = true;
     }
   }
+  // More layers to name, never a finding of their own.
+  if (alsoLayers) for (let k = 0; k < flagged.length; k++) flagged[k] |= alsoLayers[k];
   return any ? flagged : null;
 }
 
@@ -260,7 +262,10 @@ export function designChecks(tp, design, printer) {
   // bead below for more than BRIDGE_BEADS bead widths (markBridges in
   // core/toolpath.js). A warning: a span that long may sag (the builder's
   // call, for the owner to check on a printer).
-  const support = flaggedLayers(tp, ISSUE.support);
+  // With two walls the preview has no bead of its own on the print's inner
+  // loop and connectors, so markBridges names the layers a flagged run
+  // covers there (unlaidSupport), and the preview gives the print's heights.
+  const support = flaggedLayers(tp, ISSUE.support, tp.unlaidSupport);
   if (support) {
     warnings.push({
       id: 'support', severity: 'warning', bit: ISSUE.support,

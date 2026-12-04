@@ -1083,6 +1083,9 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   const layerStarts = new Uint32Array(L + 1);
   const layerZ = new Float64Array(L);
   const cappedLayers = new Uint8Array(L);
+  // 1 on a layer where the preview flags a run on beads of the print's it
+  // does not lay (two walls' inner loop and connectors): see markBridges.
+  const unlaidSupport = new Uint8Array(L);
   const seamLine = new Float32Array(3 * (L - nb));
   const unit = new Float64Array(2);
   let maxGapMm = 0;
@@ -1458,10 +1461,30 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     let runTo = -1;
     let lastOff = 0;
     let lx = 0, ly = 0, lz = 0;
+    // The layers of the open run's points the preview does not lay: flagged
+    // with the run, so the warning names their heights as the print's does
+    // (review round 3 of #26), and only where the run flags beads of its own.
+    let unlaidLo = L;
+    let unlaidHi = -1;
     const flag = () => {
-      if (run > BRIDGE_BEADS * w + 1e-9 && runFrom >= 0) for (let p = runFrom; p <= runTo; p++) buf.issues[p] |= ISSUE.support;
+      if (run > BRIDGE_BEADS * w + 1e-9 && runFrom >= 0) {
+        for (let p = runFrom; p <= runTo; p++) buf.issues[p] |= ISSUE.support;
+        for (let k = unlaidLo; k <= unlaidHi; k++) unlaidSupport[k] = 1;
+      }
       run = -1;
       runFrom = -1;
+      unlaidLo = L;
+      unlaidHi = -1;
+    };
+    // A point of layer j in the open run: at its place in the path, or by its layer where it has none.
+    const inRun = (at, j) => {
+      if (at >= 0) {
+        if (runFrom < 0) runFrom = at;
+        runTo = at;
+      } else {
+        unlaidLo = Math.min(unlaidLo, j);
+        unlaidHi = Math.max(unlaidHi, j);
+      }
     };
     // The next point along the path: at (x, y, z), its bead `height` high (0:
     // it lays no clay), of layer j; `at` its place in the path, or -1 for
@@ -1489,16 +1512,10 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
         if (run >= 0) run += move;
         else if (starts) run = before > limit ? move : (move * (here - limit)) / (here - before);
         else return;
-        if (at >= 0) {
-          if (runFrom < 0) runFrom = at;
-          runTo = at;
-        }
+        inRun(at, j);
       } else if (run >= 0) {
         run += (move * (before - limit)) / (before - here);
-        if (at >= 0) {
-          if (runFrom < 0) runFrom = at;
-          runTo = at;
-        }
+        inRun(at, j);
         flag();
       }
     };
@@ -1883,6 +1900,8 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     /** Each layer's own top, (i + 1)·h: the height of every message, the G-code's ;Z: and {layer_z}. */
     layerTops: Float64Array.from(layerZ, (_, i) => (i + 1) * h),
     cappedLayers,
+    /** 1 on a layer where the preview reads a flagged run over the print's inner loop or connectors, which it does not lay (D115). */
+    unlaidSupport,
     seamLine,
     seams,
     pointCount: count,

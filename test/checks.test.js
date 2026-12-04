@@ -821,6 +821,27 @@ test('with two walls on the bed the preview reads no clay where the print lays n
   }
 });
 
+test('with two walls the preview names the heights the print does where a run ends on the inner loop and the connector out (D115, review round 3 of #26)', () => {
+  // Seed 13's #287 of review round 3's fuzz, forced onto the bed with two
+  // walls: a run leaves layer 34's outer loop (263 mm) and goes on through
+  // the connector in, the inner loop and the connector out onto layer 35
+  // (270 mm), where it ends. The print flags those beads and names both
+  // heights. The preview lays one wall and reads those beads where the
+  // print lays them, but has no bead of its own there to flag, so it named
+  // only 263 mm. Both warn either way.
+  const n = fuzzPot({
+    height: 288, radii: [91.8, 58.5, 84.4, 86.9, 91.2, 42.8], twist: 286,
+    w: 12, h: 7.5, spacing: 10.8, seam: { rampPoints: 2, position: 'fixed', angleDeg: 89 }, base: 0, walls: 2, innerWall: 'followPattern',
+    pattern: { drawing: 'lib:seed@1', depthMm: 8, density: { by: 'spacing', spacingMm: 12, points: 96 }, fromLayer: 1, toLayer: 37 },
+  });
+  const tp = buildToolpath(n, library, { walls: 2 });
+  const layers = new Set(supportBeads(tp).map((p) => tp.layerOf[p]));
+  assert.ok(layers.has(34) && layers.has(35), [...layers].join(', '));
+  const want = 'Pattern bridges between 263 and 270 mm';
+  assert.equal(warning(computePrint(n, { library }), 'support')?.message, want, 'the print');
+  assert.equal(warning(computePreview(n, { library }), 'support')?.message, want, 'the preview');
+});
+
 test('warnings and refills give layer tops, (i + 1)·h, however the bead climbs to the rim (D113)', () => {
   // The last wall layers climb 1.17 h a lap to meet the level top (D113): the
   // path runs ahead of the layer count there, the heights people read don't.
