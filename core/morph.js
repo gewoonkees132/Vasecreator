@@ -15,10 +15,21 @@
 // itself (createFacets), so they stay flat when the shape changes. Their
 // push is in mm and doesn't use the strength; the swatch shows them on a
 // plain cylinder (SHAPES).
+//
+// A map of your own (D116, issue #21) is a bitmap of levels, one digit 0–9
+// a cell, in design.assets under a 'map:' id, written as rows, top row
+// first. It is stretched once over the whole pot: its columns round from
+// angle 0 (u = 0, so the seam never moves it, and it turns with the
+// twist), its rows from the rim down to the foot. Its own average lies on
+// the outline and the level furthest from it pushes by the strength, so it
+// is −1…1 as the built-in maps are and a map of one level is no Morph.
+// It is blurred by softnessMm and sampled as an image map is.
 
 import { PI, TAU, dcos, dsin, smoothstep } from './math.js';
-import { preparedRaster } from './raster.js';
+import { blurGrid, gridFeatures, gridSampler, preparedRaster, quantiseSigma } from './raster.js';
 import { createProfile } from './profile.js';
+import { createPlan } from './plan.js';
+import { MAX_BITMAP_CELLS } from './patterns.js';
 
 export const FACETS_MAP = 'lib:facets@1';
 
@@ -65,7 +76,100 @@ export function newMorph(map, was) {
   const start = { ...defaults, strengthMm: MORPH_START_STRENGTH_MM };
   if (map === FACETS_MAP) return { ...start, ...FACETS_START, map, facets: { ...FACETS_DEFAULTS } };
   const { facets: _facets, ...rest } = was || {};
-  return { ...start, ...(was?.map === FACETS_MAP ? {} : rest), map };
+  const kept = was?.map === FACETS_MAP ? {} : rest;
+  // A map of your own goes once round (D116); a built-in map after one starts from its own repeats.
+  if (isOwnMap(map)) return { ...start, ...kept, map, repeats: 1 };
+  if (isOwnMap(was?.map)) kept.repeats = start.repeats;
+  return { ...start, ...kept, map };
+}
+
+// ---------------------------------------------------------------------------
+// A map of your own (D116)
+
+/** The id of a map of your own starts with this; its asset is { kind: 'levels', name, rows }. */
+export const OWN_MAP_PREFIX = 'map:';
+/** The most levels a map of your own has across or up (D116): as many as a drawing's cells. */
+export const MAX_MAP_CELLS = MAX_BITMAP_CELLS;
+
+/** Whether an id names a map of your own (it may still be missing from the design's assets). */
+export function isOwnMap(id) {
+  return typeof id === 'string' && id.length > OWN_MAP_PREFIX.length && id.startsWith(OWN_MAP_PREFIX);
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/**
+ * Why a map's rows can't be read, in words an AI can act on (as recipeFault
+ * says it for a drawing), or null. `rows` is a list of strings of digits
+ * 0–9, top row first; row numbers count from the top, as written.
+ * @param {unknown} rows
+ * @returns {string | null}
+ */
+export function levelsFault(rows) {
+  if (!Array.isArray(rows)) return 'rows is a list of strings of digits 0 to 9, top row first';
+  if (rows.length === 0) return 'rows is an empty list: write one string of digits per row, top row first';
+  if (rows.length > MAX_MAP_CELLS) return `at most ${MAX_MAP_CELLS} levels a side: rows has ${rows.length} rows`;
+  for (let i = 0; i < rows.length; i++) {
+    if (typeof rows[i] !== 'string') return `row ${i + 1} is not a string of digits 0 to 9`;
+  }
+  // The length most rows share is the map's; the first row off it is named.
+  const counts = new Map();
+  for (const row of rows) counts.set(row.length, (counts.get(row.length) ?? 0) + 1);
+  let width = rows[0].length;
+  for (const [length, n] of counts) if (n > counts.get(width)) width = length;
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i].length !== width) {
+      return rows.length === 2
+        ? `row 1 has ${plural(rows[0].length, 'level')}, row 2 has ${rows[1].length}: every row needs the same number`
+        : `row ${i + 1} has ${plural(rows[i].length, 'level')}, the others have ${width}`;
+    }
+  }
+  if (width === 0) return 'the rows are empty strings: write one digit per level';
+  if (width > MAX_MAP_CELLS) return `at most ${MAX_MAP_CELLS} levels a side: the rows have ${width} levels`;
+  for (let i = 0; i < rows.length; i++) {
+    const bad = rows[i].match(/[^0-9]/);
+    if (bad) return `only digits 0 to 9 are levels: row ${i + 1} has ${JSON.stringify(bad[0])}`;
+  }
+  return null;
+}
+
+/**
+ * A map's levels as values round their own average (D116): each level less
+ * the average of all, over the largest distance from it, so the furthest
+ * level is ±1 and a map of one level is 0 everywhere. Row 0 is the top row.
+ * @param {string[]} rows readable (levelsFault is null)
+ * @returns {{ columns: number, rows: number, values: Float32Array, spread: number }} spread 0 for one level
+ */
+export function levelValues(rows) {
+  const R = rows.length;
+  const W = rows[0].length;
+  const values = new Float32Array(W * R);
+  let sum = 0;
+  for (let r = 0; r < R; r++) {
+    for (let c = 0; c < W; c++) {
+      const level = rows[r].charCodeAt(c) - 48;
+      values[r * W + c] = level;
+      sum += level;
+    }
+  }
+  const average = sum / (W * R);
+  let spread = 0;
+  for (let i = 0; i < values.length; i++) spread = Math.max(spread, Math.abs(values[i] - average));
+  for (let i = 0; i < values.length; i++) values[i] = spread > 0 ? (values[i] - average) / spread : 0;
+  return { columns: W, rows: R, values, spread };
+}
+
+// The pot's widest round at r = 1 times its widest radius, sampled at fixed
+// heights: what a map's softness in mm is read against round the pot, as an
+// image map's is against the widest layer, but the same at every layer
+// height (the toolpath's widest is read at the layer tops).
+function widestRoundMm(design) {
+  const profile = createProfile(design.form.profile);
+  const H = design.form.height;
+  let widest = 0;
+  for (const k of design.form.profile.knots) widest = Math.max(widest, profile.at(k.z));
+  for (let i = 0; i <= 256; i++) widest = Math.max(widest, profile.at((H * i) / 256));
+  return widest * createPlan(design.form.plan).unitPerimeter;
 }
 
 // Integer hash to [0, 1): a fixed pseudo-random layout, never Math.random.
@@ -319,6 +423,23 @@ export function createMorph(design, { images, perimeterMm }) {
     };
   }
   const asset = design.assets?.[morph.map];
+  if (isOwnMap(morph.map)) {
+    // normaliseDesign drops a Morph whose map is not in assets; a design not normalised prints plain.
+    if (asset?.kind !== 'levels' || levelsFault(asset.rows)) return null;
+    const grid = levelValues(asset.rows);
+    // One level everywhere pushes nowhere: the pot as it was (D116).
+    if (!(grid.spread > 0)) return null;
+    const W = grid.columns;
+    const R = grid.rows;
+    const sigmaMm = morph.softnessMm / 2;
+    const values = blurGrid(grid.values, W, R, quantiseSigma((sigmaMm * W) / Math.max(widestRoundMm(design), 1e-6)), quantiseSigma((sigmaMm * R) / H), false);
+    const sample = gridSampler(values, W, R, false);
+    return {
+      amplitude, repeats: 1, featuresAround: Math.max(1, gridFeatures(values, W, R).around), missingImage: false,
+      // Once round from u = 0, up from the foot (v 0) to the rim (v 1, the top row).
+      at: (z, u) => amplitude * sample(u, z / H),
+    };
+  }
   const hash = asset?.kind === 'image' ? asset.hash : String(morph.map).slice(4);
   const raster = String(morph.map).startsWith('img:') ? images?.get?.(hash) : undefined;
   if (!raster) return { amplitude: 0, repeats, featuresAround: 0, missingImage: String(morph.map).startsWith('img:'), at: () => 0 };

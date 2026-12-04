@@ -5,7 +5,7 @@
 
 import { LIMITS, MAX_ASSETS, MAX_KNOTS, MIN_KNOTS, assetFault, layerCounts, normaliseDesign, rangeInMm, readAsset } from './design.js';
 import { fieldAt, formatNumber, withUnit } from './fields.js';
-import { FACETS_MAP, FACETS_MIN_AROUND } from './morph.js';
+import { FACETS_MAP, FACETS_MIN_AROUND, isOwnMap } from './morph.js';
 
 /** @typedef {{ path: string, asked: unknown, made: unknown, reason: string }} Correction */
 
@@ -77,6 +77,7 @@ function reasonFor(path, field, asked, made, d) {
   if (path === 'form.morph.repeats' && d.form.morph?.map === FACETS_MAP && made === FACETS_MIN_AROUND && asked < made) {
     return `facets need at least ${FACETS_MIN_AROUND} around`;
   }
+  if (path === 'form.morph.repeats' && isOwnMap(d.form.morph?.map)) return 'a map of your own goes once round the pot';
   const limit = LIMITS[field.limit];
   if (limit && made === limit.max && asked > made) return `at most ${withUnit(limit.max, field.unit)}`;
   if (limit && made === limit.min && asked < made) return `at least ${withUnit(limit.min, field.unit)}`;
@@ -141,7 +142,9 @@ export function normaliseDesignReport(json) {
       if (grouped.has(parent)) continue;
       grouped.add(parent);
       const whole = valueAt(json, parent.split('.'));
-      if (whole !== null) corrections.push({ path: parent, asked: whole, made: null, reason: NULLABLE[parent] });
+      // A map of your own lives in assets (D116): without it there, the Morph has nothing to draw.
+      const reason = parent === 'form.morph' && isOwnMap(whole?.map) ? 'a map of your own needs its levels in assets under the same id' : NULLABLE[parent];
+      if (whole !== null) corrections.push({ path: parent, asked: whole, made: null, reason });
       continue;
     }
     if (startsWith(keys, ['form', 'profile', 'knots'])) {

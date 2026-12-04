@@ -1,0 +1,278 @@
+// A Morph of your own (D116, issue #21): a bitmap of levels 0–9 in the
+// design's assets, written as rows, top row first, that reshapes the whole
+// pot before the Pattern. The expected pushes here are worked out by hand,
+// or read with `expectedPush` below, which follows D116's words and not the
+// code: the average of the levels lies on the outline, the level furthest
+// from it moves Strength × Blend and the others in proportion; a level holds
+// at its cell's middle and the push runs straight between middles; round the
+// pot it wraps (the last column meets the first), up it stops at the top and
+// bottom rows' middles. Column 0 starts at angle 0, row 0 is the rim.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { defaultDesign, normaliseDesign } from '../core/design.js';
+import { correctionText, normaliseDesignReport } from '../core/corrections.js';
+import { applyPatch } from '../core/patch.js';
+import { computePreview } from '../core/engine.js';
+import { buildToolpath, createWallModel } from '../core/toolpath.js';
+import { linkJson } from '../core/link.js';
+import { packDesign, unpackDesign } from '../store/link.js';
+import { designFileText, takeFileImages } from '../ui/design-file.js';
+import { applyFields, cleanFields, fieldsBetween } from '../core/wire.js';
+import { changedParts, describeChange } from '../core/changes.js';
+import { partOf } from '../core/fields.js';
+import { cylinder, library, presets } from './support/fixtures.js';
+
+const TAU = 2 * Math.PI;
+
+function expectedPush(rows, strength, blend, u, v) {
+  const R = rows.length;
+  const W = rows[0].length;
+  const digits = rows.map((row) => [...row].map(Number));
+  const all = digits.flat();
+  const average = all.reduce((a, b) => a + b, 0) / all.length;
+  const spread = Math.max(...all.map((x) => Math.abs(x - average)));
+  if (spread === 0) return 0;
+  const value = (r, c) => (digits[r][((c % W) + W) % W] - average) / spread;
+  const x = (u - Math.floor(u)) * W - 0.5;
+  const c = Math.floor(x);
+  const tx = x - c;
+  const y = Math.min(Math.max((1 - Math.min(Math.max(v, 0), 1)) * R - 0.5, 0), R - 1);
+  const r0 = Math.floor(y);
+  const r1 = Math.min(r0 + 1, R - 1);
+  const ty = y - r0;
+  const top = value(r0, c) * (1 - tx) + value(r0, c + 1) * tx;
+  const bottom = value(r1, c) * (1 - tx) + value(r1, c + 1) * tx;
+  return strength * blend * (top * (1 - ty) + bottom * ty);
+}
+
+/** A design with a map of your own: `rows` top row first, the Morph's numbers in `morph`. */
+function withMap(d, rows, morph = {}, id = 'map:mine') {
+  d.assets = { ...(d.assets ?? {}), [id]: { kind: 'levels', name: 'Mine', rows } };
+  d.form.morph = { map: id, softnessMm: 0, strengthMm: 10, repeats: 1, blend: 1, ...morph };
+  return d;
+}
+
+// A band of 9s over a band of 0s, 16 levels round and 8 up: the brief's example.
+const BAND = ['5555555555555555', '9999999999999999', '9999999999999999', '5555555555555555',
+  '5555555555555555', '0000000000000000', '0000000000000000', '5555555555555555'];
+
+const radiusOf = (path, k) => Math.hypot(path[3 * k], path[3 * k + 1]);
+const turnOf = (path, k) => {
+  const a = Math.atan2(path[3 * k + 1], path[3 * k]) / TAU;
+  return a - Math.floor(a);
+};
+
+test('a map of your own pushes both ways round its own average, the furthest level by Strength (D116)', () => {
+  // Two rows: 9 at the rim, 0 at the foot; their average 4.5 lies on the outline.
+  const d = normaliseDesign(withMap(cylinder({ height: 120, radius: 40, baseLayers: 0 }), ['9999', '0000']));
+  assert.equal(d.form.morph.map, 'map:mine');
+  assert.deepEqual(d.assets['map:mine'], { kind: 'levels', name: 'Mine', rows: ['9999', '0000'] }, 'kept as written, top row first');
+  const m = createWallModel(d, library);
+  // The levels are kept as 32-bit floats, as an image map's values are: a millionth of a mm.
+  const close = (a, b) => Math.abs(a - b) < 1e-6;
+  // Worked by hand: the top row's middle is 3/4 up, the bottom row's 1/4; above and below them the push holds.
+  for (const [z, push] of [[120, 10], [110, 10], [90, 10], [75, 5], [60, 0], [45, -5], [30, -10], [10, -10], [0, -10]]) {
+    for (const u of [0, 0.3, 0.77]) assert.ok(close(m.morphAt(z, u), push), `z ${z}, u ${u}: ${m.morphAt(z, u)} ≠ ${push}`);
+  }
+  // One row round: 9 then three 0s. The average is 2.25 and the 9 lies furthest from it, 6.75 away:
+  // the 9 pushes out by Strength (10 mm), each 0 in by 2.25 / 6.75 of it.
+  const round = normaliseDesign(withMap(cylinder({ height: 120, radius: 40, baseLayers: 0 }), ['9000'], { blend: 0.5 }));
+  const r = createWallModel(round, library);
+  // Blend 0.5 halves it. Column 0 is u 0 to 0.25, so its middle is u 0.125, at 45°.
+  for (const [u, push] of [[0.125, 5], [0.375, -5 / 3], [0.625, -5 / 3], [0.875, -5 / 3], [0.25, 5 / 3], [0, 5 / 3], [0.0625, 10 / 3]]) {
+    assert.ok(close(r.morphAt(60, u), push), `u ${u}: ${r.morphAt(60, u)} ≠ ${push}`);
+  }
+  // A map of your own goes once round: repeats is 1 whatever was asked.
+  assert.equal(normaliseDesign(withMap(defaultDesign(), ['90'], { repeats: 4 })).form.morph.repeats, 1);
+});
+
+test('every point of the print lies where D116 puts the map, whatever the seam (D116)', () => {
+  const rows = ['90000009', '00990000', '00000550'];
+  for (const seam of [{ position: 'fixed', angleDeg: 0 }, { position: 'fixed', angleDeg: 137 }, { position: 'hidden', angleDeg: 0 }]) {
+    const d = withMap(cylinder({ height: 45, radius: 40, baseLayers: 0 }), rows, { strengthMm: 6 });
+    d.layers.seam = { rampPoints: 4, ...seam };
+    const tp = buildToolpath(normaliseDesign(d), library);
+    let worst = 0;
+    let moved = 0;
+    for (let k = 0; k < tp.pointCount; k++) {
+      if (tp.kinds[k] !== 1) continue;
+      const want = 40 + expectedPush(rows, 6, 1, turnOf(tp.path, k), tp.path[3 * k + 2] / 45);
+      worst = Math.max(worst, Math.abs(radiusOf(tp.path, k) - want));
+      moved = Math.max(moved, Math.abs(radiusOf(tp.path, k) - 40));
+    }
+    assert.ok(moved > 5, `${JSON.stringify(seam)}: the map moves the wall (${moved} mm at most)`);
+    assert.ok(worst < 1e-6, `${JSON.stringify(seam)}: ${worst} mm off where D116 puts it`);
+  }
+  // With a twist the map turns with the pot: it rides on the outline, as the built-in maps do.
+  const twisted = withMap(cylinder({ height: 45, radius: 40, baseLayers: 0 }), rows, { strengthMm: 6 });
+  twisted.form.twist = { degrees: 90 };
+  const m = createWallModel(normaliseDesign(twisted), library);
+  const p = m.centrePoint(0.0625, 45);
+  assert.ok(Math.abs(Math.hypot(p.x, p.y) - (40 + expectedPush(rows, 6, 1, 0.0625, 1))) < 1e-9);
+  assert.ok(Math.abs(Math.atan2(p.y, p.x) - (0.0625 * TAU + TAU / 4)) < 1e-9, 'turned a quarter at the rim');
+});
+
+test('a map of one level is kept and leaves the pot as it was (D116)', () => {
+  const plain = normaliseDesign(presets[0]);
+  const none = computePreview(plain, { library });
+  const noneTp = buildToolpath(plain, library);
+  for (const digit of ['0', '5', '9']) {
+    const rows = Array.from({ length: 8 }, () => digit.repeat(16));
+    const d = normaliseDesign(withMap(structuredClone(presets[0]), rows, { strengthMm: 20, softnessMm: 24 }));
+    assert.equal(d.form.morph?.map, 'map:mine', `all ${digit}s: the Morph is kept`);
+    assert.deepEqual(d.assets['map:mine'].rows, rows);
+    assert.deepEqual(computePreview(d, { library }).positions, none.positions, `all ${digit}s`);
+    assert.deepEqual(buildToolpath(d, library).path, noneTp.path, `all ${digit}s`);
+  }
+  // One level off anywhere, and it does push.
+  const rows = Array.from({ length: 8 }, () => '5'.repeat(16));
+  rows[3] = `6${'5'.repeat(15)}`;
+  const bump = normaliseDesign(withMap(structuredClone(presets[0]), rows, { strengthMm: 20 }));
+  assert.notDeepEqual(computePreview(bump, { library }).positions, none.positions);
+});
+
+test('a map of your own meets itself round the pot with no step (D116)', () => {
+  // The first column is 0 and the last 9: round the pot the 9s meet the 0s at angle 0, the seam
+  // here, as they meet in the middle at 180°. Both edges should look alike.
+  const rows = ['00009999'];
+  for (const softnessMm of [0, 24]) {
+    const d = normaliseDesign(withMap(cylinder({ height: 60, radius: 40, baseLayers: 0 }), rows, { strengthMm: 6, softnessMm }));
+    assert.equal(d.layers.seam.position, 'fixed');
+    assert.equal(d.layers.seam.angleDeg, 0);
+    const m = createWallModel(d, library);
+    // The push where the last column ends equals the push where the first one starts.
+    for (const z of [5, 30, 59]) assert.ok(Math.abs(m.morphAt(z, 1 - 1e-12) - m.morphAt(z, 0)) < 1e-9, `z ${z}`);
+    // In the middle of the run of 9s it pushes out, in the middle of the 0s in.
+    assert.ok(m.morphAt(30, 0.75) > 5 && m.morphAt(30, 0.25) < -5, `${m.morphAt(30, 0.75)}, ${m.morphAt(30, 0.25)}`);
+    const tp = buildToolpath(d, library);
+    // On the wall's body: the steps in radius from one point to the next, by where they lie round the pot.
+    const from = tp.layerStarts[10];
+    const to = tp.layerStarts[30];
+    let atSeam = 0;
+    let atMiddle = 0;
+    let crossings = 0;
+    for (let k = from; k < to; k++) {
+      const step = Math.abs(radiusOf(tp.path, k + 1) - radiusOf(tp.path, k));
+      const a = turnOf(tp.path, k);
+      const b = turnOf(tp.path, k + 1);
+      const mid = Math.abs(b - a) > 0.5 ? 0 : (a + b) / 2;
+      if (Math.abs(b - a) > 0.5) crossings++;
+      if (mid < 1 / 8 || mid > 7 / 8) atSeam = Math.max(atSeam, step);
+      else if (Math.abs(mid - 0.5) < 1 / 8) atMiddle = Math.max(atMiddle, step);
+    }
+    assert.ok(crossings >= 19, `the path crosses angle 0 once a layer (${crossings})`);
+    assert.ok(atMiddle > 0.1, `softness ${softnessMm}: the 0s meet the 9s in the middle (${atMiddle} mm a step)`);
+    assert.ok(atSeam <= atMiddle * 1.05 + 1e-9, `softness ${softnessMm}: ${atSeam} mm a step at the seam against ${atMiddle} in the middle`);
+  }
+});
+
+test('a map of your own keeps its form when the layer height changes, and is kept as written (D116)', () => {
+  const at5 = normaliseDesign(withMap(structuredClone(presets[0]), BAND, { strengthMm: 8, softnessMm: 24 }, 'map:band'));
+  assert.equal(at5.layers.layerHeightMm, 5);
+  const { design: at25, corrections } = applyPatch(at5, { layers: { layerHeightMm: 2.5 } });
+  assert.deepEqual(corrections, []);
+  assert.deepEqual(at25.assets['map:band'], at5.assets['map:band'], 'the stored map is unchanged');
+  assert.deepEqual(at25.assets['map:band'].rows, BAND);
+  assert.equal(at25.form.morph.map, 'map:band');
+  const m5 = createWallModel(at5, library);
+  const plain = createWallModel(normaliseDesign(presets[0]), library);
+  // The band pushes out at the middle of its first row of 9s, 1.5 rows under the rim. Worked by hand:
+  // the average is 38 / 8 = 4.75 and the 0s lie furthest from it, so a 9 is (9 - 4.75) / 4.75 = 0.8947
+  // and a 5 is 0.0526. Softness 24 mm is a blur of sigma 12 mm, 12 × 8 / 170 = 0.56 rows, held to a
+  // quarter row (0.5) as an image map's is; the weights 1, e^-2 and e^-8 give the row of 9s
+  // (0.8947 + 0.1353 × (0.0526 + 0.8947) + 0.000335 × 2 × 0.0526) / 1.2713 = 0.8046 of 8 mm.
+  const z9 = 170 * (1 - 1.5 / 8);
+  const push = m5.centrePoint(0.3, z9).radius - plain.centrePoint(0.3, z9).radius;
+  assert.ok(Math.abs(push - 6.437) < 0.01, `the 9s push out ${push} mm`);
+  // Every outer wall point at 2.5 mm lies on the form the 5 mm pot has at its height and angle.
+  const tp = buildToolpath(at25, library);
+  let worst = 0;
+  let count = 0;
+  for (let k = 0; k < tp.pointCount; k++) {
+    if (tp.kinds[k] !== 1) continue;
+    const z = tp.path[3 * k + 2];
+    worst = Math.max(worst, Math.abs(radiusOf(tp.path, k) - m5.centrePoint(turnOf(tp.path, k), z).radius));
+    count++;
+  }
+  assert.ok(count > 4000, String(count));
+  assert.ok(worst < 1e-6, `${worst} mm`);
+});
+
+test('a refused map says why, and the Morph with it (D116)', () => {
+  const reason = (key, entry) => normaliseDesignReport({ assets: { [key]: entry } }).corrections.find((c) => c.path === `assets.${key}`)?.reason;
+  const map = (rows) => ({ kind: 'levels', name: 'M', rows });
+  assert.equal(reason('map:a', map(['0123', '012'])), 'row 1 has 4 levels, row 2 has 3: every row needs the same number');
+  assert.equal(reason('map:a', map(['0123', '0123', '012', '0123'])), 'row 3 has 3 levels, the others have 4');
+  assert.equal(reason('map:a', map(['0123', '01x3'])), 'only digits 0 to 9 are levels: row 2 has "x"');
+  assert.equal(reason('map:a', map(['01-3'])), 'only digits 0 to 9 are levels: row 1 has "-"');
+  assert.equal(reason('map:a', map(['0'.repeat(65)])), 'at most 64 levels a side: the rows have 65 levels');
+  assert.equal(reason('map:a', map(Array.from({ length: 65 }, () => '05'))), 'at most 64 levels a side: rows has 65 rows');
+  assert.equal(reason('map:a', map([])), 'rows is an empty list: write one string of digits per row, top row first');
+  assert.equal(reason('map:a', map('0123')), 'rows is a list of strings of digits 0 to 9, top row first');
+  assert.equal(reason('map:a', map(['01', 23])), 'row 2 is not a string of digits 0 to 9');
+  assert.equal(reason('map:a', map(['', ''])), 'the rows are empty strings: write one digit per level');
+  assert.equal(reason('waves', map(['09'])), 'a map of your own goes under an id that starts with "map:"');
+  assert.equal(reason('map:a', { kind: 'recipe', recipe: { kind: 'bitmap', rows: ['+-'] } }), 'a drawing of your own goes under an id that starts with "user:"');
+  assert.equal(reason('map:a', { kind: 'bitmap', rows: ['09'] }), 'a map of your own is { "kind": "levels", "name": …, "rows": [...] }');
+  // 64 × 64 is the most, and is kept.
+  const big = Array.from({ length: 64 }, (_, r) => Array.from({ length: 64 }, (_, c) => String((r + c) % 10)).join(''));
+  assert.deepEqual(normaliseDesignReport({ assets: { 'map:big': map(big) }, form: { morph: { map: 'map:big' } } }).corrections, []);
+  // A Morph whose map is refused goes too, and says what it needs.
+  const both = normaliseDesignReport({ assets: { 'map:a': map(['09', '9']) }, form: { morph: { map: 'map:a', strengthMm: 5 } } });
+  assert.equal(both.design.form.morph, null);
+  assert.deepEqual(both.corrections.map(correctionText), [
+    'Asked Drawings, maps and images {"kind":"levels","name":"M","rows":["09","9"]}, made nothing: row 1 has 2 levels, row 2 has 1: every row needs the same number',
+    'Asked Morph {"map":"map:a","strengthMm":5}, made nothing: a map of your own needs its levels in assets under the same id',
+  ]);
+  // Repeats do not apply: it goes once round.
+  const once = normaliseDesignReport({ assets: { 'map:a': map(['09']) }, form: { morph: { map: 'map:a', repeats: 3 } } });
+  assert.deepEqual(once.corrections.map((c) => [c.path, c.reason]), [['form.morph.repeats', 'a map of your own goes once round the pot']]);
+});
+
+test('a strong step in a map of your own is a warning, not a crash (D116)', () => {
+  // 0 straight above 9: the wall steps in by twice the strength over one row.
+  const d = normaliseDesign(withMap(structuredClone(presets[0]), ['00000000', '99999999', '00000000', '99999999'], { strengthMm: 16 }));
+  const ids = computePreview(d, { library }).warnings.map((w) => w.id);
+  assert.ok(ids.includes('overhang'), ids.join(', '));
+  // 0 beside 9 round the pot, as deep as the wall allows and more: narrow, and still a pot.
+  const side = normaliseDesign(withMap(structuredClone(presets[0]), ['09090909090909090909090909090909'], { strengthMm: 60 }));
+  const preview = computePreview(side, { library });
+  assert.ok(preview.positions.length > 0);
+  assert.ok(preview.warnings.some((w) => w.id === 'narrow'), preview.warnings.map((w) => w.id).join(', '));
+});
+
+test('a map of your own goes through a design link and a design file whole (D116)', async () => {
+  const d = normaliseDesign(withMap(structuredClone(presets[0]), BAND, { strengthMm: 8 }, 'map:band'));
+  // A link carries it.
+  const back = normaliseDesign(await unpackDesign(await packDesign(d)));
+  assert.deepEqual(back.assets, d.assets);
+  assert.deepEqual(back.form.morph, d.form.morph);
+  assert.equal(JSON.parse(linkJson(d)).assets['map:band'].rows[1], '9999999999999999');
+  // A design file carries it.
+  const json = JSON.parse(await designFileText(d));
+  const opened = normaliseDesign(await takeFileImages(json));
+  assert.deepEqual(opened.assets, d.assets);
+  assert.deepEqual(opened.form.morph, d.form.morph);
+  assert.deepEqual(computePreview(opened, { library }).positions, computePreview(d, { library }).positions);
+});
+
+test('a person\'s browser sends a map of your own to the room as a field of Shape, and takes one back (D116)', () => {
+  const before = normaliseDesign(presets[0]);
+  const after = normaliseDesign(withMap(structuredClone(presets[0]), BAND, { strengthMm: 8 }, 'map:band'));
+  const fields = fieldsBetween(before, after);
+  assert.deepEqual(fields.map((f) => f.path).sort(), ['assets.map:band', 'form.morph']);
+  // The socket reads them as they are (server/sockets.js), unlike an image's pixels, which stay home.
+  assert.deepEqual(cleanFields(JSON.parse(JSON.stringify(fields))), fields);
+  const back = applyFields(before, fields);
+  assert.deepEqual(back.assets, after.assets);
+  assert.deepEqual(back.form.morph, after.form.morph);
+  // It is part of Shape, so undoing Shape takes it back with the Morph.
+  assert.equal(partOf('assets.map:band'), 'shape');
+  assert.deepEqual(changedParts(before, after), ['shape']);
+  assert.deepEqual(describeChange(before, after), [{ part: 'shape', lines: ['Morph: Mine'] }]);
+  // Its levels changed under the Morph in use: one line, as a drawing's edit has.
+  const edited = structuredClone(after);
+  edited.assets['map:band'].rows = [...BAND].reverse();
+  assert.deepEqual(describeChange(after, edited), [{ part: 'shape', lines: ['Morph map edited'] }]);
+});

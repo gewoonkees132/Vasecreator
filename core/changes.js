@@ -110,10 +110,13 @@ export function describeChange(before, after, { drawingName } = {}) {
   const byPart = new Map(PARTS.map((p) => [p, []]));
   const say = (d, line) => line && byPart.get(d.part).push(line);
 
-  // A drawing that arrives with the pattern is new, not edited.
+  // A drawing that arrives with the pattern is new, not edited; so is a map that arrives with the Morph.
   const drawingBefore = valueAt(before, 'pattern.drawing');
   const drawingAfter = valueAt(after, 'pattern.drawing');
+  const mapBefore = valueAt(before, 'form.morph.map');
+  const mapAfter = valueAt(after, 'form.morph.map');
   let edited = false;
+  let mapEdited = false;
 
   for (const d of differences(before, after)) {
     const { path, field } = d;
@@ -127,6 +130,11 @@ export function describeChange(before, after, { drawingName } = {}) {
       if (id.startsWith('user:') && !edited && !(id === drawingAfter && drawingBefore !== drawingAfter)) {
         edited = true;
         say(d, 'Pattern drawing edited');
+      }
+      // A map of your own (D116): its levels changed, under the Morph or beside it.
+      if (id.startsWith('map:') && !mapEdited && !(id === mapAfter && mapBefore !== mapAfter)) {
+        mapEdited = true;
+        say(d, 'Morph map edited');
       }
     } else if (field.type === 'points') {
       if (!followsHeight(before, after)) say(d, pointsLine(before, after));

@@ -17,6 +17,10 @@
 // layer (above a base). A design from before, with pattern.fromMm and
 // pattern.toMm, gets the layers those heights printed on.
 //
+// Still version 7 with a Morph map of your own (D116): a 'map:' asset of
+// kind 'levels' and a form.morph.map naming it are new content an older
+// reader drops with a correction, as Facets were added within a version.
+//
 // Everything that edits a design goes through here, so the core can rely on a
 // normalised design: knots sorted, a layer height apart, radii above the
 // minimum, every field present and in range.
@@ -27,7 +31,7 @@ export { layerCounts, layersOfRange };
 import { createProfile } from './profile.js';
 import { BASE_PATTERNS, basePairs } from './base-infill.js';
 import { readRecipe, recipeFault } from './patterns.js';
-import { FACETS_DEFAULTS, FACETS_MAP, FACETS_MIN_AROUND, MORPH_DEFAULTS, isMorphMap } from './morph.js';
+import { FACETS_DEFAULTS, FACETS_MAP, FACETS_MIN_AROUND, MORPH_DEFAULTS, isMorphMap, isOwnMap, levelsFault } from './morph.js';
 import { PI, datan } from './math.js';
 
 export const DESIGN_SCHEMA = 'vasecreator/design';
@@ -41,7 +45,7 @@ export const SEAM_POSITIONS = ['fixed', 'followTwist', 'hidden'];
 export const INNER_WALLS = ['smooth', 'followPattern'];
 export const MIN_KNOTS = 2;
 export const MAX_KNOTS = 12;
-/** Most entries design.assets keeps (recipes and image references). */
+/** Most entries design.assets keeps (recipes, maps of your own and image references). */
 export const MAX_ASSETS = 32;
 
 /**
@@ -229,17 +233,23 @@ export function assetFault(key, entry) {
     if (!key.startsWith('user:') || key.length <= 5) return 'a drawing of your own goes under an id that starts with "user:"';
     return recipeFault(entry.recipe);
   }
+  if (entry.kind === 'levels') {
+    if (!isOwnMap(key)) return 'a map of your own goes under an id that starts with "map:"';
+    return levelsFault(entry.rows);
+  }
   if (entry.kind === 'image') {
     const ok = typeof entry.hash === 'string' && HASH.test(entry.hash) && key === `img:${entry.hash}`
       && Number.isInteger(entry.width) && Number.isInteger(entry.height) && entry.width > 0 && entry.height > 0;
     return ok ? null : 'not an image Vasecreator has: images come from the app itself';
   }
+  if (isOwnMap(key)) return 'a map of your own is { "kind": "levels", "name": …, "rows": [...] }';
   return 'kind must be "recipe" (a drawing of your own)';
 }
 
 /**
  * An entry of design.assets as it is kept, or null when assetFault drops it:
- * a drawing sent as rows (#8) is kept as cells, bottom row first.
+ * a drawing sent as rows (#8) is kept as cells, bottom row first; a map of
+ * your own (D116) is kept as written, its rows top row first.
  * @param {string} key
  * @param {unknown} entry
  */
@@ -248,12 +258,14 @@ export function readAsset(key, entry) {
   if (entry.kind === 'recipe') {
     return { kind: 'recipe', name: assetName(entry.name, 'My pattern'), recipe: structuredClone(readRecipe(entry.recipe).recipe) };
   }
+  if (entry.kind === 'levels') return { kind: 'levels', name: assetName(entry.name, 'My map'), rows: [...entry.rows] };
   return { kind: 'image', name: assetName(entry.name, 'Image'), hash: entry.hash, width: entry.width, height: entry.height };
 }
 
 // design.assets (ARCHITECTURE.md, phase 2): 'user:…' recipes that evaluate,
-// 'img:<hash>' image references with a positive size. Anything else is
-// dropped (assetFault says why); at most MAX_ASSETS entries are kept.
+// 'map:…' maps of your own whose levels read (D116), 'img:<hash>' image
+// references with a positive size. Anything else is dropped (assetFault
+// says why); at most MAX_ASSETS entries are kept.
 function normaliseAssets(input) {
   const out = {};
   if (!isObject(input)) return out;
@@ -268,14 +280,17 @@ function normaliseAssets(input) {
   return out;
 }
 
-// form.morph: null, or a built-in map or an image reference with every field
-// clamped. An 'img:' map whose asset is missing is kept; the toolpath reports it.
-// Facets (D69) also have their layout, and at least three faces around;
-// every other map drops it.
-function normaliseMorph(input) {
+// form.morph: null, or a built-in map, a map of your own or an image
+// reference with every field clamped. An 'img:' map whose asset is missing is
+// kept; the toolpath reports it (the pixels live in the browser). A map of
+// your own lives in the design, so without its asset the Morph goes, and the
+// corrections say why; it goes once round (D116). Facets (D69) also have
+// their layout, and at least three faces around; every other map drops it.
+function normaliseMorph(input, assets) {
   if (!isObject(input) || typeof input.map !== 'string') return null;
   const map = input.map;
-  if (!isMorphMap(map) && !/^img:[0-9a-f]{16}$/.test(map)) return null;
+  const own = isOwnMap(map) && assets[map]?.kind === 'levels';
+  if (!isMorphMap(map) && !/^img:[0-9a-f]{16}$/.test(map) && !own) return null;
   const D = MORPH_DEFAULTS;
   const out = {
     map,
@@ -284,6 +299,7 @@ function normaliseMorph(input) {
     repeats: num(input.repeats, D.repeats, LIMITS.morphRepeats, true),
     blend: num(input.blend, D.blend, LIMITS.morphBlend),
   };
+  if (own) out.repeats = 1;
   if (map === FACETS_MAP) {
     const f = isObject(input.facets) ? input.facets : {};
     const F = FACETS_DEFAULTS;
@@ -436,6 +452,8 @@ export function normaliseDesign(json) {
   const knots = normaliseKnots(profile.knots, height, layerHeightMm, 2 * beadWidthMm, D.form.profile.knots);
 
   const angle = num(seam.angleDeg, 0);
+  // Before the Morph, which may name a map of your own among them (D116).
+  const assets = normaliseAssets(json.assets);
   const out = {
     schema: DESIGN_SCHEMA,
     version: DESIGN_VERSION,
@@ -456,7 +474,7 @@ export function normaliseDesign(json) {
         cornerRounding: num(plan.cornerRounding, 0, LIMITS.cornerRounding),
       },
       twist: { degrees: num(twist.degrees, 0, LIMITS.twist) },
-      morph: normaliseMorph(form.morph),
+      morph: normaliseMorph(form.morph, assets),
     },
     pattern: null,
     layers: {
@@ -485,7 +503,7 @@ export function normaliseDesign(json) {
       wallSpacingMm: num(finish.wallSpacingMm, 0.9 * beadWidthMm, LIMITS.wallSpacingMm),
       innerWall: pick(finish.innerWall, INNER_WALLS, 'smooth'),
     },
-    assets: normaliseAssets(json.assets),
+    assets,
   };
   // Last: its defaults depend on the rest (the bead width, the height, the base).
   out.pattern = normalisePattern(json.pattern, out, rangeInMm(json));

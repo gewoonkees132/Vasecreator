@@ -46,10 +46,10 @@ export const FIELDS = Object.freeze([
   f('form.plan.depthRatio', 'Depth', 'number', 'shape', 'How deep the pot is front to back, as a share of its width.', { limit: 'depthRatio', ask: 'size' }),
   f('form.plan.cornerRounding', 'Corner rounding', 'number', 'shape', 'How round the corners of a rectangle footprint are.', { limit: 'cornerRounding', ask: 'footprint' }),
   f('form.twist.degrees', 'Twist', 'number', 'shape', 'How far the pot turns from bottom to top.', { unit: '°', limit: 'twist', ask: 'twist' }),
-  f('form.morph.map', 'Morph', 'text', 'shape', 'The map that pushes the wall in and out, by its library id.', MORPH),
+  f('form.morph.map', 'Morph', 'text', 'shape', 'The map that pushes the wall in and out: a library id, or the id of a map of your own in assets (map:...).', MORPH),
   f('form.morph.softnessMm', 'Softness', 'number', 'shape', 'How soft the morph map is: a blur in mm.', { unit: 'mm', limit: 'morphSoftnessMm', ...MORPH }),
   f('form.morph.strengthMm', 'Strength', 'number', 'shape', 'The largest push of the morph, in or out.', { unit: 'mm', limit: 'morphStrengthMm', ...MORPH }),
-  f('form.morph.repeats', 'Repeats', 'integer', 'shape', 'How many whole times the morph repeats around the pot.', { limit: 'morphRepeats', ...MORPH }),
+  f('form.morph.repeats', 'Repeats', 'integer', 'shape', 'How many whole times the morph repeats around the pot. A map of your own goes once round.', { limit: 'morphRepeats', ...MORPH }),
   f('form.morph.blend', 'Blend', 'number', 'shape', 'How much of the morph to use.', { limit: 'morphBlend', ...MORPH }),
   f('form.morph.facets.rows', 'Rows', 'integer', 'shape', 'Rows of facets, from the bottom to the rim.', { limit: 'facetRows', ...MORPH }),
   f('form.morph.facets.seed', 'Shuffle', 'integer', 'shape', 'The number that shuffles the layout of irregular facets.', { limit: 'facetSeed', ...MORPH }),
@@ -106,7 +106,7 @@ export const FIELDS = Object.freeze([
     options: INNER_WALLS, optionLabels: { smooth: 'Smooth', followPattern: 'Follows pattern' },
   }),
 
-  f('assets', 'Drawings and images', 'assets', null, 'Your own drawings (user:...) and images (img:...), each under its own id. A drawing is { "kind": "recipe", "name": ..., "recipe": { "kind": "bitmap", "rows": [...] } }, its rows top row first (get_guide, drawings).'),
+  f('assets', 'Drawings, maps and images', 'assets', null, 'Your own drawings (user:...), Morph maps (map:...) and images (img:...), each under its own id. A drawing is { "kind": "recipe", "name": ..., "recipe": { "kind": "bitmap", "rows": [...] } }, its rows top row first (get_guide, drawings). A map is { "kind": "levels", "name": ..., "rows": [...] }, digits 0 to 9, top row first (get_guide, maps).'),
 ]);
 
 const BY_PATH = new Map(FIELDS.map((x) => [x.path, x]));
@@ -127,7 +127,8 @@ export function fieldAt(path) {
 /** The part a path belongs to; null for the design's own envelope and for a path nothing knows. */
 export function partOf(path) {
   if (path.startsWith('assets.user:')) return 'pattern';
-  if (path.startsWith('assets.img:')) return 'shape';
+  // A map of your own is the Morph's, as an image is (D116).
+  if (path.startsWith('assets.img:') || path.startsWith('assets.map:')) return 'shape';
   const field = fieldAt(path);
   if (field) return field.part;
   return FIRST_KEY[path.split('.')[0]] ?? null;

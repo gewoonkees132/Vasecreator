@@ -180,7 +180,7 @@
           "properties": {
             "map": {
               "title": "Morph",
-              "description": "The map that pushes the wall in and out, by its library id.",
+              "description": "The map that pushes the wall in and out: a library id, or the id of a map of your own in assets (map:...).",
               "type": "string",
               "x-part": "shape"
             },
@@ -200,7 +200,7 @@
             },
             "repeats": {
               "title": "Repeats",
-              "description": "How many whole times the morph repeats around the pot.",
+              "description": "How many whole times the morph repeats around the pot. A map of your own goes once round.",
               "type": "integer",
               "x-part": "shape"
             },
@@ -570,8 +570,8 @@
       }
     },
     "assets": {
-      "title": "Drawings and images",
-      "description": "Your own drawings (user:...) and images (img:...), each under its own id. A drawing is { \"kind\": \"recipe\", \"name\": ..., \"recipe\": { \"kind\": \"bitmap\", \"rows\": [...] } }, its rows top row first (get_guide, drawings).",
+      "title": "Drawings, maps and images",
+      "description": "Your own drawings (user:...), Morph maps (map:...) and images (img:...), each under its own id. A drawing is { \"kind\": \"recipe\", \"name\": ..., \"recipe\": { \"kind\": \"bitmap\", \"rows\": [...] } }, its rows top row first (get_guide, drawings). A map is { \"kind\": \"levels\", \"name\": ..., \"rows\": [...] }, digits 0 to 9, top row first (get_guide, maps).",
       "type": "object"
     }
   },
