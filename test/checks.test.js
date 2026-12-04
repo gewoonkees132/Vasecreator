@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { ISSUE, describeHeights, heightRanges } from '../core/checks.js';
 import { defaultDesign, leanLimitDeg, normaliseDesign } from '../core/design.js';
 import { computePreview, computePrint } from '../core/engine.js';
+import { KIND, buildToolpath } from '../core/toolpath.js';
 import { defaultPrinter } from '../core/printer.js';
 import { setLayerPattern } from '../ui/pattern-actions.js';
 import { shapeOnly } from '../ui/steps.js';
@@ -221,14 +222,185 @@ test('the seam warning shows on no preset, plain or with any starter put on with
   }
 });
 
+// Free runs read the long way (D115): each outer bead of a Pattern's layer,
+// or of the layer on top of it, against every move of the outer wall below,
+// in plan (inside a base's ring is the floor); a run is where that is more
+// than rules.supportRatio of a bead width, with the free share of the moves
+// in and out. The toolpath reads it faster, round a window; this is the check.
+function freeRuns(tp, design) {
+  const { path, kinds, layerStarts } = tp;
+  const lp = tp.model.pattern;
+  const limit = design.rules.supportRatio * design.layers.beadWidthMm + 1e-9;
+  const runs = [];
+  for (let i = 1; i < layerStarts.length - 1; i++) {
+    if (!lp || !(lp.inRange(i) || lp.inRange(i - 1))) continue;
+    const pick = (k) => {
+      const out = [];
+      for (let q = layerStarts[k]; q < layerStarts[k + 1]; q++) if (kinds[q] === KIND.outer || (k === i && q === layerStarts[k])) out.push(q);
+      return out;
+    };
+    const below = pick(i - 1);
+    const own = pick(i);
+    const ring = Math.max(...below.map((q) => Math.hypot(path[3 * q], path[3 * q + 1])));
+    const off = own.map((p) => {
+      const [x, y] = [path[3 * p], path[3 * p + 1]];
+      if (i - 1 < tp.model.baseLayers && Math.hypot(x, y) <= ring) return 0;
+      let best = Infinity;
+      below.forEach((a, k) => {
+        const b = below[(k + 1) % below.length];
+        const [ax, ay, dx, dy] = [path[3 * a], path[3 * a + 1], path[3 * b] - path[3 * a], path[3 * b + 1] - path[3 * a + 1]];
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+        best = Math.min(best, Math.hypot(ax + t * dx - x, ay + t * dy - y));
+      });
+      return best;
+    });
+    const length = (a, b) => Math.hypot(path[3 * b] - path[3 * a], path[3 * b + 1] - path[3 * a + 1], path[3 * b + 2] - path[3 * a + 2]);
+    let run = -1;
+    let first = -1;
+    own.forEach((p, j) => {
+      const [here, before] = [off[j], j ? off[j - 1] : 0];
+      const move = length(j ? own[j - 1] : p - 1, p);
+      if (here > limit && before <= limit) [run, first] = [(move * (here - limit)) / (here - before), j];
+      else if (here > limit) run += move;
+      else if (before > limit) {
+        runs.push({ layer: i, length: run + (move * (before - limit)) / (before - here), beads: own.slice(first, j + 1) });
+        run = -1;
+      }
+    });
+    if (run >= 0) runs.push({ layer: i, length: run, beads: own.slice(first) });
+  }
+  return runs;
+}
+
+// The beads the toolpath flags for bead support.
+const supportBeads = (tp) => tp.issues.reduce((list, bits, p) => (bits & ISSUE.support ? [...list, p] : list), []);
+
+test('a bridge is a length: beads that hang free warn past three bead widths along the layer, at any bead (D115)', () => {
+  // A row of eight "+" and two "-" cells, cut into a straight wall (Inset): on the
+  // Pattern's first layer the two "-" nodes lie 2 × depth in from the plain wall
+  // below, past 70 % of a bead, and the moves to them hang free from 70 % of the way
+  // down on. 70 nodes round a wider wall space them further apart: the cylinder's
+  // radius sets the run, 3 w less or more half a mm (23.50 and 24.49 mm on an 8 mm
+  // bead, 11.49 and 12.50 mm on a 4 mm one).
+  const pot = (w, radius) => {
+    const d = cylinder({ height: 12 * w, radius, baseLayers: 0 });
+    d.layers.beadWidthMm = w;
+    d.layers.layerHeightMm = w / 2;
+    d.finish.wallSpacingMm = 0.9 * w;
+    return normaliseDesign(withPattern(d, { kind: 'bitmap', columns: 10, rows: 1, cells: '++++++++--' }, {
+      depthMm: Math.floor((2 / 3) * w * 100) / 100, density: { by: 'points', spacingMm: w, points: 70 },
+      sits: 'inset', fromMm: 3 * w, toMm: 6 * w,
+    }));
+  };
+  for (const [w, under, over] of [[8, 117.5, 124.2], [4, 57.1, 63.9]]) {
+    for (const [radius, long] of [[under, false], [over, true]]) {
+      const d = pot(w, radius);
+      const tp = buildToolpath(d, library);
+      const runs = freeRuns(tp, d);
+      const longest = Math.max(...runs.map((r) => r.length));
+      const name = `${w} mm bead, radius ${radius}`;
+      assert.ok(Math.abs(longest - 3 * w) < 0.6 && longest > 3 * w === long, `${name}: the longest run is ${longest.toFixed(2)} mm`);
+      const r = computePreview(d, { library });
+      if (long) {
+        // Each long run's free beads and the one that ends it, on the Pattern's first layer.
+        const want = runs.filter((x) => x.length > 3 * w).flatMap((x) => x.beads).sort((a, b) => a - b);
+        assert.deepEqual(supportBeads(tp), want, name);
+        assert.equal(want.length, 3 * 7, `${name}: two free nodes and the one after, seven times round`);
+        assert.deepEqual(warning(r, 'support'), { id: 'support', severity: 'warning', bit: ISSUE.support, message: `Pattern bridges at ${(tp.model.pattern.first + 1) * d.layers.layerHeightMm} mm` }, name);
+      } else {
+        assert.deepEqual(supportBeads(tp), [], name);
+        assert.equal(warning(r, 'support'), undefined, name);
+      }
+    }
+  }
+});
+
+test('a leaning bead is read against the nearest place on the bead below, between its points (D115, #19)', () => {
+  // Rib 1×1 cut into a straight wall, slanted 8° a layer: each layer's nodes lie
+  // about 0.7 of a cell further round than the row below's, over the slope from
+  // its "+" to its "-". Straight in towards the axis the row below is up to
+  // 8.33 mm off, past 70 % of the 8 mm bead (5.6 mm), which read as a bridge
+  // before; the nearest place on the bead below, on that slope, is 5.41 mm away
+  // at most. The bead lies on the one below, and nothing hangs free.
+  const d = cylinder({ height: 80, radius: 40, baseLayers: 0 });
+  d.layers.beadWidthMm = 8;
+  d.layers.layerHeightMm = 4;
+  d.finish.wallSpacingMm = 7.2;
+  setLayerPattern(d, library.layerPatterns.find((e) => e.name === 'Rib 1×1'));
+  d.pattern.slant = { degrees: 8, perFacet: false, toDegrees: 0 };
+  const n = normaliseDesign(d);
+  const tp = buildToolpath(n, library);
+  const lp = tp.model.pattern;
+  const i = lp.first + 5;
+  const outer = (k) => {
+    const out = [];
+    for (let q = tp.layerStarts[k]; q < tp.layerStarts[k + 1]; q++) if (tp.kinds[q] === KIND.outer) out.push([tp.path[3 * q], tp.path[3 * q + 1]]);
+    return out;
+  };
+  const below = outer(i - 1);
+  let radialMost = 0;
+  let nearestMost = 0;
+  for (const [x, y] of outer(i)) {
+    let nearest = Infinity;
+    let radial = NaN;
+    below.forEach(([ax, ay], k) => {
+      const [bx, by] = below[(k + 1) % below.length];
+      const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1)));
+      nearest = Math.min(nearest, Math.hypot(ax + t * (bx - ax) - x, ay + t * (by - ay) - y));
+      // Where the ray from the axis through the point crosses this move.
+      const [c1, c2] = [ax * y - ay * x, bx * y - by * x];
+      if (c1 * c2 <= 0 && ax * x + ay * y > 0) {
+        const s = c1 / (c1 - c2 || 1e-12);
+        radial = Math.hypot(x, y) - Math.hypot(ax + s * (bx - ax), ay + s * (by - ay));
+      }
+    });
+    radialMost = Math.max(radialMost, Math.abs(radial));
+    nearestMost = Math.max(nearestMost, nearest);
+  }
+  assert.ok(radialMost > 0.7 * 8 && nearestMost < 0.7 * 8, `straight in ${radialMost.toFixed(2)} mm, nearest ${nearestMost.toFixed(2)} mm`);
+  assert.equal(warning(computePreview(n, { library }), 'support'), undefined);
+});
+
+test('bridges on a real pot: only where a run of beads hangs free past three bead widths, as the long reading finds (D115)', () => {
+  const classic = presets[0];
+  const w = classic.layers.beadWidthMm;
+  for (const entry of library.layerPatterns) {
+    const d = shapeOnly(normaliseDesign(classic));
+    setLayerPattern(d, entry);
+    const n = normaliseDesign(d);
+    const tp = buildToolpath(n, library);
+    const runs = freeRuns(tp, n);
+    const want = runs.filter((x) => x.length > 3 * w).flatMap((x) => x.beads).sort((a, b) => a - b);
+    assert.deepEqual(supportBeads(tp), want, entry.name);
+    const found = warning(computePreview(n, { library }), 'support');
+    assert.equal(found?.severity, want.length ? 'warning' : undefined, entry.name);
+  }
+  // Knit's free runs are short (13.1 mm at most); Brick bond's mortar rows, 5.33 mm in
+  // from the bricks under them and more where the wall leans in, run up to 48.2 mm.
+  const longest = (name) => {
+    const d = shapeOnly(normaliseDesign(classic));
+    setLayerPattern(d, library.layerPatterns.find((e) => e.name === name));
+    const n = normaliseDesign(d);
+    return Math.max(0, ...freeRuns(buildToolpath(n, library), n).map((r) => r.length));
+  };
+  assert.ok(longest('Knit') < 3 * w && longest('Brick bond') > 5 * w, `${longest('Knit')} and ${longest('Brick bond')} mm`);
+});
+
 test('warnings and refills give layer tops, (i + 1)·h, however the bead climbs to the rim (D113)', () => {
   // The last wall layers climb 1.17 h a lap to meet the level top (D113): the
   // path runs ahead of the layer count there, the heights people read don't.
   const classic = presets[0];
   const h = classic.layers.layerHeightMm;
+  // Bead support warns where a run of beads hangs free for more than three bead
+  // widths (D115; before, every bead more than 70 % of a bead off the one below
+  // was a note, and Knit's read "at 15–45, 65–125 and 145–165 mm"): Knit's free
+  // runs on the Classic vase are shorter, Herringbone's at two heights longer.
   const knit = shapeOnly(normaliseDesign(classic));
   setLayerPattern(knit, library.layerPatterns.find((e) => e.name === 'Knit'));
-  assert.equal(warning(computePreview(knit, { library }), 'support').message, 'Pattern bridges at 15–45, 65–125 and 145–165 mm');
+  assert.equal(warning(computePreview(knit, { library }), 'support'), undefined);
+  const herringbone = shapeOnly(normaliseDesign(classic));
+  setLayerPattern(herringbone, library.layerPatterns.find((e) => e.name === 'Herringbone'));
+  assert.equal(warning(computePreview(herringbone, { library }), 'support').message, 'Pattern bridges at 35 and 75 mm');
   // Every height in every warning on the Classic vase with each starter is a
   // layer top: a whole number of 5 mm layers, at most the pot's height.
   for (const entry of library.layerPatterns) {

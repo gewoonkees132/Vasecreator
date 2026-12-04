@@ -89,7 +89,7 @@ export const FIELDS = Object.freeze([
   f('layers.seam.angleDeg', 'Seam angle', 'number', 'layers', 'The angle of a fixed seam around the pot.', { unit: '°', limit: 'angleDeg', ask: 'seam' }),
 
   f('rules.restShare', 'Bead resting', 'number', 'shape', 'The share of a bead\'s width that must lie on the bead below, 0.25 for a quarter. The pot, before its Pattern, is warned about where it leans further. The overhang limit in degrees follows from it, the bead width and the layer height.', { limit: 'restShare' }),
-  f('rules.supportRatio', 'Bridge from', 'number', 'pattern', 'How far a bead of the Pattern may sit off the bead below, as a share of a bead width, before it counts as a bridge. A bridge is noted, not warned about.', { limit: 'supportRatio' }),
+  f('rules.supportRatio', 'Bridge from', 'number', 'pattern', 'How far a bead of the Pattern may sit off the bead below, as a share of a bead width, before it hangs free. Where a run of beads hangs free for more than three bead widths along a layer, the Pattern bridges, and that is a warning.', { limit: 'supportRatio' }),
   f('rules.curveRatio', 'Tightest curve', 'number', 'pattern', 'The tightest curve the Pattern may have, as a share of a bead width.', { limit: 'curveRatio' }),
 
   f('base.layers', 'Base layers', 'integer', 'base', 'How many layers the floor has, in pairs. 0, the standard, is no base: the pot is open at the bottom.', { limit: 'baseLayers', ask: 'base' }),

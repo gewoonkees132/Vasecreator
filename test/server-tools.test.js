@@ -77,7 +77,8 @@ test('a picture is a PNG', async () => {
 test('get_picture with kinds answers every picture asked, in order, with one key and one word on the rulers', async () => {
   const c = ctx();
   const a = await call(c, 'start_design', {});
-  await call(c, 'change_design', { room: a.s.room, changes: { pattern: { drawing: 'lib:knit@1', depthMm: 4 } }, summary: 'Knit' });
+  // Brick bond bridges for more than three bead widths: a warning since D115 (Knit's short bridges were a note).
+  await call(c, 'change_design', { room: a.s.room, changes: { pattern: { drawing: 'lib:brick-bond@1', depthMm: 4 } }, summary: 'Brick bond' });
   const p = await call(c, 'get_picture', { room: a.s.room, kinds: ['front', 'side', 'top', 'three-quarter', 'wall', 'pattern', 'front'] });
   assert.equal(p.isError, undefined);
   assert.deepEqual(p.s.pictures.map((x) => x.kind), ['front', 'side', 'top', 'three-quarter', 'wall', 'pattern']);
@@ -86,7 +87,7 @@ test('get_picture with kinds answers every picture asked, in order, with one key
   assert.equal(images.length, 6);
   for (const img of images) assert.ok(img.data.startsWith('iVBORw0KGgo'));
   assert.match(p.s.rulers, /in mm/);
-  assert.deepEqual(p.s.key.map((k) => [k.colour, k.severity, k.check]), [['pale blue', 'info', 'support']]);
+  assert.deepEqual(p.s.key.map((k) => [k.colour, k.severity, k.check]), [['orange', 'warning', 'support']]);
   assert.equal(JSON.parse(p.content[0].text).pictures.length, 6);
   // The drawing alone has no rulers; a pot without a Pattern says so in its place among others.
   const drawing = await call(c, 'get_picture', { room: a.s.room, kinds: ['pattern'] });

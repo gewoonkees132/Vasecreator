@@ -7,8 +7,9 @@
 //
 // A finding has a severity: 'error' blocks the export, 'warning' is
 // something to fix, and 'info' is a note, something to know. The Pattern's
-// bead support is a note (#11): clay bridges, so a bead of the Pattern that
-// hangs free of the one below usually prints.
+// bead support is a warning (D115; a note before, #11): clay bridges a short
+// span, so only a run of beads that hangs free for more than three bead
+// widths along the layer is flagged.
 
 /** Issue bits per point (ARCHITECTURE.md). */
 export const ISSUE = Object.freeze({ overhang: 1, finePattern: 2, narrow: 4, bed: 8, support: 16, seam: 32 });
@@ -254,13 +255,15 @@ export function designChecks(tp, design, printer) {
     });
   }
 
-  // Bead support (D43): a bead of the Pattern, or of the layer on top of it,
-  // sits more than rules.supportRatio of a bead width off the bead below.
-  // A note, not a warning (#11): there the bead bridges.
+  // Bead support (D43, D115): a run of the Pattern's beads, or of the layer
+  // on top of it, lies more than rules.supportRatio of a bead width from the
+  // bead below for more than BRIDGE_BEADS bead widths (markBridges in
+  // core/toolpath.js). A warning: a span that long may sag (the builder's
+  // call, for the owner to check on a printer).
   const support = flaggedLayers(tp, ISSUE.support);
   if (support) {
     warnings.push({
-      id: 'support', severity: 'info', bit: ISSUE.support,
+      id: 'support', severity: 'warning', bit: ISSUE.support,
       message: `Pattern bridges ${describeHeights(heightRanges(support, tp.layerTops))}`,
     });
   }

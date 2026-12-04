@@ -445,10 +445,12 @@ test('several pictures in one op come in the order asked, each once, with the ma
   // Among others, a pot without a drawing gets a note in the pattern's place, not an error.
   assert.deepEqual(many.pictures[2], { kind: 'pattern', note: 'This pot has no Pattern yet.' });
   for (const p of [many.pictures[0], many.pictures[1], many.pictures[3]]) assert.equal(p.image.data.length, 3 * p.image.width * p.image.height);
-  s = change(s, OTHER, { pattern: { drawing: 'lib:knit@1', depthMm: 4 } }, 1_001_000).state;
+  // Brick bond's mortar rows hang free of the bricks under them for more than three bead
+  // widths: a bridge, a warning since D115 (Knit's bridges were a note before, and are short).
+  s = change(s, OTHER, { pattern: { drawing: 'lib:brick-bond@1', depthMm: 4 } }, 1_001_000).state;
   const marked = runOp(s, 'picture', { ...AI, kinds: ['front', 'pattern'] }, env(1_002_000)).answer;
   assert.deepEqual(marked.pictures.map((p) => p.kind), ['front', 'pattern']);
-  assert.deepEqual(marked.marks.map((m) => [m.id, m.severity, m.colour]), [['support', 'info', 'pale blue']]);
+  assert.deepEqual(marked.marks.map((m) => [m.id, m.severity, m.colour]), [['support', 'warning', 'orange']]);
   assert.match(marked.marks[0].message, /bridges/);
   for (const kinds of [[], ['photo'], ['front', 7]]) assert.throws(() => runOp(s, 'picture', { ...AI, kinds }, env()), TypeError);
 });

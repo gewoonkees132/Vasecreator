@@ -81,7 +81,7 @@ const DEFAULT_ELEVATION = THREE.MathUtils.degToRad(22);
 const COLOR_BEAD = '#f3f0ea';
 const COLOR_WARNING = '#e0a100';
 const COLOR_ERROR = '#d64545';
-// A note (the Pattern bridges, #11): the app's own quiet green-blue, not a warning's amber.
+// A note (severity 'info'; bead support was one until D115): the app's own quiet green-blue, not a warning's amber.
 const COLOR_NOTE = '#5d8a8b';
 // Dashed and lighter than the solid profile line, so the two never read as one (C13).
 const COLOR_SEAM = 'rgb(93,138,139)';

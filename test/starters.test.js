@@ -71,11 +71,12 @@ test('every starter starts two thirds of a bead deep (D61): fine on a straight w
     assert.equal(can.pattern.depthMm, 2, `${p.name}: two thirds of the 3 mm bead`);
     // A starter is cut into the wall (#15). Centred, no row bridges; inset, the
     // range's first and last layer step in from the plain wall by up to twice
-    // the depth, which the bridging note may name (#11).
+    // the depth, which bead support warns about where a run hangs free for
+    // more than three bead widths (D115; a note before, #11).
     assert.equal(can.pattern.sits, 'inset', p.name);
     const centred = normaliseDesign({ ...can, pattern: { ...can.pattern, sits: 'centre' } });
     assert.ok(!warningsOf(centred).includes('support'), `${p.name} centred on a straight wall`);
-    // On the presets the wall's own lean adds to the step, so the bridging note (and the curve check) may show; nothing else does.
+    // On the presets the wall's own lean adds to the step, so bead support (a warning since D115) and the curve check may show; nothing else does.
     for (const preset of presets) {
       const before = warningsOf(shapeOnly(normaliseDesign(preset)));
       const after = warningsOf(withStarter(shapeOnly(normaliseDesign(preset)), p.id));

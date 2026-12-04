@@ -1,7 +1,7 @@
 {
   "schema": "vasecreator/layer-pattern-library",
   "version": 1,
-  "note": "The starter Patterns (D47). Rows are layers, bottom row first; cells are nodes: + out, 0 flat, - in. No cell flips straight from out to in between rows, so a step is at most one depth. Defaults are in bead widths and pass bead support on every preset (test/starters.test.js).",
+  "note": "The starter Patterns (D47). Rows are layers, bottom row first; cells are nodes: + out, 0 flat, - in. No cell flips straight from out to in between rows, so a step is at most one depth. Defaults are in bead widths; centred on a straight wall they pass bead support, and on the presets only bead support and the curve check may speak up (test/starters.test.js).",
   "patterns": [
     {
       "id": "lib:knit@1",

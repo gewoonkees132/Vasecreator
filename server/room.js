@@ -214,7 +214,7 @@ function pot(s, env) {
     design: structuredClone(compactDesign(s.design)),
     size: { ...preview.size },
     controls: controlSize(s.design),
-    // Warnings are to fix; notes (severity 'info': the Pattern bridges, #11) are to know.
+    // Warnings are to fix; notes (severity 'info') are to know. Bead support was a note until D115.
     warnings: preview.warnings.filter((w) => w.severity !== 'ok' && w.severity !== 'info').map(({ id, severity, message }) => ({ id, severity, message })),
     notes: preview.warnings.filter((w) => w.severity === 'info').map(({ id, message }) => ({ id, message })),
     // The pot's own limits and grid (#8, #9), so an AI draws to size and stays inside them.
