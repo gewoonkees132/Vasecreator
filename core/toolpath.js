@@ -16,11 +16,18 @@
 // between one and 1 + 1/CLIMB_LAYERS layer heights, with no step up at the
 // seam; the layers under the rim climb that much more than a layer each, to
 // take up the level top layer's, and so end above their own top (layerZ).
-// Every point carries the height of the bead ending there (heights), which
-// the G-code's flow and the preview follow. Base layers are flat (rings
-// included) and climb with a short no-clay step at the seam. A seam that
-// moves along the wall by up to a bead width changes the gap over the ramp
-// by at most that width / ramp length.
+// A pot too short for both (the top layer fewer than CLIMB_LAYERS + 1 layers
+// above the growing bead's, F) keeps a no-clay step at the top layer's seam
+// of what the climb could not reach, 1 − (top − F − 1)/CLIMB_LAYERS layers,
+// and its top bead follows the gap under the rim. One whose only wall layer
+// above the flat one is the top layer (two layers on the bed, or one above a
+// base) lays it level with a full bead and steps up a whole layer at its
+// seam, which the seam check warns about (D121). Every point carries the
+// height of the bead ending there (heights), which the G-code's flow and the
+// preview follow. Base layers are flat (rings included) and climb with a
+// short no-clay step at the seam. A seam that moves along the wall by up to
+// a bead width changes the gap over the ramp by at most that width / ramp
+// length.
 //
 // The wall point is P = B(z, u) + D(z, u)·d̂: B the footprint outline scaled
 // by the profile radius and turned by the twist, d̂ its radial direction in
