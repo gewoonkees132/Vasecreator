@@ -20,10 +20,11 @@
 // angles, so a skin can't fold over itself, even on a crisp Pattern whose
 // corners are tighter than half a bead. In the Pattern's range the rings put
 // a point on every node, so the drawing's points are in the solid as drawn.
-// Layer lines and the seam ramp are not modelled: the skins are smooth.
+// Layer lines, the seam ramp and the bead's height (D113) are not modelled:
+// the skins are smooth, their rings at the layer tops.
 
 import { TAU, dcos, dsin, datan2 } from './math.js';
-import { createWallModel, innerWallDepths, pointsAround } from './toolpath.js';
+import { besideAbove, createWallModel, innerWallDepths, layerTop, pointsAround } from './toolpath.js';
 
 // ---------- DXF ----------
 
@@ -265,14 +266,20 @@ export function buildSolid(design, library, { images, maxTriangles = MAX_SOLID_T
     for (let j = 0; j < N; j++) addVertex(skin[2 * j], skin[2 * j + 1], z);
     if (k < k0) continue;
     // The inner skin: half a bead inside the innermost wall. With two walls
-    // that is the inner wall, placed as in buildToolpath's innerLoop.
+    // that is the inner wall, placed as in buildToolpath's innerLoop: at the
+    // height its loop runs, the layer's top or under the rim above it
+    // (D113), while the ring stays at the layer's top.
     if (walls === 2) {
+      const zIn = k > 0 ? layerTop(m, layer) : z;
+      const above = !innerDepths && besideAbove(m, layer);
       for (let j = 0; j < N; j++) {
-        const c = m.centrePoint(j / N + t, z);
+        // Where the layer above comes down beside the inner loop, follow keeps behind both rows.
+        const upper = above ? m.centrePoint(j / N + t, zIn, layer + 1).D : Infinity;
+        const c = m.centrePoint(j / N + t, zIn, layer);
         // Moved in along the same direction from the axis: smooth stands
         // where innerWallDepths puts the toolpath's inner wall on this
         // ring's layer, follow keeps the pattern (D27).
-        let radius = c.radius - c.D + (innerDepths ? innerDepths[layer] : c.D) - spacing;
+        let radius = c.radius - c.D + (innerDepths ? innerDepths[layer] : Math.min(c.D, upper)) - spacing;
         if (radius < floor) radius = floor;
         const s = radius / c.radius;
         innerCentre[2 * j] = c.x * s;

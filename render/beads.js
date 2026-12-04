@@ -111,7 +111,8 @@ attribute vec3 aEnd;
 attribute vec3 aNext;
 attribute vec3 aKinds;   // kind of the previous, this and the next segment (0 = no bead)
 attribute float aIssue;  // issue bits of the bead ending at aEnd
-uniform vec2 uBead;      // bead width, drawn bead height (mm)
+attribute float aHeight; // height of the bead ending at aEnd (mm): the layer, or less where it grows or thins (D113)
+uniform vec2 uBead;      // bead width, drawn layer height (mm)
 uniform vec2 uHalfPx;    // half the size of the final image, px (NDC to pixels)
 uniform int uMask;
 uniform float uMitre;    // 1: one ring step, straight beads mitred at the joints
@@ -192,9 +193,13 @@ vec3 bdUp = cross( bdSide, bdF );
 // so the joints don't show as stripes.
 vec3 bdNSide = bdSideOf( bdTan );
 vec3 bdNUp = cross( bdNSide, bdTan );
-// z is the top of the bead, so its centre is half a layer lower.
+// z is the top of the bead, so its centre is half the bead's height lower.
+// The first wall layer's bead grows from nothing and the top layer's thins
+// to nothing (D113); a sliver is kept so the shape never folds flat.
 float bdLayer = uBead.y / ${HEIGHT_OVERLAP.toFixed(3)};
-vec3 bdCentre = bdPos - vec3( 0.0, 0.0, 0.5 * bdLayer );
+float bdHt = max( aHeight, 0.02 * bdLayer );
+vec2 bdSize = vec2( uBead.x, bdHt * ${HEIGHT_OVERLAP.toFixed(3)} );
+vec3 bdCentre = bdPos - vec3( 0.0, 0.0, 0.5 * bdHt );
 // Level of detail: how many pixels apart this bead and its neighbours land
 // on screen. Wall beads stack a layer apart; base beads lie side by side.
 bool bdBase = abs( aKinds.y - 3.0 ) < 0.5;
@@ -214,10 +219,10 @@ float bdDetail = mix( ${LOD_HINT.toFixed(3)}, 1.0, bdFine );
 // needs the inverse-transpose, i.e. a divide. Easing the relief off is the
 // same as shading a bead stretched along the stacking direction: walls lose
 // their up/down tilt, base beads their sideways one.
-vec2 bdTrue = normalize( normal.xy / uBead );
+vec2 bdTrue = normalize( normal.xy / bdSize );
 vec2 bdN = normalize( normal.xy * ( bdBase
-  ? vec2( bdDetail / uBead.x, 1.0 / uBead.y )
-  : vec2( 1.0 / uBead.x, bdDetail / uBead.y ) ) );
+  ? vec2( bdDetail / bdSize.x, 1.0 / bdSize.y )
+  : vec2( 1.0 / bdSize.x, bdDetail / bdSize.y ) ) );
 vec3 objectNormal = bdNSide * bdN.x + bdNUp * bdN.y;
 // Ambient occlusion terms, eased off with the relief. Neighbouring layers
 // (base: neighbouring rings) hide the light from the bead's top and bottom;
@@ -226,16 +231,16 @@ vBdN = bdBase ? bdTrue.yx : bdTrue;
 bool bdTop = !bdBase && bdCentre.z > uTopZ - 1.02 * bdLayer;
 vBdOcc = vec2( 1.0, bdTop ? 0.0 : 1.0 ) * bdFine;
 // On the inside of a turn, the bead's own clay hides the light.
-vBdCav = dot( bdKappa, bdNSide * ( position.x * uBead.x ) + bdNUp * ( position.y * uBead.y ) ) * bdFine;
+vBdCav = dot( bdKappa, bdNSide * ( position.x * bdSize.x ) + bdNUp * ( position.y * bdSize.y ) ) * bdFine;
 vHighlight = ( uMask != 0 && ( int( aIssue + 0.5 ) & uMask ) != 0 ) ? 1.0 : 0.0;
 `;
 
 const VERT_POSITION = /* glsl */`
-vec3 bdOff = bdSide * ( position.x * uBead.x ) + bdUp * ( position.y * uBead.y );
+vec3 bdOff = bdSide * ( position.x * bdSize.x ) + bdUp * ( position.y * bdSize.y );
 // Mitred: slide the ring along the segment onto the plane square to the
 // curve. Open end (start or end of a bead run, a hairpin): a short stub.
 float bdC = max( dot( bdT, bdTan ), 0.5 );
-float bdAlong = bdMitred ? - dot( bdOff, bdTan ) / bdC : bdOpen ? ( bdAtEnd ? 0.35 : -0.35 ) * uBead.y : 0.0;
+float bdAlong = bdMitred ? - dot( bdOff, bdTan ) / bdC : bdOpen ? ( bdAtEnd ? 0.35 : -0.35 ) * bdSize.y : 0.0;
 vec3 transformed = bdLive ? bdCentre + bdOff + bdF * bdAlong : vec3( 0.0 );
 `;
 
@@ -268,6 +273,8 @@ const FRAG_OCCLUSION = /* glsl */`
  * @property {Float32Array} positions  x,y,z per point, mm, z up, z = top of the bead
  * @property {Uint8Array} kinds        per point: kind of the move ending there (0 = no bead)
  * @property {Uint8Array} issues       per point: ISSUE bits of the bead ending there
+ * @property {Float32Array} [heights]  per point: height of the bead ending there, mm (0 = no bead);
+ *   the layer height but on the first wall layer, whose bead grows, and the top one, whose bead thins (D113)
  * @property {number} beadWidthMm
  * @property {number} layerHeightMm
  * @property {{ min: number[], max: number[] }} bounds  centreline bounds
@@ -947,6 +954,10 @@ function buildGeometry(result, detail = DETAILS[0]) {
   if (result.kinds) kinds.set(result.kinds.subarray(0, n), 1);
   else kinds.fill(1, 2, n + 1);
   const issues = result.issues && result.issues.length >= n ? result.issues : new Uint8Array(n);
+  // A result without heights (one made before D113) draws every bead a layer tall.
+  const heights = result.heights && result.heights.length >= n
+    ? result.heights
+    : new Float32Array(n).fill(result.layerHeightMm > 0 ? result.layerHeightMm : 1.5);
 
   const g = new THREE.InstancedBufferGeometry();
   // Own attribute objects per geometry (over shared arrays): disposing one
@@ -966,6 +977,8 @@ function buildGeometry(result, detail = DETAILS[0]) {
   g.setAttribute('aKinds', new THREE.InterleavedBufferAttribute(kBuf, 3, 1));
   const iBuf = new THREE.InstancedInterleavedBuffer(issues, 1, 1);
   g.setAttribute('aIssue', new THREE.InterleavedBufferAttribute(iBuf, 1, 1));
+  const hBuf = new THREE.InstancedInterleavedBuffer(heights, 1, 1);
+  g.setAttribute('aHeight', new THREE.InterleavedBufferAttribute(hBuf, 1, 1));
   g.instanceCount = n - 1;
   g.userData.steps = detail.steps;
   // Nothing lies on the top layer, so its top isn't shaded as a groove.

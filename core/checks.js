@@ -11,11 +11,12 @@
 // hangs free of the one below usually prints.
 
 /** Issue bits per point (ARCHITECTURE.md). */
-export const ISSUE = Object.freeze({ overhang: 1, finePattern: 2, narrow: 4, bed: 8, support: 16 });
+export const ISSUE = Object.freeze({ overhang: 1, finePattern: 2, narrow: 4, bed: 8, support: 16, seam: 32 });
 
 import { leanLimitDeg } from './design.js';
 
 // Layer kinds as numbers, to stay free of an import cycle with toolpath.js.
+const NONE = 0;
 const OUTER = 1;
 const INNER = 2;
 
@@ -26,10 +27,11 @@ const mm = (z) => `${Math.round(z)}`;
  * Groups flagged layers into height ranges. Ranges closer than `gap` layers
  * merge, so one leaning band reads as one place.
  * @param {Uint8Array} flagged per layer, 1 when the layer has a flagged bead
- * @param {Float64Array} layerZ layer tops in mm
+ * @param {Float64Array} tops each layer's top in mm, (i + 1)·h (the toolpath's
+ *   layerTops, not layerZ: under the rim the path ends above the layer's top, D113)
  * @returns {{ from: number, to: number }[]} heights in mm
  */
-export function heightRanges(flagged, layerZ, gap = 2) {
+export function heightRanges(flagged, tops, gap = 2) {
   const ranges = [];
   let start = -1;
   let last = -1;
@@ -39,11 +41,11 @@ export function heightRanges(flagged, layerZ, gap = 2) {
       last = i;
       continue;
     }
-    if (start >= 0) ranges.push({ from: layerZ[start], to: layerZ[last] });
+    if (start >= 0) ranges.push({ from: tops[start], to: tops[last] });
     start = i;
     last = i;
   }
-  if (start >= 0) ranges.push({ from: layerZ[start], to: layerZ[last] });
+  if (start >= 0) ranges.push({ from: tops[start], to: tops[last] });
   return ranges;
 }
 
@@ -120,6 +122,63 @@ function markCurvature(tp, limit) {
   }
 }
 
+// The seam (D121): where each wall layer starts. A move without clay there
+// that climbs more than half a layer is a step, which a person sees as a
+// fault; since D113 only a pot too short for the climb to reach its level
+// rim has one, at the top layer's seam. A seam that moves along the wall by
+// more than a bead width from the seam of the layer below leaves the layer's
+// start beside the layer below's instead of on it. The move is read where
+// the layer below's beads lie under the layer's own: along the outline,
+// which turns with a twist, and in a slanted Pattern's range along the
+// drawing's columns, which turn with the slant (u less the slant's turn,
+// #19). A seam that follows the twist, or a slanted Pattern's seam on its
+// column, so stays in place; a fixed seam on a strongly twisted pot moves
+// back along the wall by the twist each layer. It is measured as the seam's
+// walk is (seamPositions in core/toolpath.js): its share of a lap times the
+// plain outline round the wider of the two layers, so a walk of a bead width
+// a layer (D65) is at most a bead width. The beads within two bead widths
+// of such a seam are flagged.
+// Returns the layers that step and that shift, or null for none.
+function markSeams(tp, h, w) {
+  const { path, kinds, issues, layerOf, layerStarts, seamLine, seams, pointCount, model: m } = tp;
+  const L = tp.layerZ.length;
+  const nb = L - seamLine.length / 3;
+  const stepped = new Uint8Array(L);
+  const shifted = new Uint8Array(L);
+  let steps = false;
+  let shifts = false;
+  // Base layers climb with a step by design: they are not wall layers.
+  for (let p = Math.max(nb < L ? layerStarts[nb] : pointCount, 1); p < pointCount; p++) {
+    if (kinds[p] === NONE && path[3 * p + 2] - path[3 * p - 1] > h / 2 + 1e-9) {
+      stepped[layerOf[p]] = 1;
+      steps = true;
+    }
+  }
+  const lp = m.pattern;
+  // Where layer i's seam lies along the drawing's columns when it and layer j are both in the range.
+  const along = (i, j) => seams[i] - (lp && lp.inRange(i) && lp.inRange(j) ? lp.turn(i) : 0);
+  for (let i = nb + 1; i < L; i++) {
+    let d = along(i, i - 1) - along(i - 1, i);
+    d -= Math.round(d);
+    const round = Math.max(m.profile.at(i * h), m.profile.at((i + 1) * h)) * m.plan.unitPerimeter;
+    if (Math.abs(d) * round > w + 1e-9) {
+      shifted[i] = 1;
+      shifts = true;
+    }
+  }
+  if (!steps && !shifts) return null;
+  for (let i = nb; i < L; i++) {
+    if (!stepped[i] && !shifted[i]) continue;
+    const sx = seamLine[3 * (i - nb)], sy = seamLine[3 * (i - nb) + 1];
+    for (let p = layerStarts[i]; p < layerStarts[i + 1]; p++) {
+      if (kinds[p] === NONE) continue;
+      const dx = path[3 * p] - sx, dy = path[3 * p + 1] - sy;
+      if (dx * dx + dy * dy < 4 * w * w) issues[p] |= ISSUE.seam;
+    }
+  }
+  return { stepped: steps ? stepped : null, shifted: shifts ? shifted : null };
+}
+
 /** Half extents the part needs on the bed, centreline plus half a bead. */
 function footprintExtent(tp, w) {
   let ex = 0;
@@ -169,7 +228,7 @@ export function designChecks(tp, design, printer) {
   if (overhang) {
     warnings.push({
       id: 'overhang', severity: 'warning', bit: ISSUE.overhang,
-      message: `Leans past ${Math.round(leanLimitDeg(design))}° ${describeHeights(heightRanges(overhang, tp.layerZ))}`,
+      message: `Leans past ${Math.round(leanLimitDeg(design))}° ${describeHeights(heightRanges(overhang, tp.layerTops))}`,
     });
   }
 
@@ -180,7 +239,7 @@ export function designChecks(tp, design, printer) {
   if (support) {
     warnings.push({
       id: 'support', severity: 'info', bit: ISSUE.support,
-      message: `Pattern bridges ${describeHeights(heightRanges(support, tp.layerZ))}`,
+      message: `Pattern bridges ${describeHeights(heightRanges(support, tp.layerTops))}`,
     });
   }
 
@@ -188,7 +247,7 @@ export function designChecks(tp, design, printer) {
   if (fine) {
     warnings.push({
       id: 'finePattern', severity: 'warning', bit: ISSUE.finePattern,
-      message: `Pattern finer than the bead can print ${describeHeights(heightRanges(fine, tp.layerZ), 'dash')}`,
+      message: `Pattern finer than the bead can print ${describeHeights(heightRanges(fine, tp.layerTops), 'dash')}`,
     });
   }
 
@@ -196,8 +255,16 @@ export function designChecks(tp, design, printer) {
   if (narrow) {
     warnings.push({
       id: 'narrow', severity: 'warning', bit: ISSUE.narrow,
-      message: `Too narrow for the bead ${describeHeights(heightRanges(narrow, tp.layerZ))}`,
+      message: `Too narrow for the bead ${describeHeights(heightRanges(narrow, tp.layerTops))}`,
     });
+  }
+
+  const seam = markSeams(tp, h, w);
+  if (seam) {
+    const { stepped, shifted } = seam;
+    const step = stepped ? `steps up ${describeHeights(heightRanges(stepped, tp.layerTops))}` : '';
+    const shift = shifted ? `shifts sideways ${describeHeights(heightRanges(shifted, tp.layerTops))}` : '';
+    warnings.push({ id: 'seam', severity: 'warning', bit: ISSUE.seam, message: `Seam ${[step, shift].filter(Boolean).join(' and ')}` });
   }
 
   if (offBed) warnings.push({ id: 'bed', severity: 'error', bit: ISSUE.bed, message: "Doesn't fit the printer bed" });

@@ -70,6 +70,7 @@ const MARK_WORDS = Object.freeze({
   bed: 'off the printer',
   finePattern: 'too fine to print',
   support: 'the Pattern bridges',
+  seam: 'seam steps or shifts',
 });
 
 // The light comes from the upper left, raking across the pot so the
@@ -504,6 +505,8 @@ function safePreview(p) {
     ...p,
     positions: p?.positions ?? new Float32Array(0),
     kinds: p?.kinds ?? new Uint8Array(0),
+    // Without a layer table, every point counts as one layer's.
+    layerStarts: p?.layerStarts ?? new Uint32Array([0, p?.kinds?.length ?? 0]),
     beadWidthMm: positive(p?.beadWidthMm, 1),
     layerHeightMm: positive(p?.layerHeightMm, 1),
   };
@@ -538,18 +541,18 @@ function keepMask(preview, cam, scale) {
 /**
  * Which points to draw, for a picture whose pixel of point i pixelOf(i, out)
  * writes into out: every `thin`-th wall layer or more, and at most about
- * `budget` points. See keepMask.
+ * `budget` points. See keepMask. Exported for the tests, which read which
+ * layers a thinned picture keeps.
  */
-function keepMaskAlong(preview, thin, budget, pixelOf) {
+export function keepMaskAlong(preview, thin, budget, pixelOf) {
   const pos = preview.positions, kinds = preview.kinds;
   const n = Math.min(kinds.length, Math.floor(pos.length / 3));
-  const h = preview.layerHeightMm;
+  const layer = layersOf(preview.layerStarts, n);
   let walls = 0, topLayer = 0;
   for (let i = 0; i < n; i++) {
     if (kinds[i] !== KIND.outer) continue;
     walls++;
-    const layer = layerOf(pos[3 * i + 2], h);
-    if (layer > topLayer) topLayer = layer;
+    if (layer[i] > topLayer) topLayer = layer[i];
   }
   const stack = Math.max(1, thin, Math.ceil(walls / budget));
   // A pot that needs no thinning is drawn whole: every point, exactly.
@@ -557,7 +560,7 @@ function keepMaskAlong(preview, thin, budget, pixelOf) {
   const keep = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     // Wall layers kept: every stack-th, counted down from the top, so the rim is one.
-    keep[i] = kinds[i] !== KIND.outer || (topLayer - layerOf(pos[3 * i + 2], h)) % stack === 0 ? 1 : 0;
+    keep[i] = kinds[i] !== KIND.outer || (topLayer - layer[i]) % stack === 0 ? 1 : 0;
   }
   // A kept layer starts where the one below it ended, on the seam.
   for (let i = n - 2; i >= 0; i--) if (keep[i] === 0 && keep[i + 1] === 1 && kinds[i] === KIND.outer) keep[i] = 3;
@@ -588,12 +591,15 @@ function keepMaskAlong(preview, thin, budget, pixelOf) {
 }
 
 /**
- * The wall layer a height lies on (as core/toolpath.js counts): layer i runs
- * from i·h up to its top at (i + 1)·h. The preview's heights are 32-bit, so a
- * layer's top can land a hair above it; the slack is far below a ramp's step.
+ * The layer of each of the first n points, from the preview's layer table
+ * (layer k runs from point layerStarts[k] to the next layer's first). Not
+ * from its height: a layer starts where the one below ended, and under the
+ * rim it climbs past its own top, (k + 1)·h, by up to a layer (D113).
  */
-function layerOf(z, h) {
-  return Math.max(0, Math.ceil(z / h - 1e-3) - 1);
+export function layersOf(layerStarts, n) {
+  const layer = new Uint32Array(n);
+  for (let k = 0; k + 1 < layerStarts.length; k++) layer.fill(k, Math.min(layerStarts[k], n), Math.min(layerStarts[k + 1], n));
+  return layer;
 }
 
 /** The ruler's labelled step and its small marks, so labels sit `gap` px apart or more. */

@@ -373,8 +373,13 @@ test('solid: two smooth walls, the inner skin follows the toolpath\'s inner wall
   let worst = 0;
   for (let i = 0; i < tp.layerZ.length; i++) {
     const wall = [];
-    for (let q = tp.layerStarts[i]; q < tp.layerStarts[i + 1]; q++) {
-      if (tp.kinds[q] === KIND.inner) wall.push([tp.path[3 * q], tp.path[3 * q + 1]]);
+    // The top layer has no inner loop of its own when the layer under it ends
+    // at the rim (D113): that layer's inner loop is the top of the inner wall.
+    for (const layer of [i, i - 1]) {
+      for (let q = tp.layerStarts[layer]; q < tp.layerStarts[layer + 1]; q++) {
+        if (tp.kinds[q] === KIND.inner) wall.push([tp.path[3 * q], tp.path[3 * q + 1]]);
+      }
+      if (wall.length) break;
     }
     // Ring i + 1 is the top of layer i; its inner skin follows its outer skin.
     const start = 2 * (i + 1) * N + N;

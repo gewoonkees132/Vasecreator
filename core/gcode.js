@@ -97,9 +97,22 @@ export function validateTemplates(printer) {
   }
 }
 
-/** Volume (mm³) laid down in each layer of a toolpath; base infill beads count `baseFlow` times. */
+/**
+ * How much clay the bead ending at point p gets, as a share of a full bead:
+ * `baseFlow` for the base infill, and the bead's height over the layer
+ * height where it is lower than a layer (the growing and thinning bead,
+ * D113), as a slicer's vase mode does.
+ */
+function flowAt(tp, p, h, baseFlow) {
+  if (tp.kinds[p] === KIND.base) return baseFlow;
+  const height = tp.heights ? tp.heights[p] : h;
+  return height === h ? 1 : height / h;
+}
+
+/** Volume (mm³) laid down in each layer of a toolpath, each bead with its flow (flowAt). */
 export function layerVolumes(tp, areaMm2, baseFlow = 1) {
   const { path, kinds, layerStarts } = tp;
+  const h = tp.model.h;
   const L = layerStarts.length - 1;
   const volumes = new Float64Array(L);
   for (let k = 0; k < L; k++) {
@@ -109,7 +122,7 @@ export function layerVolumes(tp, areaMm2, baseFlow = 1) {
       const dx = path[3 * p] - path[3 * p - 3];
       const dy = path[3 * p + 1] - path[3 * p - 2];
       const dz = path[3 * p + 2] - path[3 * p - 1];
-      length += Math.sqrt(dx * dx + dy * dy + dz * dz) * (kinds[p] === KIND.base ? baseFlow : 1);
+      length += Math.sqrt(dx * dx + dy * dy + dz * dz) * flowAt(tp, p, h, baseFlow);
     }
     volumes[k] = length * areaMm2;
   }
@@ -146,7 +159,7 @@ export function planRefills(tp, design, printer, skirt) {
   const pauses = [];
   for (let k = 0; k < volumes.length; k++) {
     if (k > 0 && used + volumes[k] > usable && used > prime) {
-      pauses.push({ layer: k, zMm: tp.layerZ[k - 1] });
+      pauses.push({ layer: k, zMm: tp.layerTops[k - 1] });
       used = prime;
     }
     used += volumes[k];
@@ -407,7 +420,9 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
   }
   flush();
 
-  const { path, kinds, layerStarts, layerZ } = tp;
+  // The layer comments and templates give each layer's own top (layerTops),
+  // not where its path ends, which under the rim is higher (D113).
+  const { path, kinds, layerStarts, layerTops } = tp;
   const refillAt = new Map(refills.map((r, i) => [r.layer, i]));
   const segment = (p) => {
     const dx = path[3 * p] - path[3 * p - 3];
@@ -436,7 +451,7 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
         resume_x: f3(cx + ox),
         resume_y: f3(cy + oy),
         resume_z: f3(cz),
-        layer_z: f3(layerZ[k]),
+        layer_z: f3(layerTops[k]),
       };
       restoreModes(expand('refill', context), false);
       // A refill template that doesn't come back down to {resume_z} would
@@ -452,7 +467,7 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
       // The template moved the head; write every word of the next move again.
       lastX = lastY = lastZ = lastF = '';
     }
-    lines.push(`;LAYER:${k}`, `;Z:${f3(layerZ[k])}`);
+    lines.push(`;LAYER:${k}`, `;Z:${f3(layerTops[k])}`);
 
     // Minimum layer time: slow the beads down (not below the minimum speed),
     // then dwell for whatever is still missing.
@@ -473,7 +488,7 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
         const nominal = feed[kind];
         speed = Math.max(nominal * slow, Math.min(nominal, speeds.minSpeedMmS));
       }
-      slowedTime += move(path[3 * p], path[3 * p + 1], path[3 * p + 2], kind, speed, true, kind === KIND.base ? baseFlow : 1) / speed;
+      slowedTime += move(path[3 * p], path[3 * p + 1], path[3 * p + 2], kind, speed, true, flowAt(tp, p, h, baseFlow)) / speed;
     }
     if (speeds.minLayerTimeS > 0 && slowedTime > 0 && slowedTime < speeds.minLayerTimeS - 1e-6) {
       lines.push(`G4 P${fF((speeds.minLayerTimeS - slowedTime) * 1000)}`);
@@ -504,7 +519,7 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
     }
   }
   if (end.liftMm > 0) move(cx, cy, cz + end.liftMm, KIND.none, speeds.zMmS);
-  expand('end', { ...common, layer_z: f3(L > 0 ? layerZ[L - 1] : 0) });
+  expand('end', { ...common, layer_z: f3(L > 0 ? layerTops[L - 1] : 0) });
   flush();
   return chunks;
 }

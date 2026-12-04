@@ -14,8 +14,22 @@ test('computePreview returns the PreviewResult contract', () => {
   assert.equal(r.positions.length, 3 * r.pointCount);
   assert.equal(r.kinds.length, r.pointCount);
   assert.equal(r.issues.length, r.pointCount);
+  // Each bead's height (D113): a full layer on the body, less on the growing
+  // and the thinning bead, and on the laps that catch up with the ramp and
+  // under the rim as high as the gap under them, about 1 + 1/6 layers
+  // (CLIMB_LAYERS is six; 5.84 mm here).
+  assert.ok(r.heights instanceof Float32Array);
+  assert.equal(r.heights.length, r.pointCount);
+  assert.ok(r.heights.every((v, p) => (r.kinds[p] === 0 ? v === 0 : v > 0 && v <= 6 + 1e-5)));
+  assert.ok(r.heights.some((v) => v > 0 && v < 2.5), 'the growing and the thinning bead are thinner than a layer');
+  assert.ok(r.heights.some((v) => v > 5.75), 'the catch-up laps lay more than a layer');
   // The standard layer (D62): 170 mm in 34 layers of 5 mm, and no base (#13).
   assert.equal(r.seamLine.length, 3 * 34);
+  // Each layer's first point, and the point count after the last.
+  assert.ok(r.layerStarts instanceof Uint32Array);
+  assert.equal(r.layerStarts.length, 34 + 1);
+  assert.equal(r.layerStarts[0], 0);
+  assert.equal(r.layerStarts[34], r.pointCount);
   assert.equal(r.beadWidthMm, 8);
   assert.equal(r.layerHeightMm, 5);
   assert.ok(Array.isArray(r.warnings));
@@ -25,9 +39,10 @@ test('computePreview returns the PreviewResult contract', () => {
   assert.equal(typeof r.computeMs, 'number');
   assert.ok(r.kinds.every((k) => k <= 3), 'one wall in the design view');
   // Every array has its own buffer, so all can be transferred.
-  const buffers = [r.positions, r.kinds, r.issues, r.profileLine, r.seamLine].map((a) => a.buffer);
-  assert.equal(new Set(buffers).size, 5);
-  assert.ok(buffers.every((b, i) => b.byteLength === [r.positions, r.kinds, r.issues, r.profileLine, r.seamLine][i].byteLength));
+  const arrays = [r.positions, r.kinds, r.issues, r.heights, r.layerStarts, r.profileLine, r.seamLine];
+  const buffers = arrays.map((a) => a.buffer);
+  assert.equal(new Set(buffers).size, 7);
+  assert.ok(buffers.every((b, i) => b.byteLength === arrays[i].byteLength));
 });
 
 test('computePrint adds the final walls and the checks', () => {

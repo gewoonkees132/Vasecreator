@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PICTURE_KINDS, PICTURE_SIDE, POT_VIEWS, VIEW_SIDE, drawingView, frameOf, lookOf, marksOf, potView, reliefOf, wallView } from '../core/picture.js';
+import { PICTURE_KINDS, PICTURE_SIDE, POT_VIEWS, VIEW_SIDE, drawingView, frameOf, keepMaskAlong, layersOf, lookOf, marksOf, potView, reliefOf, wallView } from '../core/picture.js';
 import { drawText, isGray, newRgb, textWidth } from '../core/pixels.js';
 import { GLYPHS, GLYPH_WIDTH, glyphOf } from '../core/glyphs.js';
 import { computePreview } from '../core/engine.js';
+import { KIND, MAX_PREVIEW_POINTS, buildToolpath } from '../core/toolpath.js';
 import { defaultDesign, normaliseDesign } from '../core/design.js';
 import { newPattern } from '../core/layer-pattern.js';
 import { newMorph } from '../core/morph.js';
@@ -235,6 +236,60 @@ test('the notes and the warnings take their colours from the preview\'s own chec
   const marks = marksOf(p);
   assert.deepEqual(marks.list.map((m) => m.id), ['bed', 'overhang', 'support']);
   assert.deepEqual(marks.masks, { error: 8, warning: 1, info: 16 });
+});
+
+test('a picture counts each point in the layer the toolpath laid it in, not by its height (D113)', () => {
+  // Under the rim a layer climbs past its own top, (k + 1)·h, by up to a
+  // layer: read by its height, 259 of the Classic vase's 2607 outer points
+  // (on layers 26 to 32, all of layer 32's) counted as the layer above, and
+  // a picture that keeps every few layers thinned by that.
+  const d = classic();
+  const r = preview(d);
+  const tp = buildToolpath(d, library, { walls: 1 });
+  assert.equal(r.pointCount, tp.pointCount);
+  const layer = layersOf(r.layerStarts, r.pointCount);
+  let above = 0;
+  for (let p = 0; p < r.pointCount; p++) {
+    assert.equal(layer[p], tp.layerOf[p], `point ${p}`);
+    if (tp.kinds[p] === KIND.outer && r.positions[3 * p + 2] / r.layerHeightMm - 1e-3 > tp.layerOf[p] + 1) above++;
+  }
+  assert.equal(above, 259, 'outer points above their own layer\'s top');
+});
+
+test('a thinned picture keeps every few layers by the layer the toolpath laid each point in (D113)', () => {
+  // A 3 m Classic vase is drawn every other layer (its front view's thinning),
+  // counted down from the rim. Read by its height, a point under the rim
+  // counted as the layer above, so the picture drew all of layer 598, which
+  // it leaves out, and got parts of layers 592 to 597 the wrong way round:
+  // 257 points.
+  const d0 = structuredClone(presets[0]);
+  d0.form.height = 3000;
+  const d = normaliseDesign(d0);
+  const r = preview(d);
+  const tp = buildToolpath(d, library, { walls: 1, maxPoints: MAX_PREVIEW_POINTS });
+  assert.equal(r.pointCount, tp.pointCount);
+  const n = tp.pointCount, stack = 2;
+  // Each point its own pixel, far from the last: none is passed over along the path.
+  const { keep, stack: got } = keepMaskAlong(r, stack, Infinity, (i, out) => { out[0] = 10 * i; out[1] = 0; });
+  assert.equal(got, stack);
+  let top = 0;
+  for (let p = 0; p < n; p++) if (tp.kinds[p] === KIND.outer && tp.layerOf[p] > top) top = tp.layerOf[p];
+  assert.equal(top, tp.layerZ.length - 1);
+  // Kept: every point off the outer wall, every outer point on a kept layer,
+  // and the outer point before a kept one, where that layer starts (its seam).
+  const kept = (p) => tp.kinds[p] !== KIND.outer || (top - tp.layerOf[p]) % stack === 0;
+  const wrong = [];
+  let outer = 0, drawn = 0;
+  for (let p = 0; p < n; p++) {
+    const want = kept(p) || (tp.kinds[p] === KIND.outer && p + 1 < n && kept(p + 1));
+    if ((keep[p] !== 0) !== want) wrong.push(p);
+    if (tp.kinds[p] !== KIND.outer) continue;
+    outer++;
+    if (keep[p] !== 0) drawn++;
+  }
+  const first = wrong[0];
+  assert.equal(wrong.length, 0, `${wrong.length} points drawn wrongly, the first ${first} on layer ${tp.layerOf[first]}: ${keep[first] ? 'drawn' : 'left out'}`);
+  assert.ok(Math.abs(drawn - outer / 2) < 0.01 * outer, `${drawn} of ${outer} outer points drawn, not about half`);
 });
 
 test('the heaviest pot draws every view quickly', () => {
