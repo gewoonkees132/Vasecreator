@@ -225,6 +225,42 @@ test('a pot that warns shows where in colour, with the key; one that does not ha
   assert.ok(orange(wallView(look)) > 2000);
 });
 
+test('a note marks its beads in pale blue, more lightly than a warning, with its own swatch in the key', () => {
+  // Bead support was the one note that marked beads (#11) until D115 made it
+  // a warning, and the test of the note's colour went with it: no check is a
+  // note with beads to mark now. A made-up result keeps it: the Classic vase
+  // with Brick bond, its bridge made a note in the preview's own result. The
+  // same beads show in pale blue, not orange, in every view and the rolled-out
+  // wall, and the key's swatch is pale blue. The AI's key (server/room.js)
+  // passes on these marks as they are.
+  const d = classic();
+  d.pattern = newPattern(d, 'lib:brick-bond@1');
+  const n = normaliseDesign(d);
+  const r = preview(n);
+  assert.equal(r.warnings.find((w) => w.id === 'support')?.severity, 'warning');
+  const noted = { ...r, warnings: r.warnings.map((w) => (w.id === 'support' ? { ...w, severity: 'info' } : w)) };
+  const [warned, note] = [lookOf(n, r), lookOf(n, noted)];
+  assert.deepEqual(note.marks.list.map((m) => [m.id, m.severity, m.colour]), [['support', 'info', 'pale blue']]);
+  const count = (img, is) => {
+    let k = 0;
+    for (let i = 0; i < img.data.length; i += 3) if (is(img.data[i], img.data[i + 1], img.data[i + 2])) k++;
+    return k;
+  };
+  const pale = (img) => count(img, (red, green, blue) => blue > red + 15 && green > red + 10);
+  const orange = (img) => count(img, (red, green, blue) => red > blue + 60);
+  for (const view of VIEWS) {
+    const [a, b] = [potView(warned, view), potView(note, view)];
+    assert.ok(pale(b) > 2000 && orange(b) === 0 && pale(a) === 0, `${view}: ${pale(b)} pale, ${orange(b)} orange`);
+    // The key's swatch sits at the top left, under the two lines of words.
+    const swatch = 3 * ((12 + 2 * 22 + 8) * b.width + 18);
+    assert.deepEqual([...b.data.slice(swatch, swatch + 3)], [150, 196, 204], view);
+  }
+  // The rolled-out wall marks the same beads, the note at 45 % over the clay against the warning's 70 %.
+  const [wallWarned, wallNote] = [wallView(warned), wallView(note)];
+  assert.ok(pale(wallNote) > 2000);
+  assert.equal(pale(wallNote), orange(wallWarned));
+});
+
 test('the notes and the warnings take their colours from the preview\'s own checks', () => {
   const p = { warnings: [
     { id: 'support', severity: 'info', bit: 16, message: 'Pattern bridges at 20 mm' },
