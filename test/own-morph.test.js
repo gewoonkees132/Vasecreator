@@ -484,3 +484,46 @@ test('a person\'s browser sends a map of your own to the room as a field of Shap
   edited.assets['map:band'].rows = [...BAND].reverse();
   assert.deepEqual(describeChange(after, edited), [{ part: 'shape', lines: ['Morph map edited'] }]);
 });
+
+// The audit of 2026-12-04: a map that only came into the design, not picked, read "Morph map edited",
+// with no Morph on the pot at all, and so did a second map sent beside the one picked.
+test('a map of your own that comes in beside the Morph reads "Morph map added", not edited (D116)', () => {
+  const plain = normaliseDesign({ ...structuredClone(presets[0]), form: { ...structuredClone(presets[0]).form, morph: null } });
+  const spare = structuredClone(plain);
+  spare.assets = { ...(spare.assets ?? {}), 'map:spare': { kind: 'levels', name: 'Spare', rows: ['09'] } };
+  assert.deepEqual(describeChange(plain, normaliseDesign(spare)), [{ part: 'shape', lines: ['Morph map added'] }]);
+  // One picked and one beside it: the Morph says its map, the other is added.
+  const both = normaliseDesign(withMap(structuredClone(spare), BAND, { strengthMm: 8 }, 'map:band'));
+  const before = normaliseDesign(structuredClone(plain));
+  assert.deepEqual(describeChange(before, both), [{ part: 'shape', lines: ['Morph: Mine', 'Morph map added'] }]);
+  // Its levels changed afterwards, not in use: edited, as before.
+  const edited = structuredClone(both);
+  edited.assets['map:spare'].rows = ['90'];
+  assert.deepEqual(describeChange(both, edited), [{ part: 'shape', lines: ['Morph map edited'] }]);
+});
+
+// The audit of 2026-12-04 found two parts of D116 no test held: the points a layer gets for a map of
+// your own (featuresAround), and the blur table's cache key up the pot (sigmaUp). Either could be
+// broken with every test passing. Each test below fails with its part broken.
+test('a layer has eight points for each bump of a map of your own round the pot (D116)', () => {
+  // 64 columns of 0s and 9s side by side: 32 bumps round, so at least 256 points a layer.
+  const rows = ['09'.repeat(32)];
+  const d = normaliseDesign(withMap(structuredClone(presets[0]), rows, { strengthMm: 4 }));
+  const tp = buildToolpath(d, library);
+  const i = 20;
+  assert.ok(tp.layerStarts[i + 1] - tp.layerStarts[i] >= 8 * 32, `layer ${i} has ${tp.layerStarts[i + 1] - tp.layerStarts[i]} points`);
+});
+
+test('Softness blurs up the pot by the pot\'s own height, also right after a pot as wide but another height (D116)', () => {
+  // A cylinder 40 mm in radius, 120 then 240 mm high: round the pot the blur is the same, up it half as much.
+  const rows = ['09900000', '00099000', '90000099'];
+  const softnessMm = 16;
+  const at = (height) => createWallModel(normaliseDesign(withMap(cylinder({ height, radius: 40, baseLayers: 0 }), rows, { strengthMm: 6, softnessMm })), library);
+  at(120);
+  const tall = at(240);
+  const blurred = gaussianPush(rows, 6, softnessMm / 2, 40, 240);
+  for (const [u, z] of [[0.1, 120], [0.3, 40], [0.55, 200], [0.9, 10], [0.99, 80]]) {
+    const want = blurred(u, z);
+    assert.ok(Math.abs(tall.morphAt(z, u) - want) < 0.01, `u ${u}, z ${z}: ${tall.morphAt(z, u)} against ${want}`);
+  }
+});
