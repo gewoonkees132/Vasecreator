@@ -5,7 +5,9 @@
 //             the drawing of your own on the pot, Make (the 2D editor on an
 //             empty grid), Edit (on the drawing on the pot: a starter as a
 //             copy, your own in place) and Save (to My patterns, named)
-//   Depth     out = +depth, in = −depth, up to two thirds of a bead (D38, D61)
+//   Depth     out = +depth, in = −depth, up to two thirds of a bead (D38, D61);
+//             where the wall is too slim for it the Pattern holds back by
+//             itself, and a note says where: "Less deep at 120–160 mm" (D114)
 //   Density   the node spacing around, as mm or as points per layer, with the
 //             readout "96 points per layer · 3.8–6.1 mm" (D40)
 //   From / to its own range (D41); the blue bracket on the pot sets it too
@@ -162,6 +164,22 @@ const section = {
       onInput: edit('Pattern depth', (p, v, d) => { p.depthMm = Math.min(Math.max(0, v), deepest(d)); }),
       onCommit: commit,
     });
+    // Where the hold-back keeps the Pattern less deep than set (D114), from
+    // the preview once it is of this design. It keeps its last words while a
+    // new preview is on its way, so the panel does not jump during a drag.
+    const lessDeep = h('p', { class: 'panel-note pattern-less-deep', role: 'status' });
+    lessDeep.hidden = true;
+    const showLessDeep = (state) => {
+      if (!state.design.pattern) {
+        lessDeep.textContent = '';
+        lessDeep.hidden = true;
+        return;
+      }
+      if (!state.result || ctx.resultDesign?.() !== state.design || ctx.resultIsPlain?.()) return;
+      const text = state.result.pattern?.lessDeep ?? '';
+      lessDeep.textContent = text;
+      lessDeep.hidden = !text;
+    };
 
     // ---- Sits: the plain wall on the Pattern's middle, outside or inside (D78) ----
     const sits = segmented({
@@ -203,7 +221,11 @@ const section = {
       potPoints.textContent = known ? `The whole pot: ${wholeText(state.result.pointCount)} points` : '';
       potPoints.hidden = !known;
     };
-    const offResult = store.subscribe((state, what) => { if (what.has('result') || what.has('design')) showPotPoints(state); });
+    const offResult = store.subscribe((state, what) => {
+      if (!what.has('result') && !what.has('design')) return;
+      showPotPoints(state);
+      showLessDeep(state);
+    });
 
     // ---- From / to ----
     // In wall layers, one at a time (#20): in the Pattern a row is a layer.
@@ -266,13 +288,14 @@ const section = {
     // The Pattern step's parts (ui/steps.js).
     for (const e of [strip, saveForm.el, confirm.el, mineMsg, editorMsg, about]) e.dataset.part = 'drawing';
     depth.el.dataset.part = 'depth';
+    lessDeep.dataset.part = 'depth';
     sitsBox.dataset.part = 'depth';
     densityBox.dataset.part = 'density';
     rangeBox.dataset.part = 'range';
     fadeBox.dataset.part = 'fade';
     soften.el.dataset.part = 'soften';
     slantBox.dataset.part = 'slant';
-    el.append(strip, saveForm.el, confirm.el, mineMsg, editorMsg, about, depth.el, sitsBox, densityBox, rangeBox, fadeBox, soften.el, slantBox);
+    el.append(strip, saveForm.el, confirm.el, mineMsg, editorMsg, about, depth.el, lessDeep, sitsBox, densityBox, rangeBox, fadeBox, soften.el, slantBox);
 
     // A saved Pattern: its tile applies it in one tap (D48), and × on its corner deletes it.
     function mineTile(e) {
@@ -325,6 +348,7 @@ const section = {
       about.textContent = !p
         ? 'Pick a pattern to put it on the pot. Each row prints as one layer and each cell as one point around, so what you see is what prints.'
         : entry ? entry.description || `${entry.name}: your own drawing.` : 'This drawing isn’t available, so the wall prints plain.';
+      showLessDeep(state);
       if (!p) return;
 
       const w = d.layers.beadWidthMm;
