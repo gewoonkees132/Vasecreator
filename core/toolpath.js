@@ -103,8 +103,9 @@ const BESIDE_SHARE = 0.05;
 /**
  * The longest a run of the Pattern's beads may hang free of the bead below,
  * in bead widths, before bead support warns (D115): clay carries a short
- * span, and three bead widths (24 mm on the presets' 8 mm bead) is the
- * builder's call, for the owner to check on a printer.
+ * span. Three bead widths (24 mm on the presets' 8 mm bead) is the owner's
+ * "3 bead lengths" (D115, 2026-12-03), and the warning past it is the
+ * owner's too, on #31.
  */
 export const BRIDGE_BEADS = 3;
 

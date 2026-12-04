@@ -260,8 +260,8 @@ export function designChecks(tp, design, printer) {
   // Bead support (D43, D115): a run of the Pattern's beads, or of the layer
   // on top of it, lies more than rules.supportRatio of a bead width from the
   // bead below for more than BRIDGE_BEADS bead widths (markBridges in
-  // core/toolpath.js). A warning: a span that long may sag (the builder's
-  // call, for the owner to check on a printer).
+  // core/toolpath.js). The owner set the length, 3 bead lengths (D115,
+  // 2026-12-03), and made it a warning, on #31: a span that long may sag.
   // With two walls the preview has no bead of its own on the print's inner
   // loop and connectors, so markBridges names the layers a flagged run
   // covers there (unlaidSupport), and the preview gives the print's heights.
