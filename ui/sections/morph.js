@@ -1,13 +1,15 @@
 // Geometry morph (design §9.6, D23), the Morph part of Shape: a soft greyscale map that
 // pushes the whole form in and out before patterns go on top. None, the
-// built-in maps (core/morph.js MORPH_MAPS) or your own image, then Softness,
-// Strength, Repeats around and Blend. Facets (D69) have their own settings:
+// built-in maps (core/morph.js MORPH_MAPS), the maps of your own an AI wrote
+// into the design (D116: picked here, never edited here) or your own image,
+// then Softness, Strength, Repeats around and Blend. A map of your own goes
+// once round, so it has no Repeats. Facets (D69) have their own settings:
 // Facets around, Rows, Stagger, Irregularity with Shuffle, Round rim, Edges
 // and Blend; their depth follows from the number of faces, so no Strength.
 
 import { h, slider, numberField, toggle } from '../controls.js';
 import { limit } from './shape.js';
-import { MORPH_MAPS, MORPH_DEFAULTS as CORE_DEFAULTS, MORPH_START_STRENGTH_MM, evaluateMorphMap, newMorph, FACETS_MAP, FACETS_DEFAULTS, FACETS_MIN_AROUND } from '../../core/morph.js';
+import { MORPH_MAPS, MORPH_DEFAULTS as CORE_DEFAULTS, MORPH_START_STRENGTH_MM, evaluateMorphMap, newMorph, FACETS_MAP, FACETS_DEFAULTS, FACETS_MIN_AROUND, isOwnMap, levelValues, levelsFault } from '../../core/morph.js';
 import * as imageSwatch from '../image-swatch.js';
 import { rasterFromRGBA } from '../../core/raster.js';
 import { saveImage, loadImage, cachedImage } from '../../store/assets.js';
@@ -85,11 +87,35 @@ function drawRaster(canvas, raster) {
   g.putImageData(img, 0, 0);
 }
 
+/** A map of your own (D116): its levels as the pot takes them, top row at the top, one block per level. */
+function drawLevels(canvas, rows) {
+  const px = Math.round(SWATCH_PX * Math.min(2, globalThis.devicePixelRatio || 1));
+  canvas.width = px;
+  canvas.height = px;
+  const g = canvas.getContext('2d');
+  if (!g) return;
+  const { columns, rows: R, values } = levelValues(rows);
+  const img = g.createImageData(px, px);
+  for (let y = 0; y < px; y += 1) {
+    const r = Math.min(R - 1, Math.floor(((y + 0.5) / px) * R));
+    for (let x = 0; x < px; x += 1) {
+      const c = greyOf(values[r * columns + Math.min(columns - 1, Math.floor(((x + 0.5) / px) * columns))]);
+      const i = (y * px + x) * 4;
+      img.data[i] = c; img.data[i + 1] = c; img.data[i + 2] = c; img.data[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+}
+
+// The maps of your own a design carries, readable ones only, in the order they were written.
+const ownMaps = (design) => Object.entries(design.assets ?? {})
+  .filter(([id, a]) => isOwnMap(id) && a?.kind === 'levels' && !levelsFault(a.rows));
+
 function mapName(design, id) {
   if (!id) return 'none';
   const builtIn = MORPH_MAPS.find((m) => m.id === id);
   if (builtIn) return builtIn.name;
-  return design.assets?.[id]?.name || 'Image';
+  return design.assets?.[id]?.name || (isOwnMap(id) ? 'My map' : 'Image');
 }
 
 // A control's visible label (the first label-ish element in it).
@@ -114,15 +140,15 @@ const section = {
     const { store } = ctx;
     const morphOf = (d) => (d.form?.morph?.map ? d.form.morph : null);
 
-    // ---- Map swatches: None, the built-in maps, the image in use, + Image ----
+    // ---- Map swatches: None, the built-in maps, maps of your own, the image in use, + Image ----
     const grid = h('div', { class: 'swatch-grid', role: 'group', 'aria-label': 'Morph map' });
     const note = h('p', { class: 'field-info', role: 'status' });
     const tiles = [];
-    const addTile = (id, name, draw) => {
+    const addTile = (id, name, draw, before = null) => {
       const canvas = id ? h('canvas', { class: 'swatch-canvas', width: 1, height: 1, 'aria-hidden': 'true' }) : h('span', { class: 'swatch-none', 'aria-hidden': 'true' });
       const btn = h('button', { type: 'button', class: 'swatch', title: name, 'aria-pressed': 'false' }, [canvas, h('span', { class: 'swatch-name', text: name })]);
-      btn.addEventListener('click', () => pick(id, name));
-      grid.append(btn);
+      btn.addEventListener('click', () => pick(id, btn.title));
+      grid.insertBefore(btn, before);
       const tile = { id, btn, canvas };
       tiles.push(tile);
       if (draw) draw(canvas);
@@ -133,6 +159,33 @@ const section = {
     // The design's own image map, shown while it is in use.
     const imageTile = addTile('img:', 'Image');
     imageTile.btn.hidden = true;
+    // The maps of your own in the design (D116), before the image: added,
+    // renamed, redrawn and taken away as the design's assets change.
+    const ownTiles = new Map();
+    const showOwnMaps = (d) => {
+      const maps = ownMaps(d);
+      for (const [id, tile] of ownTiles) {
+        if (maps.some(([mapId]) => mapId === id)) continue;
+        tile.btn.remove();
+        tiles.splice(tiles.indexOf(tile), 1);
+        ownTiles.delete(id);
+      }
+      for (const [id, asset] of maps) {
+        const name = asset.name || 'My map';
+        let tile = ownTiles.get(id);
+        if (!tile) {
+          tile = addTile(id, name, null, imageTile.btn);
+          ownTiles.set(id, tile);
+        }
+        tile.btn.title = name;
+        tile.btn.querySelector('.swatch-name').textContent = name;
+        const drawn = asset.rows.join('/');
+        if (tile.drawn !== drawn) {
+          tile.drawn = drawn;
+          drawLevels(tile.canvas, asset.rows);
+        }
+      }
+    };
     let imageDrawn = '';
     const fileInput = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
     // + Image: the image icon where a map would be.
@@ -225,6 +278,7 @@ const section = {
       const m = morphOf(d);
       const current = m?.map ?? null;
       const isImage = typeof current === 'string' && current.startsWith('img:');
+      showOwnMaps(d);
       for (const t of tiles) {
         const on = t === imageTile ? isImage : t.id === current;
         t.btn.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -245,11 +299,14 @@ const section = {
       settings.hidden = !m;
       if (m) {
         const facets = m.map === FACETS_MAP;
+        const own = isOwnMap(m.map);
         softness.set(m.softnessMm ?? MORPH_DEFAULTS.softnessMm);
         strength.set(m.strengthMm ?? MORPH_DEFAULTS.strengthMm);
         repeats.set(m.repeats ?? MORPH_DEFAULTS.repeats);
         blend.set(m.blend ?? MORPH_DEFAULTS.blend);
         strength.el.hidden = facets;
+        // A map of your own goes once round (D116): nothing to repeat.
+        repeats.el.hidden = own;
         facetBox.hidden = !facets;
         setLabel(softness.el, facets ? 'Edges' : 'Softness');
         softness.setInfo(facets ? 'Rounds the edges between facets, in mm' : 'How soft the map is: a blur in mm');
