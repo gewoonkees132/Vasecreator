@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { clamp, dcos, dsin, frac, lerp, smoothstep } from '../core/math.js';
+import { clamp, dcos, derf, dsin, frac, lerp, smoothstep } from '../core/math.js';
 
 test('dsin and dcos agree with Math.sin and Math.cos to within rounding', () => {
   for (let i = -6000; i <= 6000; i++) {
@@ -40,6 +40,20 @@ test('helpers', () => {
   assert.equal(smoothstep(0, 1, 0.5), 0.5);
   assert.equal(smoothstep(1, 0, 0.25), smoothstep(0, 1, 0.75));
   assert.equal(smoothstep(0, 1, -3), 0);
+});
+
+// The error function, for a Gaussian blur worked in closed form (D116, a map of your own's Softness).
+test('derf is the error function to within 1.5e-7, odd, and 1 far out', () => {
+  // Reference values to 16 places (Abramowitz and Stegun, table 7.1).
+  const known = [[0.1, 0.1124629160182849], [0.5, 0.5204998778130465], [1, 0.8427007929497149],
+    [1.5, 0.9661051464753108], [2, 0.9953222650189527], [3, 0.9999779095030014]];
+  for (const [x, erf] of known) {
+    assert.ok(Math.abs(derf(x) - erf) < 1.5e-7, `erf(${x}): ${derf(x)}`);
+    assert.equal(derf(-x), -derf(x));
+  }
+  assert.ok(Math.abs(derf(0)) < 1e-8);
+  assert.equal(derf(30), 1);
+  assert.equal(derf(-30), -1);
 });
 
 test('core code avoids engine-dependent maths', () => {

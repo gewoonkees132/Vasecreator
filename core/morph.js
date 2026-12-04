@@ -23,10 +23,12 @@
 // twist), its rows from the rim down to the foot. Its own average lies on
 // the outline and the level furthest from it pushes by the strength, so it
 // is −1…1 as the built-in maps are and a map of one level is no Morph.
-// It is blurred by softnessMm and sampled as an image map is.
+// Softness is a Gaussian blur of it in mm (σ = softness / 2), worked in
+// closed form on a fine table (softenedLevels), so it acts from the first
+// half millimetre on a map of any size.
 
-import { PI, TAU, dcos, dsin, smoothstep } from './math.js';
-import { blurGrid, gridFeatures, gridSampler, preparedRaster, quantiseSigma } from './raster.js';
+import { PI, TAU, dcos, derf, dexp, dsin, smoothstep } from './math.js';
+import { gridFeatures, gridSampler, preparedRaster } from './raster.js';
 import { createProfile } from './profile.js';
 import { createPlan } from './plan.js';
 import { MAX_BITMAP_CELLS } from './patterns.js';
@@ -170,6 +172,114 @@ function widestRoundMm(design) {
   for (const k of design.form.profile.knots) widest = Math.max(widest, profile.at(k.z));
   for (let i = 0; i <= 256; i++) widest = Math.max(widest, profile.at((H * i) / 256));
   return widest * createPlan(design.form.plan).unitPerimeter;
+}
+
+// Softness of a map of your own (D116, review round 1). The sharp map is
+// its levels held at their cells' middles with straight runs between: a
+// sum of tents, one a cell, that wrap round the pot and are held out past
+// the rim and the foot. A Gaussian blur of a tent is known in closed form,
+// so the blurred map is worked exactly at the points of a fine table and
+// read bilinearly between them. Each cell has an odd number of points, so
+// its middle is one of them, and as the softness goes to 0 the table goes
+// to the sharp map with no step. (Blurring the map's own few cells, as an
+// image's pixels are, did nothing to a small map until σ reached a quarter
+// cell, then jumped.)
+
+/** About the most points a side of the softened table has. */
+const SOFT_TABLE_SIDE = 256;
+// Past 8.5 σ the Gaussian's tail is under 1e-16, so a ramp there is its own blur.
+const TAIL = 8.5;
+const INV_SQRT2 = 0.7071067811865476;
+const INV_SQRT_TAU = 0.3989422804014327;
+
+// The ramp max(s, 0) blurred by a Gaussian of σ: s Φ(s/σ) + σ φ(s/σ).
+function blurredRamp(s, sigma) {
+  const x = s / sigma;
+  if (x > TAIL) return s;
+  if (x < -TAIL) return 0;
+  return 0.5 * s * (1 + derf(x * INV_SQRT2)) + sigma * INV_SQRT_TAU * dexp(-0.5 * x * x);
+}
+
+// A tent 1 at 0 and 0 from ±h, blurred by σ, at s: the ramps' second difference over h.
+function blurredTent(s, h, sigma) {
+  return (blurredRamp(s + h, sigma) - 2 * blurredRamp(s, sigma) + blurredRamp(s - h, sigma)) / h;
+}
+
+// Points a cell: the most, and odd, that keep the side within SOFT_TABLE_SIDE.
+function pointsPerCell(cells) {
+  const most = Math.max(1, Math.floor(SOFT_TABLE_SIDE / cells));
+  return most % 2 ? most : most - 1;
+}
+
+const softened = new Map();
+
+/**
+ * A map's values blurred by σ round the pot and up it (as fractions of the
+ * round and of the height), on a table of columns·sx × rows·sy points, row
+ * 0 at the rim, where point c·sx + (sx − 1)/2 is column c's middle and the
+ * same up. Cached, as a drag reuses it.
+ * @returns {{ values: Float32Array, width: number, height: number }}
+ */
+function softenedLevels(rows, grid, sigmaRound, sigmaUp) {
+  const key = `${sigmaRound}|${sigmaUp}|${rows.join('/')}`;
+  const hit = softened.get(key);
+  if (hit) return hit;
+  const W = grid.columns;
+  const R = grid.rows;
+  const sx = pointsPerCell(W);
+  const sy = pointsPerCell(R);
+  const NX = W * sx;
+  const NY = R * sy;
+  // Round the pot, in table points: a column's tent blurred, d points on
+  // from its middle, with the turns either side that reach it.
+  const sigmaX = sigmaRound * NX;
+  const reach = sx + TAIL * sigmaX;
+  const tent = new Float64Array(NX);
+  const reached = [];
+  for (let d = 0; d < NX; d++) {
+    let sum = 0;
+    for (let k = Math.ceil((d - reach) / NX); k <= Math.floor((d + reach) / NX); k++) sum += blurredTent(d - k * NX, sx, sigmaX);
+    tent[d] = sum;
+    if (sum > 1e-15 || sum < -1e-15) reached.push(d);
+  }
+  const round = new Float64Array(R * NX);
+  for (let r = 0; r < R; r++) {
+    for (let c = 0; c < W; c++) {
+      const v = grid.values[r * W + c];
+      if (v === 0) continue;
+      const middle = c * sx + (sx - 1) / 2;
+      for (const d of reached) round[r * NX + ((middle + d) % NX)] += v * tent[d];
+    }
+  }
+  // Up the pot: row r's tent at table row j, by how far j is from the
+  // row's middle; the top and bottom rows are held out past the rim and the
+  // foot, so theirs is a ramp's difference, not a tent.
+  const sigmaY = sigmaUp * NY;
+  const reachY = sy + TAIL * sigmaY;
+  const tentUp = new Float64Array(NY);
+  for (let o = 0; o < NY && o <= reachY; o++) tentUp[o] = blurredTent(o, sy, sigmaY);
+  const middleOf = (r) => r * sy + (sy - 1) / 2;
+  const weight = (j, r) => {
+    if (R === 1) return 1;
+    if (r === 0) return (blurredRamp(middleOf(1) - j, sigmaY) - blurredRamp(middleOf(0) - j, sigmaY)) / sy;
+    if (r === R - 1) return (blurredRamp(j - middleOf(R - 2), sigmaY) - blurredRamp(j - middleOf(R - 1), sigmaY)) / sy;
+    return tentUp[Math.abs(j - middleOf(r))];
+  };
+  const values = new Float32Array(NX * NY);
+  const line = new Float64Array(NX);
+  for (let j = 0; j < NY; j++) {
+    line.fill(0);
+    for (let r = 0; r < R; r++) {
+      const w = weight(j, r);
+      if (!(w > 1e-15 || w < -1e-15)) continue;
+      for (let i = 0; i < NX; i++) line[i] += w * round[r * NX + i];
+    }
+    values.set(line, j * NX);
+  }
+  const entry = { values, width: NX, height: NY };
+  if (softened.size >= 8) softened.delete(softened.keys().next().value);
+  softened.set(key, entry);
+  return entry;
 }
 
 // Integer hash to [0, 1): a fixed pseudo-random layout, never Math.random.
@@ -429,13 +539,15 @@ export function createMorph(design, { images, perimeterMm }) {
     const grid = levelValues(asset.rows);
     // One level everywhere pushes nowhere: the pot as it was (D116).
     if (!(grid.spread > 0)) return null;
-    const W = grid.columns;
-    const R = grid.rows;
+    // Softness is a Gaussian blur of σ = softness / 2 mm, round the widest layer and up the height;
+    // at 0 the map is read as it is.
     const sigmaMm = morph.softnessMm / 2;
-    const values = blurGrid(grid.values, W, R, quantiseSigma((sigmaMm * W) / Math.max(widestRoundMm(design), 1e-6)), quantiseSigma((sigmaMm * R) / H), false);
-    const sample = gridSampler(values, W, R, false);
+    const { values, width, height } = sigmaMm > 0
+      ? softenedLevels(asset.rows, grid, sigmaMm / Math.max(widestRoundMm(design), 1e-6), sigmaMm / H)
+      : { values: grid.values, width: grid.columns, height: grid.rows };
+    const sample = gridSampler(values, width, height, false);
     return {
-      amplitude, repeats: 1, featuresAround: Math.max(1, gridFeatures(values, W, R).around), missingImage: false,
+      amplitude, repeats: 1, featuresAround: Math.max(1, gridFeatures(values, width, height).around), missingImage: false,
       // Once round from u = 0, up from the foot (v 0) to the rim (v 1, the top row).
       at: (z, u) => amplitude * sample(u, z / H),
     };

@@ -167,6 +167,54 @@ test('a map of your own meets itself round the pot with no step (D116)', () => {
   }
 });
 
+// Review round 1: Softness did nothing on a small map up to 30 mm and then jumped, because the blur
+// ran on the map's own few cells, σ held to quarter cells. D116: Softness is its blur, in mm.
+test('Softness blurs a map of your own a little at a little, and more as it grows (D116)', () => {
+  // The guide's example, four lobes round the middle, on the Classic vase.
+  const rows = ['55555555', '90909090', '90909090', '55555555'];
+  const at = (softnessMm) => createWallModel(normaliseDesign(withMap(structuredClone(presets[0]), rows, { strengthMm: 4, softnessMm })), library);
+  const sharp = at(0);
+  let last = 0;
+  for (const softnessMm of [1, 5, 10, 20, 30]) {
+    const m = at(softnessMm);
+    let most = 0;
+    for (let z = 0; z <= 170; z += 2) {
+      for (let k = 0; k < 256; k++) most = Math.max(most, Math.abs(m.morphAt(z, k / 256) - sharp.morphAt(z, k / 256)));
+    }
+    assert.ok(most > last + 0.02, `softness ${softnessMm} mm: the wall moves ${most} mm from its sharp form (${last} before)`);
+    last = most;
+  }
+});
+
+test('Softness is a Gaussian blur of the map in mm, round the widest layer and up the height (D116)', () => {
+  // A cylinder 40 mm in radius, 120 mm high: its round is 2π × 40 = 251.33 mm.
+  const rows = ['09900000', '00099000', '90000099'];
+  const softnessMm = 16;
+  const sigma = softnessMm / 2;
+  const round = 2 * Math.PI * 40;
+  const m = createWallModel(normaliseDesign(withMap(cylinder({ height: 120, radius: 40, baseLayers: 0 }), rows, { strengthMm: 6, softnessMm })), library);
+  // Worked apart from the code: the sharp push (expectedPush) averaged with Gaussian weights of σ = 8 mm,
+  // round the pot (it wraps) and up it (held beyond the foot and the rim), summed in steps of σ / 8 out to 5σ.
+  const blurred = (u, z) => {
+    let sum = 0;
+    let total = 0;
+    for (let i = -40; i <= 40; i++) {
+      for (let j = -40; j <= 40; j++) {
+        const dx = (i * sigma) / 8;
+        const dz = (j * sigma) / 8;
+        const w = Math.exp(-(dx * dx + dz * dz) / (2 * sigma * sigma));
+        sum += w * expectedPush(rows, 6, 1, u + dx / round, (z + dz) / 120);
+        total += w;
+      }
+    }
+    return sum / total;
+  };
+  for (const [u, z] of [[0.1, 60], [0.3, 20], [0.55, 100], [0.9, 5], [0.02, 118], [0.99, 40]]) {
+    const want = blurred(u, z);
+    assert.ok(Math.abs(m.morphAt(z, u) - want) < 0.01, `u ${u}, z ${z}: ${m.morphAt(z, u)} against ${want}`);
+  }
+});
+
 test('a map of your own keeps its form when the layer height changes, and is kept as written (D116)', () => {
   const at5 = normaliseDesign(withMap(structuredClone(presets[0]), BAND, { strengthMm: 8, softnessMm: 24 }, 'map:band'));
   assert.equal(at5.layers.layerHeightMm, 5);
@@ -179,12 +227,16 @@ test('a map of your own keeps its form when the layer height changes, and is kep
   const plain = createWallModel(normaliseDesign(presets[0]), library);
   // The band pushes out at the middle of its first row of 9s, 1.5 rows under the rim. Worked by hand:
   // the average is 38 / 8 = 4.75 and the 0s lie furthest from it, so a 9 is (9 - 4.75) / 4.75 = 0.8947
-  // and a 5 is 0.0526. Softness 24 mm is a blur of sigma 12 mm, 12 × 8 / 170 = 0.56 rows, held to a
-  // quarter row (0.5) as an image map's is; the weights 1, e^-2 and e^-8 give the row of 9s
-  // (0.8947 + 0.1353 × (0.0526 + 0.8947) + 0.000335 × 2 × 0.0526) / 1.2713 = 0.8046 of 8 mm.
+  // and a 5 is 0.0526. Softness 24 mm is a Gaussian blur of sigma 12 mm, 12 × 8 / 170 = 0.5647 rows,
+  // of the straight runs between the rows' middles (review round 1). With a = sigma × phi(0) = 0.2253,
+  // b = 0.00867 and c = 0.00003 (a ramp's blur 1 and 2 rows before it starts), the row of 9s keeps
+  // 1 - 2a + 2b = 0.5668 of itself, takes a - 2b + c = 0.2080 from the 9s under it, a - b = 0.2166
+  // from the 5s over it (held out past the rim) and b - 2c = 0.0086 from the 5s two under it:
+  // 0.8947 × (0.5668 + 0.2080) + 0.0526 × (0.2166 + 0.0086) = 0.7050 of 8 mm. (It was 6.437 mm when
+  // the blur ran on the map's own cells, sigma held to 0.5 rows.)
   const z9 = 170 * (1 - 1.5 / 8);
   const push = m5.centrePoint(0.3, z9).radius - plain.centrePoint(0.3, z9).radius;
-  assert.ok(Math.abs(push - 6.437) < 0.01, `the 9s push out ${push} mm`);
+  assert.ok(Math.abs(push - 5.640) < 0.01, `the 9s push out ${push} mm`);
   // Every outer wall point at 2.5 mm lies on the form the 5 mm pot has at its height and angle.
   const tp = buildToolpath(at25, library);
   let worst = 0;
