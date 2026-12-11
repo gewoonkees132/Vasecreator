@@ -14,6 +14,7 @@ import { designFileBlob, takeFileImages, FILE_MAX_BYTES } from './design-file.js
 import { designLink } from '../store/link.js';
 import { shapeOnly } from './steps.js';
 import { labelIcon } from './press-label.js';
+import { createAsker } from './ask.js';
 
 const LS_NOTE = 'vc2.storageNoteDismissed';
 const FILE_SUFFIX = '.vasecreator.json';
@@ -53,61 +54,6 @@ function fileName(name) {
 
 function lsGet(name) { try { return localStorage.getItem(name); } catch { return null; } }
 function lsSet(name, v) { try { localStorage.setItem(name, v); } catch { /* storage off */ } }
-
-/**
- * A small modal on top of everything (also on top of the Designs screen):
- * asks for a name or a confirmation. One element, reused.
- */
-function createAsker() {
-  const dialog = el('dialog', { class: 'small-dialog', 'aria-labelledby': 'ask-title' });
-  document.body.append(dialog);
-  let resolveFn = null;
-
-  dialog.addEventListener('close', () => {
-    const r = resolveFn;
-    resolveFn = null;
-    r?.(dialog.returnValue === 'cancel' || dialog.returnValue === '' ? null : dialog.returnValue);
-  });
-
-  /**
-   * @param {{ title: string, text?: string, name?: string, buttons: { value: string, label: string, primary?: boolean, danger?: boolean }[] }} o
-   * @returns {Promise<{ action: string, name: string } | null>}
-   */
-  function ask({ title, text, name, buttons, readonly = false }) {
-    const input = name != null
-      ? el('input', { type: 'text', name: 'name', value: name, maxlength: readonly ? false : '80', readonly, autocomplete: 'off', required: true, spellcheck: 'false' })
-      : null;
-    const form = el('form', { method: 'dialog' }, [
-      el('h2', { id: 'ask-title', text: title }),
-      text ? el('p', { text }) : '',
-      input ? el('label', {}, [readonly ? 'Link' : 'Name', input]) : '',
-      el('div', { class: 'dialog-actions' }, [
-        el('button', { type: 'submit', value: 'cancel', class: 'btn', formnovalidate: true, text: 'Cancel' }),
-        ...buttons.map((b) => el('button', {
-          type: 'submit', value: b.value,
-          class: `btn${b.primary ? ' btn-primary' : ''}${b.danger ? ' btn-danger' : ''}`,
-          text: b.label,
-        })),
-      ]),
-    ]);
-    // Enter in the name field must not pick the first submit button (Cancel).
-    input?.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' || e.isComposing) return;
-      e.preventDefault();
-      const primary = form.querySelector('.btn-primary, .btn-danger');
-      if (primary) form.requestSubmit(primary);
-    });
-    dialog.replaceChildren(form);
-    dialog.returnValue = '';
-    return new Promise((resolve) => {
-      resolveFn = (action) => resolve(action ? { action, name: (input?.value || '').trim() } : null);
-      dialog.showModal();
-      if (input) { input.focus(); input.select(); }
-      else form.querySelector('.btn-primary, .btn-danger')?.focus();
-    });
-  }
-  return { ask };
-}
 
 /**
  * Mounts the Designs screen in dialog#designs.

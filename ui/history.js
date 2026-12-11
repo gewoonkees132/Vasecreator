@@ -8,11 +8,16 @@
 // something, and the letters of the parts it changed. The column keeps its
 // width; the words are in the tooltip and the label. A history without an AI's
 // step has exactly the markup it always had (C46).
+//
+// Clear (D128) sits on the card's head, and on a phone on the full list's
+// head: after a confirmation only the pot you have now stays, as the first
+// step. Saved designs are not part of the history and stay.
 
 import { relativeTime } from '../store/store.js';
 import { attachPressLabel, labelIcon } from './press-label.js';
 import { hasAi, partLetters, stepSpoken, stepWords, whoOf } from './codesign-words.js';
 import { cardClosed, cardOpened, onOtherCard } from './cards.js';
+import { createAsker } from './ask.js';
 
 const PHONE = '(max-width: 760px)';
 
@@ -53,10 +58,20 @@ export function mountHistory(root, ctx) {
     return url;
   }
 
+  const clearButton = () => el('button', {
+    type: 'button', class: 'history-clear', text: 'Clear', title: 'Clear history', 'aria-label': 'Clear history',
+    onclick: () => clearHistory(),
+  });
+  const cardClear = clearButton();
+  const overlayClear = clearButton();
+
   const list = el('ol', { class: 'history-list', 'aria-label': 'Steps, newest first' });
   const more = el('span', { class: 'history-more', 'aria-hidden': 'true', text: 'All ›' });
   const card = el('section', { class: 'history-card', 'aria-labelledby': 'history-title' }, [
-    el('h2', { class: 'history-title', id: 'history-title', text: 'History' }),
+    el('div', { class: 'history-head' }, [
+      el('h2', { class: 'history-title', id: 'history-title', text: 'History' }),
+      cardClear,
+    ]),
     list,
     more,
   ]);
@@ -70,7 +85,10 @@ export function mountHistory(root, ctx) {
   const overlay = el('div', {
     class: 'history-overlay', role: 'dialog', 'aria-modal': 'false', 'aria-labelledby': 'history-overlay-title', hidden: true,
   }, [
-    el('div', { class: 'history-overlay-head' }, [el('h2', { id: 'history-overlay-title', text: 'History', style: 'font-size:16px' }), overlayClose]),
+    el('div', { class: 'history-overlay-head' }, [
+      el('h2', { id: 'history-overlay-title', text: 'History', style: 'font-size:16px' }),
+      el('div', { class: 'history-overlay-actions' }, [overlayClear, overlayClose]),
+    ]),
     overlayList,
   ]);
   overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeOverlay(); });
@@ -119,6 +137,9 @@ export function mountHistory(root, ctx) {
 
   function renderInto(target, compact) {
     const steps = store.history();
+    // Nothing to clear with one step left.
+    cardClear.disabled = steps.length <= 1;
+    overlayClear.disabled = steps.length <= 1;
     const currentId = store.state.historyId;
     const now = Date.now();
     const shown = compact ? steps.slice(0, 3) : steps;
@@ -172,6 +193,28 @@ export function mountHistory(root, ctx) {
     const letters = partLetters(step);
     if (letters) marks.push(el('span', { class: 'history-parts', text: letters }));
     return el('span', { class: 'history-pic' }, [img, el('span', { class: 'history-marks', 'aria-hidden': 'true' }, marks)]);
+  }
+
+  // Asks first: the steps cannot be brought back. The focus lands on the one
+  // step left, or on the close button of the phone's list.
+  let asking = false;
+  async function clearHistory() {
+    if (asking || store.history().length <= 1) return;
+    asking = true;
+    const fromOverlay = !overlay.hidden;
+    try {
+      const answer = await createAsker().ask({
+        title: 'Clear the history?',
+        text: 'Every step goes except the pot you have now. Your saved designs stay.',
+        buttons: [{ value: 'clear', label: 'Clear history', danger: true }],
+      });
+      if (!answer) return;
+      store.clearHistory();
+      if (fromOverlay && !overlay.hidden) overlayClose.focus();
+      else list.querySelector('.history-item.is-current')?.focus({ preventScroll: true });
+    } finally {
+      asking = false;
+    }
   }
 
   function render() {

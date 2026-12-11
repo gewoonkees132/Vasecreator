@@ -290,6 +290,123 @@ test('without a db the store still works and stays bounded', () => {
   assert.equal(s.state.design.form.height, 100 + MAX_STEPS + 4);
 });
 
+test('planHistorySave: a clear writes this tab\'s list as the whole history', () => {
+  const step = (id, time) => ({ id, time, label: id, design: { n: time } });
+  const stored = [step('old', 1), step('theirs', 2), step('mine', 3)];
+  const meta = { order: stored.map((s) => s.id), pointers: { tB: { id: 'theirs', at: 5 }, tA: { id: 'mine', at: 4 } } };
+  const read = { meta, keys: stored.map((s) => s.id), records: new Map(stored.filter((s) => s.id !== 'mine').map((s) => [s.id, s])) };
+  const plan = planHistorySave(read, { steps: [step('mine', 3)], dirty: [], pointer: 'mine', tab: 'tA', clear: true }, 9);
+  assert.deepEqual(plan.result.order, ['mine']);
+  assert.deepEqual(plan.result.added, [], 'another tab\'s steps are not taken in');
+  assert.deepEqual(plan.deletes.sort(), ['old', 'theirs'], 'another tab\'s pointer is not kept');
+  assert.deepEqual(plan.puts.map(([id]) => id), ['mine'], 'written again, as after a wipe');
+  assert.deepEqual(plan.meta, { order: ['mine'], pointers: { tA: { id: 'mine', at: 9 } } });
+});
+
+test('clearing the history keeps only the pot at the pointer, in storage too', async () => {
+  const db = await openDb();
+  const a = await openTab(db);
+  setHeight(a, 110);
+  setHeight(a, 120);
+  setHeight(a, 130);
+  a.undo();   // the pot is the 120 step; 130 is above it
+  await a.flush();
+  const kept = a.currentStep().id;
+
+  assert.equal(a.clearHistory(), 3);
+  assert.deepEqual(heights(a), [120]);
+  assert.equal(a.state.design.form.height, 120);
+  assert.equal(a.state.historyId, kept);
+  assert.equal(a.state.historyIndex, 0);
+  assert.equal(a.canUndo(), false);
+  assert.equal(a.canRedo(), false);
+  assert.equal(a.clearHistory(), 0, 'a history of one step has nothing to clear');
+
+  await a.flush();
+  assert.deepEqual(await storedIds(db), [kept]);
+  const reloaded = await openTab(db);
+  assert.deepEqual(heights(reloaded), [120]);
+
+  // Work goes on from the pot as before.
+  setHeight(a, 140);
+  assert.deepEqual(heights(a), [120, 140]);
+  a.undo();
+  assert.equal(a.state.design.form.height, 120);
+});
+
+test('clearing the history commits an open gesture first and keeps it', () => {
+  const s = createStore({ design: base });
+  setHeight(s, 110);
+  s.change('Height 130', (d) => { d.form.height = 130; });
+  assert.equal(s.clearHistory(), 2);
+  assert.deepEqual(heights(s), [130]);
+  assert.equal(s.history()[0].label, 'Height 130');
+  assert.equal(s.state.design.form.height, 130);
+});
+
+test('a clear takes the other tab\'s steps from storage; that tab keeps the pot it shows', async () => {
+  const db = await openDb();
+  const [ca, cb] = channelPair();
+  const a = await openTab(db, { channel: ca });
+  await a.flush();
+  const b = await openTab(db, { channel: cb });
+  await edit(a, 110);
+  await a.flush();
+  await edit(b, 150);
+  await b.flush();
+  await tick(250);   // A takes in B's step
+  assert.deepEqual(heights(a), [100, 110, 150]);
+
+  a.clearHistory();
+  await a.flush();
+  await tick(400);   // B hears, saves, and writes its own pot back; A takes that in
+
+  assert.equal(b.state.design.form.height, 150, 'B\'s pot does not move');
+  assert.deepEqual(heights(b), [110, 150]);
+  assert.deepEqual(heights(a), [110, 150]);
+  assert.equal(a.state.design.form.height, 110);
+  assert.equal(a.canUndo(), false, 'undo does not walk onto B\'s step');
+  assert.deepEqual(await storedIds(db), [...ids(a)].sort());
+});
+
+test('a clear that failed to save is written by the next save, and the old steps stay gone', async () => {
+  const db = await openDb();
+  let fail = false;
+  const flaky = { ...db, saveHistory: (save) => (fail ? Promise.resolve(false) : db.saveHistory(save)) };
+  const s = createStore({ design: base, db: flaky });
+  setHeight(s, 110);
+  setHeight(s, 120);
+  await s.flush();
+  fail = true;
+  s.clearHistory();
+  await s.flush();
+  assert.equal((await db.loadHistory()).steps.length, 3, 'not written yet');
+  fail = false;
+  setHeight(s, 130);
+  await s.flush();
+  assert.deepEqual((await db.loadHistory()).steps.map((x) => x.design.form.height), [120, 130]);
+  assert.deepEqual(heights(s), [120, 130]);
+});
+
+test('a save that went out before a clear brings nothing back', async () => {
+  const db = await openDb();
+  const slow = { ...db, saveHistory: (save) => tick(20).then(() => db.saveHistory(save)) };
+  const a = await openTab(slow);
+  await a.flush();
+  const b = await openTab(db);
+  await edit(b, 150);
+  await b.flush();   // stored: the start step and B's step, which A has not seen
+
+  await edit(a, 110);
+  const before = a.flush();   // would take in B's step
+  a.clearHistory();
+  await before;
+  assert.deepEqual(heights(a), [110]);
+  await a.flush();
+  assert.deepEqual(heights(a), [110]);
+  assert.deepEqual(await storedIds(db), ids(a));
+});
+
 test('the step drives the mode, and switching steps adds no history step', () => {
   const store = createStore({ design: base, label: 'Start' });
   assert.equal(store.state.view.step, 'shape');
