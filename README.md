@@ -1,6 +1,6 @@
 # Vase Creator
 
-> This page still describes the first app, now at [vasecreator.com/v1](https://vasecreator.com/v1/). The app at vasecreator.com is v2: see [`ARCHITECTURE.md`](ARCHITECTURE.md) and [`docs/design/`](docs/design/).
+> This page still describes the first app, now at [vasecreator.com/v1](https://vasecreator.com/v1/). The app at vasecreator.com is v2: see [`docs/architecture.md`](docs/architecture.md) and [`docs/design/`](docs/design/).
 
 ![Design your vase online](https://github.com/gewoonkees132/Vasecreator/blob/main/vase-creator-preview.gif)
 

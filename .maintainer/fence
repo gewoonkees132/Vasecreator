@@ -1,0 +1,92 @@
+# Paths a night may only propose changes to: a pull request touching any of them fails
+# the maintainer check until the owner approves its commit (MAINTAINER_OPEN).
+# Protected by itself: only the owner changes this file.
+#
+# One git pathspec per line. * also matches /, so *package.json matches package.json in
+# every folder. A plain folder name covers everything in it; a pattern with * must
+# match the whole path, so end it in /* for a folder (as in *migrations/*).
+
+# Guardrails: CI, this check, and the rules nights work under
+.github
+.maintainer
+ARCHITECTURE.md
+CLAUDE.md
+AGENTS.md
+.claude
+CODEOWNERS
+.gitattributes
+.gitmodules
+
+# Dependencies: manifests and lockfiles (nights propose new or updated dependencies)
+*package.json
+*package-lock.json
+*pnpm-lock.yaml
+*yarn.lock
+*requirements*.txt
+*pyproject.toml
+*poetry.lock
+*uv.lock
+*Pipfile
+*Pipfile.lock
+*go.mod
+*go.sum
+*Cargo.toml
+*Cargo.lock
+*Gemfile
+*Gemfile.lock
+*composer.json
+*composer.lock
+*.csproj
+*pom.xml
+*build.gradle*
+
+# Tool configs that decide what the checks see
+*.eslintrc*
+*eslint.config.*
+*.prettierrc*
+*tsconfig*.json
+*jest.config.*
+*vitest.config.*
+*pytest.ini
+*setup.cfg
+*tox.ini
+*.pre-commit-config.yaml
+*.golangci.*
+*clippy.toml
+*rustfmt.toml
+
+# One-way doors: edit these for this repository (data migrations, auth and permissions,
+# secret handling, payments, deploy and infra config, public API contracts)
+*migrations/*
+*Dockerfile
+*docker-compose*
+*.tf
+
+# This repository's own doors
+# Deploy, and what the site serves: the Workers' config, headers, what stays unserved
+server/wrangler.jsonc
+server/wrangler.production.jsonc
+_headers
+.assetsignore
+# The page search engines read, and the import map every dependency loads from
+index.html
+# Discovery: the switch that lists the AI's address (D93) and the files it writes
+core/discovery.js
+.well-known
+llms.txt
+robots.txt
+sitemap.xml
+# The AI's public contract: the MCP protocol, its tools, the design file's schema
+server/mcp.js
+server/tools.js
+library/design.schema.json
+# What the printer receives: changing the golden G-code needs the owner
+test/golden
+# The architecture rules the nights work under
+test/architecture.test.js
+# Vendored third-party code, the old app, the licence and the legal pages
+*vendor/*
+v1
+LICENSE
+privacy
+terms
