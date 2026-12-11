@@ -12,6 +12,10 @@
 // design stay where they are. Undo and redo skip steps that came in from
 // another tab this way, so they only ever undo this tab's own changes.
 //
+// Clearing the history (D128) is the person's own choice and the one way
+// steps go besides the cap: only the step at the pointer stays, and the next
+// save writes that as the whole stored history, other tabs' steps too.
+//
 // Co-design (slice 3): another hand on the same pot (an AI, a guest) is not
 // another tab. Its changes come in through outside() and show at once; they
 // become a step of their own through outsideStep(), on top, with the pointer
@@ -244,6 +248,8 @@ export function createStore({ design, history = null, printer = null, label = 'S
   const dirty = new Set();
   let persistTimer = 0;
   let metaDirty = false;
+  // The history was cleared and the stored history doesn't know yet.
+  let clearing = false;
 
   function schedulePersist(delay = PERSIST_DELAY_MS) {
     if (!db) return;
@@ -260,17 +266,23 @@ export function createStore({ design, history = null, printer = null, label = 'S
     if (!db) return Promise.resolve();
     const sent = steps.map((s) => ({ ...s }));
     const changed = [...dirty];
+    const clear = clearing;
     dirty.clear();
     metaDirty = false;
-    return db.saveHistory({ steps: sent, dirty: changed, pointer: steps[pointer].id, tab }).then((saved) => {
+    clearing = false;
+    return db.saveHistory({ steps: sent, dirty: changed, pointer: steps[pointer].id, tab, clear }).then((saved) => {
       if (!saved) {
         // Not written (quota, a closed connection): keep it for the next write.
         for (const id of changed) dirty.add(id);
         metaDirty = true;
+        if (clear) clearing = true;
         return;
       }
+      // A save that went out before a clear brings back what the clear took away.
+      if (clearing) return;
       adopt(saved, new Set(sent.map((s) => s.id)));
-      if (saved.grew && channel) {
+      // A clear is news too: the other tabs drop the steps it took from storage.
+      if ((saved.grew || clear) && channel) {
         try { channel.postMessage({ type: 'steps', tab }); } catch { /* closed */ }
       }
     });
@@ -598,6 +610,31 @@ export function createStore({ design, history = null, printer = null, label = 'S
       for (const id of foreign) if (!live.has(id)) foreign.delete(id);
       syncPointer();
       emit('history');
+    },
+
+    /**
+     * Clears the history (D128): every step goes but the one at the pointer,
+     * so the pot stays as it is and becomes the first step. The next save
+     * writes that as the whole stored history, so the steps of other tabs go
+     * from storage too; each of them keeps the step it shows. An open gesture
+     * and another hand's waiting work become steps first, and go with the rest.
+     * @returns {number} how many steps went
+     */
+    clearHistory() {
+      if (gestureLabel) store.commit();
+      settle();
+      const current = steps[pointer];
+      const gone = steps.length - 1;
+      if (gone === 0) return 0;
+      steps = [current];
+      pointer = 0;
+      foreign.clear();
+      dirty.clear();
+      clearing = true;
+      syncPointer();
+      schedulePersist();
+      emit('history');
+      return gone;
     },
 
     canUndo() { return ownStep(pointer, -1) >= 0; },

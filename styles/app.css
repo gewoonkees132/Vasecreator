@@ -501,11 +501,31 @@ button, input, select, textarea { font: inherit; color: inherit; }
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
 }
+.history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  padding: var(--space-1) 0 var(--space-2) var(--space-1);
+}
 .history-title {
-  padding: var(--space-1) var(--space-1) var(--space-2);
   font-size: 13px;
   font-weight: 600;
 }
+/* Clear (D128): quiet, as the column is narrow; it asks before it clears. */
+.history-clear {
+  margin: -3px 0;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: transparent;
+  color: var(--c-text-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.history-clear:hover { background: rgba(0,0,0,.05); color: var(--c-text); }
+.history-clear:focus-visible { outline: 2px solid var(--c-primary-dark); outline-offset: 0; }
+.history-clear:disabled { opacity: .45; cursor: default; background: transparent; color: var(--c-text-2); }
 .history-list {
   list-style: none;
   margin: 0;
@@ -578,6 +598,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   font-weight: 600;
   border-bottom: 1px solid var(--c-border);
 }
+.history-overlay-actions { display: flex; align-items: center; gap: var(--space-2); }
+.history-overlay .history-clear { margin: 0; min-height: 44px; padding: 0 var(--space-3); font-size: 14px; }
 .history-overlay .history-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
@@ -853,7 +875,7 @@ dialog::backdrop {
     gap: 6px;
   }
   .history-card { padding: 4px; cursor: pointer; max-height: none; flex: 0 1 auto; overflow: hidden; }
-  .history-title { display: none; }
+  .history-head { display: none; }
   .history-card .history-list { overflow: hidden; gap: 4px; padding: 0; }
   .history-card li:nth-child(n + 4) { display: none; }
   .history-card .history-item { flex-direction: column; gap: 0; padding: 2px; }
