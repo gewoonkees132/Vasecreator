@@ -1,0 +1,40 @@
+name: CI
+
+# The tests every pull request and every push to main must pass. Required by the
+# ruleset beside the maintainer check (maintainer-kit). Protected by the fence.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Third-party actions are pinned to full commit SHAs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # npm test, with a coverage floor: today's line, branch and function coverage of
+      # the modules the tests load (78 %, 92 %, 88 % on 2026-12-11). Raise it; never lower it.
+      # The architecture rules run as test/architecture.test.js, determinism in
+      # test/math.test.js, the G-code against test/golden/.
+      - name: Tests and coverage
+        run: >-
+          node --test --experimental-test-coverage --test-coverage-exclude='test/**'
+          --test-coverage-lines=78 --test-coverage-branches=92 --test-coverage-functions=88
+          "test/*.test.js"

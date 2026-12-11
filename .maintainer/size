@@ -1,0 +1,29 @@
+# The size budget for production code. Protected by the fence: only the owner changes it.
+#
+# ceiling N  the most production code lines allowed (blank and comment lines don't
+#            count). 0 means not set yet: the first maintainer check reports today's size.
+# count P    count the files matching git pathspec P (no count lines: every file)
+# skip P     but leave these out
+# In a pathspec * also matches /. A plain folder name covers everything in it; a pattern
+# with * must match the whole path, so end it in /* for a folder (as in *tests/*).
+# Skip only what isn't production code: tests, docs, generated or vendored files, data.
+# Pull requests that move code into a skipped path fail review.
+ceiling 23004
+
+skip docs
+skip *.md
+skip *.json
+skip *.yml
+skip *.yaml
+skip *.toml
+skip *.lock
+skip *tests/*
+skip *test/*
+skip *__tests__/*
+skip *_test.*
+skip *.test.*
+skip *.spec.*
+skip *vendor/*
+skip *third_party/*
+skip *.jsonc
+skip v1

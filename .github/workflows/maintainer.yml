@@ -1,0 +1,81 @@
+# The maintainer check, from maintainer-kit: the one required check every pull request
+# into the default branch must pass. Replace OWNER (three times) with the account that
+# holds maintainer-kit. See maintainer-kit's SETUP.md.
+#
+# pull_request_target runs this file as it is on the default branch, so a pull request
+# can't change its own check. The pull request's code is checked out as data only:
+# nothing in it runs here.
+name: maintainer
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+  issues:
+    types: [labeled]
+permissions: {}
+concurrency:
+  group: maintainer-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+jobs:
+  maintainer:
+    # Add no other condition: GitHub counts a skipped required check as passed.
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.base.ref == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: maintainer
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      issues: write
+      pull-requests: write
+      statuses: read
+    steps:
+      - name: Check the kit pin
+        env:
+          KIT_JUDGE: ${{ vars.KIT_JUDGE }}
+        run: |
+          [[ "$KIT_JUDGE" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Set the variable KIT_JUDGE to a full maintainer-kit commit"; exit 1; }
+      - name: Get the kit at the pinned commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: gewoonkees132/maintainer-kit
+          ref: ${{ vars.KIT_JUDGE }}
+          path: kit
+          persist-credentials: false
+      - name: Get the pull request, as data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: repo
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          DEFAULT_SHA: ${{ github.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          MAINTAINER_OPEN: ${{ vars.MAINTAINER_OPEN }}
+          BRAKE_RELEASED: ${{ vars.BRAKE_RELEASED }}
+          ALERT: "@gewoonkees132"
+        run: bash kit/check/run.sh
+
+  alert:
+    # Anyone, a night included, can label an issue brake. Tell the owner: GitHub doesn't
+    # notify you of your own actions, and nights act as you.
+    if: github.event_name == 'issues' && github.event.label.name == 'brake'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Mention the owner
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" \
+            -f body="@gewoonkees132 the brake is on, so nightly pull requests stop merging. Fix the cause, close the brake issues, then set the variable BRAKE_RELEASED to the current UTC time."
