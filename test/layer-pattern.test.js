@@ -3,14 +3,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultDesign, normaliseDesign, setHeight } from '../core/design.js';
+import { defaultDesign, normaliseDesign, setHeight, setLayerHeight } from '../core/design.js';
 import { KIND, MAX_POINTS_PER_LAYER, buildToolpath, onBody, pointsAround } from '../core/toolpath.js';
 import { designChecks } from '../core/checks.js';
 import { normaliseDesignReport } from '../core/corrections.js';
 import { normalisePrinter } from '../core/printer.js';
 import { computePreview } from '../core/engine.js';
 import { createProfile } from '../core/profile.js';
-import { defaultPatternRange, fadeAt, nodesAround, patternReadout } from '../core/layer-pattern.js';
+import { defaultPatternRange, fadeAt, layerCounts, nodesAround, patternReadout } from '../core/layer-pattern.js';
 import { TILES, cylinder, library, linearDesign, presets, withPattern } from './support/fixtures.js';
 
 const TAU = 2 * Math.PI;
@@ -411,11 +411,51 @@ test('the Pattern\'s range is wall layers: the height keeps the first, and a las
   assert.deepEqual(at(2, 10, 340), [2, 10], 'a band near the foot stays where it is');
   assert.deepEqual(at(3, 32, 100), [3, 18]);
   assert.deepEqual(at(15, 30, 60), [8, 8], 'a pot too low for the range keeps a layer of it');
-  // The layer height and a base keep the layers; the range only stays on the wall.
+  // Normalising keeps the layers, whatever the layer height or base; the range only stays on the wall.
   const x = normaliseDesign({ ...d, pattern: { drawing: 'lib:knit@1', fromLayer: 3, toLayer: 34 } });
   assert.deepEqual([normaliseDesign({ ...x, layers: { ...x.layers, layerHeightMm: 2.5 } }).pattern.toLayer], [34]);
   assert.deepEqual([normaliseDesign({ ...x, layers: { ...x.layers, layerHeightMm: 10 } }).pattern.toLayer], [17]);
   assert.deepEqual([normaliseDesign({ ...x, base: { ...x.base, layers: 2 } }).pattern.toLayer], [32]);
+});
+
+test('the layer height keeps the Pattern where it is on the pot (#44)', () => {
+  const d = defaultDesign();
+  const at = (fromLayer, toLayer, base = 0) => normaliseDesign({ ...d, base: { ...d.base, layers: base }, pattern: { drawing: 'lib:knit@1', fromLayer, toLayer } });
+  // Where From's layer starts and To's ends, from the foot (D125).
+  const place = (x) => {
+    const { base } = layerCounts(x);
+    const h = x.layers.layerHeightMm;
+    return [(base + x.pattern.fromLayer - 1) * h, (base + x.pattern.toLayer) * h];
+  };
+  // The issue's pot: 170 mm, no base, the Pattern on layers 10 to 25, 45–125 mm.
+  const x = at(10, 25);
+  for (const [h, range] of [[2.5, [19, 50]], [1, [46, 125]], [5, [10, 25]]]) {
+    setLayerHeight(x, h);
+    assert.deepEqual([x.layers.layerHeightMm, x.pattern.fromLayer, x.pattern.toLayer], [h, ...range], `${h} mm`);
+    assert.deepEqual(place(x), [45, 125], `${h} mm`);
+  }
+  // Every range, with and without a base: 5 → 2.5 → 1 → 5 mm keeps it within a layer of where it was,
+  // one from the first wall layer still starts there, one to the top still runs to the top, and the base keeps its layers.
+  for (const base of [0, 2]) {
+    const { wall } = layerCounts(at(1, 1, base));
+    for (let from = 1; from <= wall; from++) {
+      for (let to = from; to <= wall; to++) {
+        const y = at(from, to, base);
+        const [fromMm, toMm] = place(y);
+        for (const h of [2.5, 1, 5]) {
+          setLayerHeight(y, h);
+          const name = `base ${base}, layers ${from}–${to} at ${h} mm`;
+          const [fromNow, toNow] = place(y);
+          if (from === 1) assert.equal(y.pattern.fromLayer, 1, name);
+          else assert.ok(Math.abs(fromNow - fromMm) <= h, `${name}: from ${fromNow} mm, was ${fromMm} mm`);
+          if (to === wall) assert.equal(y.pattern.toLayer, layerCounts(y).wall, name);
+          else assert.ok(Math.abs(toNow - toMm) <= h, `${name}: to ${toNow} mm, was ${toMm} mm`);
+          assert.equal(y.base.layers, base, name);
+        }
+        assert.deepEqual([y.pattern.fromLayer, y.pattern.toLayer], [from, to], `base ${base}, layers ${from}–${to} back at 5 mm`);
+      }
+    }
+  }
 });
 
 test('a design from before version 7 keeps its Pattern on the layers its heights printed on (#20)', () => {

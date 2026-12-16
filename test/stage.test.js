@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { normaliseDesign, cloneDesign } from '../core/design.js';
 import { pxPerStep, dragPosition, snapToStep, wrapNear, wrap, typedValue, dragValue } from '../ui/dial.js';
 import { DOCK_TOOLS, toolsFor, currentTool, drawingInfo, chipValue, openGroup } from '../ui/dock-tools.js';
-import { findLayerEntry, setLayerPattern, rangeText, readoutOf, slantText, slantAngle } from '../ui/pattern-actions.js';
+import { findLayerEntry, setLayerPattern, rangeText, readoutOf, slantText, slantAngle, layerStartMm, layerTopMm } from '../ui/pattern-actions.js';
 import { shapeOnly } from '../ui/steps.js';
 import { library, presets, cylinder } from './support/fixtures.js';
 
@@ -197,11 +197,44 @@ test('dock: tools edit the design like the sheet does', () => {
   tool('layers', 'angle').set(a, -5, s);
   assert.equal(a.layers.seam.angleDeg, 355);
 
+  // The layer height keeps the Pattern where it is on the pot (#44): layers 2 to 34 at 5 mm and 3 to 68 at 2.5 mm are both 5–170 mm.
+  const l = cloneDesign(pr);
+  tool('layers', 'layer').set(l, 2.5, state(pr));
+  assert.deepEqual([l.layers.layerHeightMm, l.pattern.fromLayer, l.pattern.toLayer], [2.5, 3, 68]);
+
   // Fade amount in per cent.
   setLayerPattern(pr, findLayerEntry(library, 'lib:seed@1'));
   pr.pattern.fade.shape = 'fadesUp';
   tool('pattern', 'fadeAmount').set(pr, 35, s);
   close(pr.pattern.fade.amount, 0.35);
+});
+
+test('dock: the layer height stepped as the dial sends it keeps the Pattern where it was, not where the last step put it (#44)', () => {
+  const layer = DOCK_TOOLS.layers.find((t) => t.id === 'layer');
+  // Layers 10 to 25 of the Classic vase: 45–125 mm.
+  let s = state(normaliseDesign({ ...presets[0], pattern: { drawing: 'lib:knit@1', fromLayer: 10, toLayer: 25 } }));
+  // Each step changes a copy of the design the last one made, as store.change does.
+  const to = (mm) => {
+    const next = cloneDesign(s.design);
+    layer.set(next, mm, s);
+    s = state(next);
+    return next;
+  };
+  const place = (x) => [layerStartMm(x, x.pattern.fromLayer), layerTopMm(x, x.pattern.toLayer)];
+  for (let i = 1; i <= 80; i++) {
+    const x = to((500 - 5 * i) / 100);
+    const h = x.layers.layerHeightMm;
+    const [fromMm, toMm] = place(x);
+    assert.ok(Math.abs(fromMm - 45) <= h / 2 + 1e-9 && Math.abs(toMm - 125) <= h / 2 + 1e-9, `${h} mm: ${fromMm}–${toMm} mm`);
+  }
+  for (let i = 1; i <= 80; i++) to((100 + 5 * i) / 100);
+  assert.deepEqual([s.design.pattern.fromLayer, s.design.pattern.toLayer], [10, 25]);
+  // A Pattern moved in between keeps the place it was moved to: layer 31 at 2.5 mm starts at 75 mm, as layer 16 does at 5 mm.
+  to(2.5);
+  const moved = cloneDesign(s.design);
+  moved.pattern.fromLayer = 31;
+  s = state(moved);
+  assert.equal(to(5).pattern.fromLayer, 16);
 });
 
 test('dock: Twist takes −180° to 180°, and a saved twist past that shows as it is (D119)', () => {

@@ -5,7 +5,7 @@
 
 import { numberField, segmented } from '../controls.js';
 import { limit } from './shape.js';
-import { seamStepDeg, wrapAngle } from '../pattern-actions.js';
+import { changeLayerHeight, seamStepDeg, wrapAngle } from '../pattern-actions.js';
 
 const SEAM_LABELS = { fixed: 'fixed angle', followTwist: 'follows twist', hidden: 'hidden' };
 
@@ -37,7 +37,7 @@ const section = {
     const layer = numberField({
       label: 'Layer height', unit: 'mm', ...limit(['layerHeightMm', 'layers.layerHeightMm'], { min: 0.1, max: 8, step: 0.05 }), decimals: 2,
       value: l0.layerHeightMm, info: layerInfo(l0),
-      onInput: (v) => store.change('Layer height', (d) => { d.layers.layerHeightMm = v; }),
+      onInput: (v) => store.change('Layer height', (d) => changeLayerHeight(d, v, store.state.design)),
       onCommit: commit,
     });
     const ramp = numberField({
