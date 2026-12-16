@@ -158,7 +158,7 @@ test('the guide lists the limits the core holds, field for field', () => {
   // and with Planar, the standard, every layer ends at its own (D129, guide version 10).
   assert.ok(g.limitNotes.some((n) => /With spiralEnds the wall climbs to the rim/.test(n) && /up to seven/.test(n) && /by up to one layer/.test(n)));
   assert.ok(g.limitNotes.some((n) => /With spiralEnds, near the rim the print climbs past toMm by up to a layer/.test(n)));
-  assert.ok(g.limitNotes.some((n) => /layers\.seam\.style planar, the standard/.test(n) && /level at its own top/.test(n) && /stops 2 bead widths before the seam/.test(n)));
+  assert.ok(g.limitNotes.some((n) => /layers\.seam\.style planar, the standard/.test(n) && /level at its own top/.test(n) && /stops 2 bead widths before the seam \(with two walls, its inner loop\)\./.test(n)));
   assert.ok(g.howToWork.some((l) => l.includes('notes')) && g.howToWork.some((l) => l.includes('without a base')));
 });
 // D116, issue #21: how an AI writes a Morph map of its own, and the guide's own example is one.
