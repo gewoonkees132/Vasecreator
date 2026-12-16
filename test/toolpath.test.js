@@ -546,6 +546,22 @@ test('with Planar every wall bead is a full layer, but over the first wall layer
   }
 });
 
+test('with Planar every full outer bead of each preset as shipped sits 0.89–1.06 layer heights on the bead below (D129)', () => {
+  // Read by angle round the axis, as with Spiral ends (D113): from 0.894 h
+  // on the Twisted column to 1.053 h on the Double gourd.
+  for (const preset of presets) {
+    const { design, tp } = build(preset);
+    const h = design.layers.layerHeightMm;
+    let full = 0;
+    for (const { gap, layer, p } of outerGaps(tp, design.layers.beadWidthMm, true)) {
+      if (tp.heights[p] !== h) continue;
+      assert.ok(gap > 0.89 * h && gap < 1.06 * h, `${preset.meta.name}, layer ${layer}, point ${p}: ${(gap / h).toFixed(3)} h`);
+      full += 1;
+    }
+    assert.ok(full > 2000, `${preset.meta.name}: ${full} full beads read`);
+  }
+});
+
 test('with Planar the top layer stops TOP_STOP_BEADS bead widths along the path before its seam, on its inner loop with two walls, and the rim is level (D129)', () => {
   for (const [name, d, walls = 1] of [...variants, ...shortPots]) {
     const { design, tp } = build(d, walls);
