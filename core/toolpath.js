@@ -1645,6 +1645,8 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   // Ends the path on its last point at least `length` mm along it before
   // its end, keeping point `from`: Planar's top layer stops before its seam
   // (D129) on a point of its own, so a crisp Pattern's are all nodes (D58).
+  // The points it leaves out are kept for the G-code's end wipe.
+  let stopTail = new Float64Array(0);
   function stopShort(from, length) {
     const xyz = buf.xyz;
     let q = buf.n - 1;
@@ -1652,6 +1654,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
       const dx = xyz[3 * q] - xyz[3 * q - 3], dy = xyz[3 * q + 1] - xyz[3 * q - 2], dz = xyz[3 * q + 2] - xyz[3 * q - 1];
       length -= Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
+    stopTail = xyz.slice(3 * q + 3, 3 * buf.n);
     buf.n = q + 1;
   }
 
@@ -1983,6 +1986,8 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     unlaidSupport,
     seamLine,
     seams,
+    /** x, y, z of the points Planar's top layer leaves out when it stops short of its seam (D129), in order; empty without a stop. The end wipe runs along them first. */
+    stopTail,
     pointCount: count,
     maxGapMm,
     simplified,

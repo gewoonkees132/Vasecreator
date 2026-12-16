@@ -568,6 +568,7 @@ test('with Planar the top layer stops TOP_STOP_BEADS bead widths along the path 
       for (let p = last + 1; p < whole.pointCount; p++) left += distance(whole.path, p, p - 1);
       const move = distance(whole.path, last + 1, last);
       assert.ok(left >= stop && left - move < stop, `${name}: it stops ${left.toFixed(2)} mm before its seam, the next move is ${move.toFixed(2)} mm`);
+      assert.deepEqual(tp.stopTail, whole.path.subarray(3 * last + 3), `${name}: the points it leaves out (tp.stopTail)`);
     } else {
       // The outer loop runs whole, round to its seam's angle; the inner loop
       // runs level at the rim and stops before its start, a chord within a few
@@ -585,6 +586,11 @@ test('with Planar the top layer stops TOP_STOP_BEADS bead widths along the path 
       }
       const chord = Math.hypot(tp.path[3 * last] - tp.path[3 * q], tp.path[3 * last + 1] - tp.path[3 * q + 1]);
       assert.ok(chord >= 0.95 * stop && chord < stop + longest, `${name}: the inner loop stops ${chord.toFixed(2)} mm from its start`);
+      // The points it leaves out (tp.stopTail) run on level at the rim, round to the loop's start.
+      const tail = tp.stopTail;
+      assert.ok(tail.length > 0, name);
+      for (let k = 2; k < tail.length; k += 3) assert.ok(Math.abs(tail[k] - rim) < 1e-9, `${name}: the inner loop's rest is under the rim`);
+      assert.ok(Math.hypot(tail.at(-3) - tp.path[3 * q], tail.at(-2) - tp.path[3 * q + 1]) < 1e-9, `${name}: the inner loop's rest ends off its start`);
     }
   }
 });
