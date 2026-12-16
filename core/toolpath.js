@@ -6,7 +6,13 @@
 // layer below ended, and on the wall's body climbs one layer height over the
 // seam ramp (a number of points, D67), then runs flat back to the seam, where
 // the next layer starts. Every bead therefore sits one layer height above the
-// bead below it, with no travel between layers (D10). The ends grow and thin
+// bead below it, with no travel between layers (D10). With the seam style
+// Planar, the standard (layers.seam.style, D129, issue #43), every wall layer
+// is on the body: the first wall layer above a flat one too, its bead as
+// high as the gap over the flat layer, from nothing to a full layer over its
+// ramp, and the top layer, which climbs to the rim; the path stops
+// TOP_STOP_BEADS bead widths before the top layer's seam, on its inner loop
+// with two walls. With Spiral ends the ends grow and thin
 // the bead instead (D113, issue #18): the first wall layer above a flat one
 // (the bed's first layer, or a base) climbs the whole lap, so its bead grows
 // from nothing to a full layer with less clay where it is lower; the top
@@ -84,7 +90,8 @@ export const MAX_TOOLPATH_POINTS = 4_000_000;
 export const MAX_PREVIEW_POINTS = 2_000_000;
 /**
  * Wall layers over which the climb changes between the seam ramp and a climb
- * the whole lap long, over the growing bead and under the level top (D113).
+ * the whole lap long, over the growing bead and under the level top (D113;
+ * Spiral ends only, D129).
  * The gap to the bead below stays near 1 + 1/CLIMB_LAYERS layer heights,
  * 1.17 h, inside the 1.25 h D68 allowed. Six, not five (1.2 h): where a
  * Pattern's first row walks back a bead width to its column (D65) on one of
@@ -92,6 +99,12 @@ export const MAX_PREVIEW_POINTS = 2_000_000;
  * and with five a Rib 2×2 came to 1.26 h at the foot (1.21 h with six).
  */
 export const CLIMB_LAYERS = 6;
+/**
+ * How far before its seam the top layer stops with Planar, in bead widths
+ * along the path (D129): on its last point at least this far. The builder's
+ * two (issue #43), to tune on the printer.
+ */
+export const TOP_STOP_BEADS = 2;
 // Steps across the turn over three layers when a twisted layer looks for
 // the place on the layer below under its bead (buildToolpath).
 const SAME_PLACE_STEPS = 64;
@@ -251,6 +264,8 @@ export function createWallModel(design, library, { images } = {}) {
     pattern: lp,
     /** Points per layer in the Pattern's range: N·(k + 1), the same on every layer there. */
     patternPoints: 0,
+    /** The seam style Planar (D129), not Spiral ends (D113): every wall layer climbs over its ramp alone. */
+    planar: layers.seam.style !== 'spiralEnds',
   };
   // The nodes alone when crisp; with Soften the same extra points in each gap (D58, D59).
   if (lp) {
@@ -422,7 +437,7 @@ function holdBack(m) {
         if (!(loopRoom[j] < Infinity) || value[j] >= -loopRoom[j] - 1e-9) continue;
         const k = source[j];
         const f = Math.max((loopRoom[j] + Math.abs(j - k) * m.stepLimit) / -depths[k], 0);
-        const rows = from[k] === INNER_FROM.own ? [k] : from[k] === INNER_FROM.below ? [k - 1] : from[k] === INNER_FROM.ramp ? [k - 1, k] : [k + 1];
+        const rows = from[k] === INNER_FROM.own ? [k] : from[k] === INNER_FROM.below ? [k - 1] : from[k] === INNER_FROM.ramp ? [k - 1, k] : from[k] === INNER_FROM.rampAbove ? [k, k + 1] : [k + 1];
         for (const r of rows) if (lp.inRange(r)) need[r] = Math.min(need[r], f);
       }
       let changed = false;
@@ -485,7 +500,7 @@ function holdBack(m) {
         if (j === 0) ramp = 0;
         else if (rampCells > 0) ramp = Math.min(((u - u0) * lp.nodes) / rampCells, 1);
         else ramp = Math.min(j / rampSteps, 1);
-        const z = i < top ? wallHeight(m, i, j === count ? 1 : (u - u0) / span, ramp) : (i + 1) * h;
+        const z = i < top || m.planar ? wallHeight(m, i, j === count ? 1 : (u - u0) / span, ramp) : (i + 1) * h;
         visit(u, z, 1 - ramp);
       }
     }
@@ -795,13 +810,15 @@ const HOLE_FADE_SAMPLES = 360;
  * The height of wall layer i's outer wall (D113) at share θ of its lap (0
  * at its seam, 1 back round at it) where the seam ramp is `ramp` of the way
  * up (D67). For layers between the first wall layer above a flat one and the
- * top; the top layer is level at its top.
+ * top; with Spiral ends the top layer is level at its top.
  *
  * On the wall's body it is the ramp alone: from the layer below's top one
- * layer height up, then level. The growing bead's layer climbs the whole
- * lap, a layer height from the flat layer's top, and each of the next
- * CLIMB_LAYERS layers takes the lower of the ramp and that climb raised by
- * 1/CLIMB_LAYERS of a layer a layer, so the climb shortens back to the ramp.
+ * layer height up, then level. With Planar (D129) every wall layer is on the
+ * body, the first and the top included. With Spiral ends the growing bead's
+ * layer climbs the whole lap, a layer height from the flat layer's top, and
+ * each of the next CLIMB_LAYERS layers takes the lower of the ramp and that
+ * climb raised by 1/CLIMB_LAYERS of a layer a layer, so the climb shortens
+ * back to the ramp.
  * Under the rim, a line rising 1 + 1/CLIMB_LAYERS layer heights a lap, then
  * one layer height over the last lap, ends exactly at the rim where the top
  * layer starts; each layer takes the higher of its ramp and that line. On a
@@ -835,19 +852,20 @@ export function wallHeight(m, i, theta, ramp) {
 
 /**
  * Whether wall layer i is on the wall's body, where it climbs over the seam
- * ramp alone: not one of the CLIMB_LAYERS layers from the growing bead's
- * up, nor one under the rim that climbs more than a layer (wallHeight).
+ * ramp alone: every wall layer with Planar (D129); with Spiral ends not one
+ * of the CLIMB_LAYERS layers from the growing bead's up, nor one under the
+ * rim that climbs more than a layer (wallHeight).
  * @param {ReturnType<typeof createWallModel>} m
  */
 export function onBody(m, i) {
   const first = Math.max(m.baseLayers, 1);
-  return i >= first + CLIMB_LAYERS && i < m.layerCount - CLIMB_LAYERS - 2;
+  return m.planar || (i >= first + CLIMB_LAYERS && i < m.layerCount - CLIMB_LAYERS - 2);
 }
 
 /**
  * Where layer i's outer wall ends, back at its seam: its top, or under the
  * rim above it (wallHeight). The next layer starts there and a second wall's
- * inner loop runs level there.
+ * inner loop runs level there. With Planar every layer ends at its top.
  * @param {ReturnType<typeof createWallModel>} m
  */
 export function layerTop(m, i) {
@@ -893,7 +911,11 @@ export function topHasInnerLoop(m) {
  * below counts, as before: the ramp of the layer above, which starts on
  * this row and changes to its own, comes down beside the inner loop there
  * too, and reading only this layer's own ramp put the inner wall 3.1–3.2 mm
- * inside the outer wall on the Diamond's shallow row, under that ramp. The
+ * inside the outer wall on the Diamond's shallow row, under that ramp. With
+ * Planar (D129) every layer is on the body, where a Pattern starts too: the
+ * inner loop also stands behind the ramp of the layer above where it comes
+ * down beside it (rampBeside), as a lean out from the deeper row above put
+ * it 3.7 mm inside the outer wall at the foot of the Classic vase. The
  * top layer has no inner loop of its own when the layer under it ends at
  * the rim, and takes that layer's.
  * @param {ReturnType<typeof createWallModel>} m
@@ -914,7 +936,7 @@ export function innerWallDepths(m, cap = MAX_POINTS_PER_LAYER) {
 }
 
 /** Which rows set a layer's smooth inner loop (innerWallRows). */
-const INNER_FROM = Object.freeze({ own: 0, below: 1, ramp: 2, above: 3 });
+const INNER_FROM = Object.freeze({ own: 0, below: 1, ramp: 2, above: 3, rampAbove: 4 });
 
 /**
  * Where each layer's smooth inner loop stands for the rows beside it alone,
@@ -947,6 +969,10 @@ function innerWallRows(m, cap) {
     if (besideAbove(m, i)) {
       const above = rowLeast(lp, i + 1);
       if (above < depths[i]) [depths[i], from[i]] = [above, INNER_FROM.above];
+    } else if (m.planar && i >= Math.max(nb, 1) && i + 1 < L) {
+      // With Planar the ramp of the layer above comes down beside it (D129).
+      const ramp = rampBeside(m, i + 1, seams, cap, true);
+      if (ramp < depths[i]) [depths[i], from[i]] = [ramp, INNER_FROM.rampAbove];
     }
     below = own;
   }
@@ -966,12 +992,15 @@ function innerWallRows(m, cap) {
  * a layer climbs its whole lap, so its first points have hardly risen there:
  * with the presets' 4-point ramp none of those still on the row below has
  * (up to 0.05 h, at pushes down to 8 mm on a Rib 2×2), with 12 or 40 points
- * the later ones have.
+ * the later ones have. With `down`, the push of the ramp's points whose
+ * bead comes down more than that beside the inner loop of the layer below
+ * instead: with Planar (D129), on the body, all but its end.
  * @param {ReturnType<typeof createWallModel>} m
  * @param {Float64Array} seams seamPositions(m)
  * @param {number} cap the toolpath's cap on points a layer
+ * @param {boolean} [down]
  */
-function rampBeside(m, i, seams, cap) {
+function rampBeside(m, i, seams, cap, down = false) {
   const { h, layerCount: L, pattern: lp } = m;
   const top = L - 1;
   // Where the layer starts: its seam, or where the layer below ended where the seam moved back.
@@ -983,8 +1012,8 @@ function rampBeside(m, i, seams, cap) {
   const bottom = layerTop(m, i - 1);
   let least = Infinity;
   const look = (u, theta, ramp) => {
-    const z = i < top ? wallHeight(m, i, theta, ramp) : (i + 1) * h;
-    if (z - bottom > BESIDE_SHARE * h) least = Math.min(least, lp.at(i, u, 1 - ramp));
+    const z = i < top || m.planar ? wallHeight(m, i, theta, ramp) : (i + 1) * h;
+    if ((down ? bottom - z + h : z - bottom) > BESIDE_SHARE * h) least = Math.min(least, lp.at(i, u, 1 - ramp));
   };
   if (lp.inRange(i) && n <= MAX_POINTS_PER_LAYER) {
     // On the Pattern's grid, turned with the slant (outerLoop's gridPoints): whole cells.
@@ -1152,8 +1181,8 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   // The outer wall (or a base ring) of layer i from u0 round to u1, n points
   // per full turn. `climb(θ, ramp)` gives its height at share θ of the loop
   // where the seam ramp is `ramp` of the way up (wallHeight); without one
-  // the loop is flat at the layer top. `bead(a, z)` gives the bead's height
-  // at the place a along the loop from u0, height z (D113); without one
+  // the loop is flat at the layer top. `bead(a, z, ramp)` gives the bead's height
+  // at the place a along the loop from u0, height z (D113, D129); without one
   // every bead is a full layer. A move's clay follows the mean of the bead's
   // height at its two ends, and a move with no bead to lay carries no clay. The first
   // point is not repeated when the path is already there; otherwise the move
@@ -1183,7 +1212,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
       else ramp = Math.min(j / rampSteps, 1);
       const z = climb ? climb(j === count ? 1 : (u - u0) / span, ramp) : zTop;
       wallPoint(u, z, checkOverhang, i, blend ? 1 - ramp : 0);
-      const here = bead ? bead(u - u0, z) : h;
+      const here = bead ? bead(u - u0, z, ramp) : h;
       if (record) {
         record.a[j] = u - u0;
         record.z[j] = z;
@@ -1573,10 +1602,19 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
       if (tailOf) {
         const { n, above, D } = virtualInner(i);
         const innerHeight = h + (layerZ[i] - (i + 1) * h) - (layerZ[i - 1] - i * h);
-        for (let j = 0; j <= n; j++) {
+        // On Planar's top layer the print's inner loop stops before its seam
+        // (stopShort, D129): its last point at least that far before its end.
+        let last = n;
+        for (let left = i === top && m.planar ? TOP_STOP_BEADS * w : 0; left > 0 && last > 0; last--) {
+          innerPoint(i, seams[i] + last / n, D, layerZ[i], above);
+          const [x, y] = [ix, iy];
+          innerPoint(i, seams[i] + (last - 1) / n, D, layerZ[i], above);
+          left -= Math.sqrt((ix - x) * (ix - x) + (iy - y) * (iy - y));
+        }
+        for (let j = 0; j <= last; j++) {
           if (!read && run < 0) return false;
           innerPoint(i, seams[i] + j / n, D, layerZ[i], above);
-          readPoint(ix, iy, layerZ[i], j === 0 ? h : innerHeight, i, true, -1, false, j === n);
+          readPoint(ix, iy, layerZ[i], j === 0 ? h : innerHeight, i, true, -1, false, j === last);
         }
       }
       return true;
@@ -1602,6 +1640,19 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   function stepOnto(i, u, z, kind, checkOverhang) {
     wallPoint(u, z, checkOverhang, i, 1);
     if (buf.n > 0 && !buf.at(wx, wy, z)) buf.push(wx, wy, z, kind, wIssue, i, wNode);
+  }
+
+  // Ends the path on its last point at least `length` mm along it before
+  // its end, keeping point `from`: Planar's top layer stops before its seam
+  // (D129) on a point of its own, so a crisp Pattern's are all nodes (D58).
+  function stopShort(from, length) {
+    const xyz = buf.xyz;
+    let q = buf.n - 1;
+    for (; q > from && length > 0; q--) {
+      const dx = xyz[3 * q] - xyz[3 * q - 3], dy = xyz[3 * q + 1] - xyz[3 * q - 2], dz = xyz[3 * q + 2] - xyz[3 * q - 1];
+      length -= Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+    buf.n = q + 1;
   }
 
   // The seam marker of wall layer i: where the layer starts.
@@ -1757,12 +1808,14 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   // Wall layers: outer loop, then for two walls a connector in at the seam,
   // the inner loop flat where the outer wall ended and a connector back out
   // to the next layer's start.
-  //   The climb (wallHeight, D113): the first wall layer above a flat one
-  //   (the base's top, or the first layer on the bed) climbs the whole lap
-  //   with its bead growing from nothing; the top layer is level with its
-  //   bead thinning out over the layer under it, which climbs the whole lap
-  //   to the rim; the layers between change from those to the seam ramp, so
-  //   no layer steps up at its seam.
+  //   The climb (wallHeight): with Planar (D129) every layer climbs over its
+  //   ramp alone, and the path stops short of the top layer's seam
+  //   (TOP_STOP_BEADS). With Spiral ends (D113) the first wall layer above
+  //   a flat one (the base's top, or the first layer on the bed) climbs the
+  //   whole lap with its bead growing from nothing; the top layer is level
+  //   with its bead thinning out over the layer under it, which climbs the
+  //   whole lap to the rim; the layers between change from those to the seam
+  //   ramp, so no layer steps up at its seam.
   //   Seam moved back: starting the layer behind where the one below ended
   //   would run over that layer's last beads at their own height. The layer
   //   starts where the one below ended and stops at its own seam, a little
@@ -1822,9 +1875,13 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
       markSeam(i, u0, zStart, 1);
       // On a flat layer the step onto a seam that moved on lays nothing: there is no gap under it.
       stepOnto(i, u0, zStart, i === first ? KIND.none : buf.lastKind() === KIND.inner ? KIND.connector : KIND.outer, true);
-      const climb = i < top ? (theta, ramp) => wallHeight(m, i, theta, ramp) : null;
+      const climb = i < top || m.planar ? (theta, ramp) => wallHeight(m, i, theta, ramp) : null;
       let bead = null;
-      if (i === first && i < top) {
+      if (i === first && m.planar) {
+        // Planar's first wall layer has its ramp on the flat layer: the bead
+        // is as high as the gap, from nothing to a full layer (D129).
+        bead = (a, z, ramp) => h * ramp;
+      } else if (i === first && i < top) {
         // The growing bead: from the flat layer's top up to the wall.
         bead = (a, z) => Math.min(Math.max(z - first * h, 0), h);
       } else if (followsGap(i)) {
@@ -1875,6 +1932,9 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
       }
       const laid = buf.n;
       outerLoop(i, u0, uS + 1, n, climb, KIND.outer, KIND.none, true, true, bead, own);
+      // Planar's top layer stops before its seam (D129): the path's last
+      // loop, the outer one with one wall, the inner one with two (below).
+      if (i === top && m.planar && design.finish.walls === 1) stopShort(laid, TOP_STOP_BEADS * w);
       [outerFrom[i], outerTo[i], laidAt[i]] = [loopStart, buf.n, laid];
       own.span = uS + 1 - u0;
       [under, own] = [own, under];
@@ -1885,10 +1945,12 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     if (maxD - innerD > maxGapMm) maxGapMm = maxD - innerD;
     // The inner loop runs level where the outer wall ended, so its bead is
     // as high as that climbed from the layer below's end: a layer on the
-    // body, 1 + 1/CLIMB_LAYERS layers under the rim (D113). Written as the
-    // two ends' rise over their layer tops, so a body layer's is exactly h.
+    // body, which is every layer with Planar (D129), 1 + 1/CLIMB_LAYERS
+    // layers under the rim with Spiral ends (D113). Written as the two ends'
+    // rise over their layer tops, so a body layer's is exactly h.
     const innerHeight = i > 0 ? h + (layerZ[i] - (i + 1) * h) - (layerZ[i - 1] - i * h) : h;
     if (walls === 2 && (i < top || topInner)) innerLoop(i, uS, n, innerD, KIND.connector, layerZ[i], innerHeight);
+    if (walls === 2 && i === top && i > 0 && m.planar) stopShort(outerTo[i], TOP_STOP_BEADS * w);
     innerTo[i] = buf.n;
     if (capped) {
       cappedLayers[i] = 1;
@@ -1909,10 +1971,10 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     layerOf: buf.layer.slice(0, count),
     /** 1 where a point is a node of the Pattern (D37), or null without one. */
     nodes: buf.node ? buf.node.slice(0, count) : null,
-    /** The height of the bead ending at each point in mm (D113): a layer, less on the growing and thinning bead, 0 without clay. */
+    /** The height of the bead ending at each point in mm (D113, D129): a layer, less on the growing and thinning bead or Planar's first ramp, 0 without clay. */
     heights: buf.height.slice(0, count),
     layerStarts,
-    /** Where each layer's path ends in mm (above its top under the rim, D113). */
+    /** Where each layer's path ends in mm (above its top under the rim with Spiral ends, D113). */
     layerZ,
     /** Each layer's own top, (i + 1)·h: the height of every message, the G-code's ;Z: and {layer_z}. */
     layerTops: Float64Array.from(layerZ, (_, i) => (i + 1) * h),

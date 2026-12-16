@@ -4,7 +4,7 @@
   "presets": [
     {
       "schema": "vasecreator/design",
-      "version": 7,
+      "version": 8,
       "units": "mm",
       "meta": {
         "id": "preset:classic-vase@1",
@@ -38,7 +38,8 @@
         "seam": {
           "rampPoints": 4,
           "position": "hidden",
-          "angleDeg": 0
+          "angleDeg": 0,
+          "style": "planar"
         }
       },
       "rules": {
@@ -55,7 +56,7 @@
     },
     {
       "schema": "vasecreator/design",
-      "version": 7,
+      "version": 8,
       "units": "mm",
       "meta": {
         "id": "preset:twisted-column@1",
@@ -88,7 +89,8 @@
         "seam": {
           "rampPoints": 4,
           "position": "followTwist",
-          "angleDeg": 0
+          "angleDeg": 0,
+          "style": "planar"
         }
       },
       "rules": {
@@ -105,7 +107,7 @@
     },
     {
       "schema": "vasecreator/design",
-      "version": 7,
+      "version": 8,
       "units": "mm",
       "meta": {
         "id": "preset:square-planter@1",
@@ -137,7 +139,8 @@
         "seam": {
           "rampPoints": 4,
           "position": "hidden",
-          "angleDeg": 0
+          "angleDeg": 0,
+          "style": "planar"
         }
       },
       "rules": {
@@ -154,7 +157,7 @@
     },
     {
       "schema": "vasecreator/design",
-      "version": 7,
+      "version": 8,
       "units": "mm",
       "meta": {
         "id": "preset:bud-vase@1",
@@ -189,7 +192,8 @@
         "seam": {
           "rampPoints": 4,
           "position": "hidden",
-          "angleDeg": 0
+          "angleDeg": 0,
+          "style": "planar"
         }
       },
       "rules": {
@@ -214,7 +218,7 @@
     },
     {
       "schema": "vasecreator/design",
-      "version": 7,
+      "version": 8,
       "units": "mm",
       "meta": {
         "id": "preset:petal-bowl@1",
@@ -255,7 +259,8 @@
         "seam": {
           "rampPoints": 4,
           "position": "hidden",
-          "angleDeg": 0
+          "angleDeg": 0,
+          "style": "planar"
         }
       },
       "rules": {
@@ -280,7 +285,7 @@
     },
     {
       "schema": "vasecreator/design",
-      "version": 7,
+      "version": 8,
       "units": "mm",
       "meta": {
         "id": "preset:double-gourd@1",
@@ -317,7 +322,8 @@
         "seam": {
           "rampPoints": 4,
           "position": "hidden",
-          "angleDeg": 0
+          "angleDeg": 0,
+          "style": "planar"
         }
       },
       "rules": {
@@ -342,7 +348,7 @@
     },
     {
       "schema": "vasecreator/design",
-      "version": 7,
+      "version": 8,
       "units": "mm",
       "meta": {
         "id": "preset:oval-flask@1",
@@ -376,7 +382,8 @@
         "seam": {
           "rampPoints": 4,
           "position": "hidden",
-          "angleDeg": 0
+          "angleDeg": 0,
+          "style": "planar"
         }
       },
       "rules": {
@@ -401,7 +408,7 @@
     },
     {
       "schema": "vasecreator/design",
-      "version": 7,
+      "version": 8,
       "units": "mm",
       "meta": {
         "id": "preset:drape-vase@1",
@@ -442,7 +449,8 @@
         "seam": {
           "rampPoints": 4,
           "position": "hidden",
-          "angleDeg": 0
+          "angleDeg": 0,
+          "style": "planar"
         }
       },
       "rules": {

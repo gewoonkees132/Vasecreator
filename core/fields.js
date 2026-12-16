@@ -3,7 +3,7 @@
 // descriptions of co-design are built from, so they cannot drift apart.
 // Pure data: it reads the core's own limits and option lists and copies none.
 
-import { DESIGN_VERSION, FOOTPRINTS, INNER_WALLS, INTERPS, SEAM_POSITIONS } from './design.js';
+import { DESIGN_VERSION, FOOTPRINTS, INNER_WALLS, INTERPS, SEAM_POSITIONS, SEAM_STYLES } from './design.js';
 import { DENSITY_FACES, FADE_SHAPES, PATTERN_SITS } from './layer-pattern.js';
 import { BASE_PATTERNS } from './base-infill.js';
 
@@ -87,6 +87,9 @@ export const FIELDS = Object.freeze([
     optionLabels: { fixed: 'Fixed angle', followTwist: 'Follows twist', hidden: 'Hidden' },
   }),
   f('layers.seam.angleDeg', 'Seam angle', 'number', 'layers', 'The angle of a fixed seam around the pot.', { unit: '°', limit: 'angleDeg', ask: 'seam' }),
+  f('layers.seam.style', 'Seam style', 'option', 'layers', 'How the layers climb: planar, the standard, keeps every layer level with a ramp at the seam; spiralEnds has the first and last layers climb the whole lap, as a slicer\'s vase mode does.', {
+    options: SEAM_STYLES, optionLabels: { planar: 'Planar', spiralEnds: 'Spiral ends' },
+  }),
 
   f('rules.restShare', 'Bead resting', 'number', 'shape', 'The share of a bead\'s width that must lie on the bead below, 0.25 for a quarter. The pot, before its Pattern, is warned about where it leans further. The overhang limit in degrees follows from it, the bead width and the layer height.', { limit: 'restShare' }),
   f('rules.supportRatio', 'Bridge from', 'number', 'pattern', 'How far a bead of the Pattern may sit off the bead below, as a share of a bead width, before it hangs free. Where a run of beads hangs free for more than three bead widths along the path, the Pattern bridges, and that is a warning.', { limit: 'supportRatio' }),

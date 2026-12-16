@@ -21,6 +21,11 @@
 // kind 'levels' and a form.morph.map naming it are new content an older
 // reader drops with a correction, as Facets were added within a version.
 //
+// Version 8 (#43, D129): layers.seam.style, planar (the standard: every
+// layer level, with a ramp at the seam) or spiralEnds (D113's first and last
+// layers that climb the whole lap). A design from before names none and
+// gets planar, so saved designs switch to Planar.
+//
 // Everything that edits a design goes through here, so the core can rely on a
 // normalised design: knots sorted, a layer height apart, radii above the
 // minimum, every field present and in range.
@@ -37,11 +42,12 @@ import { PI, datan } from './math.js';
 export const DESIGN_SCHEMA = 'vasecreator/design';
 // 6 since the paint brush (docs/design/v2-paint-brush.md), which was removed again the same day: the
 // number stays, so designs saved meanwhile still open; their pattern.paint is dropped.
-export const DESIGN_VERSION = 7;
+export const DESIGN_VERSION = 8;
 
 export const INTERPS = ['catmullRomCentripetal', 'monotone', 'linear'];
 export const FOOTPRINTS = ['circle', 'rectangle'];
 export const SEAM_POSITIONS = ['fixed', 'followTwist', 'hidden'];
+export const SEAM_STYLES = ['planar', 'spiralEnds'];
 export const INNER_WALLS = ['smooth', 'followPattern'];
 export const MIN_KNOTS = 2;
 export const MAX_KNOTS = 12;
@@ -131,7 +137,7 @@ const DEFAULT = {
     // The standard layer: 8 mm wide, 5 mm high (D62).
     beadWidthMm: 8,
     layerHeightMm: 5,
-    seam: { rampPoints: 4, position: 'hidden', angleDeg: 0 },
+    seam: { rampPoints: 4, position: 'hidden', angleDeg: 0, style: 'planar' },
   },
   rules: { restShare: DEFAULT_REST_SHARE, supportRatio: 0.7, curveRatio: 0.5 },
   base: { layers: 0, pattern: 'spiral', spacingRatio: 0.9, outline: true, hole: { diameter: 0 } },
@@ -488,6 +494,8 @@ export function normaliseDesign(json) {
         rampPoints: num(seam.rampPoints, D.layers.seam.rampPoints, LIMITS.rampPoints, true),
         position: pick(seam.position, SEAM_POSITIONS, 'fixed'),
         angleDeg: angle - 360 * Math.floor(angle / 360),
+        // A design from before version 8 names none: saved designs switch to Planar (D129).
+        style: pick(seam.style, SEAM_STYLES, 'planar'),
       },
     },
     rules: {

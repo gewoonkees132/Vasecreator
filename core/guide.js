@@ -8,6 +8,7 @@ import { MAX_MAP_CELLS, MORPH_DEFAULTS, MORPH_MAPS, MORPH_START_STRENGTH_MM } fr
 import { LIMITS, MAX_ASSETS, MAX_KNOTS, MIN_KNOTS } from './design.js';
 import { FIELDS } from './fields.js';
 import { MAX_BITMAP_CELLS } from './patterns.js';
+import { TOP_STOP_BEADS } from './toolpath.js';
 
 // The size an example sends, in change_design's own argument shape, so it can be copied as it is.
 /** @typedef {{ height_mm?: number, width_mm?: number, depth_mm?: number }} SizeArgument */
@@ -23,7 +24,9 @@ import { MAX_BITMAP_CELLS } from './patterns.js';
 // 8: a Morph map of your own, levels 0 to 9 in assets under "map:" (maps), and numbers.morphMap (D116).
 // 9: the layers under the rim climb to it and end higher than their own top, by up to a layer, so a Pattern
 // near the rim prints past numbers.pattern.toMm (D113; the audit of 2026-12-04).
-export const GUIDE_VERSION = 9;
+// 10: layers.seam.style, planar the standard: every layer is level at its own top and the top layer stops
+// before its seam; only spiralEnds climbs under the rim as 9 says (D129, #43).
+export const GUIDE_VERSION = 10;
 
 // Sent with initialize / server/discover, so an AI knows to call get_guide.
 export const SERVER_INSTRUCTIONS = 'Vasecreator designs clay pots for 3D printing. Call get_guide once before designing: it has the design schema, the questions to ask the person, the presets and worked examples. Every pot lives in a room: start_design makes one, change_design changes it, and every answer carries corrections and warnings to fix your own work. Give the person the link from the answer: it opens the pot live, and they see every change you make. They may change the pot too, so call get_design before you change it after a pause. get_picture with pot is the real 3D view while they have the pot open.';
@@ -158,9 +161,10 @@ const LIMIT_NOTES = Object.freeze([
   'numbers.limits in every answer with a pot gives the limits that follow the bead and the layer height, worked out for that pot.',
   'Some limits follow the bead width (layers.beadWidthMm): a point of the outline has a radius of at least two bead widths; pattern.depthMm is at most two thirds of a bead width; pattern.density.spacingMm is half a bead width to three, on the Pattern\'s average layer.',
   `The outline has ${MIN_KNOTS} to ${MAX_KNOTS} points, a layer height apart at least, each with z from 0 to ${LIMITS.knotZ.max} mm and r up to ${LIMITS.knotR.max} mm. The first is at z 0 and the last at the height.`,
-  'pattern.fromLayer and pattern.toLayer are wall layers, counted from 1 at the bottom of the wall (above a base) to numbers.wallLayers at the rim; From is no higher than To. Layer n reaches up to (numbers.baseLayers + n) × layers.layerHeightMm, except under the rim.',
-  'Under the rim the wall climbs to it, as a slicer\'s vase mode does: the layers under the top layer (up to seven) each climb a little more than a layer, so each ends higher than (numbers.baseLayers + n) × layers.layerHeightMm, by up to one layer; the layer just under the top ends at the rim, and the top layer, level at the rim, thins to nothing.',
-  'numbers.pattern.fromMm is the height where layer pattern.fromLayer starts and numbers.pattern.toMm the height where layer pattern.toLayer ends, so the Pattern covers fromMm to toMm, as the app shows its range. Near the rim the print climbs past toMm by up to a layer: a Pattern whose To is the layer under the top reaches the rim, as the wall picture shows.',
+  'pattern.fromLayer and pattern.toLayer are wall layers, counted from 1 at the bottom of the wall (above a base) to numbers.wallLayers at the rim; From is no higher than To. Layer n reaches up to (numbers.baseLayers + n) × layers.layerHeightMm, except under the rim with layers.seam.style spiralEnds.',
+  `With layers.seam.style planar, the standard, every wall layer climbs one layer height over the seam ramp and is level at its own top, (numbers.baseLayers + n) × layers.layerHeightMm; the top layer climbs to the rim and stops ${TOP_STOP_BEADS} bead widths before the seam.`,
+  'With spiralEnds the wall climbs to the rim as a slicer\'s vase mode does: the layers under the top layer (up to seven) each climb a little more than a layer, so each ends higher than (numbers.baseLayers + n) × layers.layerHeightMm, by up to one layer; the layer just under the top ends at the rim, and the top layer, level at the rim, thins to nothing.',
+  'numbers.pattern.fromMm is the height where layer pattern.fromLayer starts and numbers.pattern.toMm the height where layer pattern.toLayer ends, so the Pattern covers fromMm to toMm, as the app shows its range. With spiralEnds, near the rim the print climbs past toMm by up to a layer: a Pattern whose To is the layer under the top reaches the rim, as the wall picture shows.',
   'A layer height between 0.3 and 0.65 of the bead width is usual; outside it the pot warns.',
   'rules.restShare sets how far the pot may lean: with a quarter of a bead resting, 8 mm beads and 5 mm layers lean up to about 50° from upright.',
 ]);

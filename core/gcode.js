@@ -100,8 +100,9 @@ export function validateTemplates(printer) {
 /**
  * How much clay the bead ending at point p gets, as a share of a full bead:
  * `baseFlow` for the base infill, and the bead's height over the layer
- * height where it is lower than a layer (the growing and thinning bead,
- * D113), as a slicer's vase mode does.
+ * height where it is lower than a layer: with Planar over the first wall
+ * layer's ramp alone (D129), with Spiral ends on the growing and thinning
+ * bead (D113), as a slicer's vase mode does.
  */
 function flowAt(tp, p, h, baseFlow) {
   if (tp.kinds[p] === KIND.base) return baseFlow;

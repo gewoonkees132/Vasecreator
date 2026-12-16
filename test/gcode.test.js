@@ -6,7 +6,7 @@ import { beadAreaMm2, fnv1a, profileHash } from '../core/gcode.js';
 import { createWallModel, onBody } from '../core/toolpath.js';
 import { defaultPrinter, normalisePrinter } from '../core/printer.js';
 import { normaliseDesign } from '../core/design.js';
-import { cylinder, library, presets } from './support/fixtures.js';
+import { cylinder, library, presets, spiralEnds } from './support/fixtures.js';
 
 const gcode = (design, printer = defaultPrinter(), onProgress) => emitGcode(design, null, printer, { library, onProgress }).join('');
 const moves = (text) => text.split('\n').filter((l) => l.startsWith('G1 '));
@@ -116,12 +116,12 @@ function layerMoves(text) {
   return layers;
 }
 
-test('E per mm follows the gap under the bead off the wall\'s body, outer and inner wall, and is a full bead on the body (D113)', () => {
+test('with Spiral ends E per mm follows the gap under the bead off the wall\'s body, outer and inner wall, and is a full bead on the body (D113)', () => {
   const printer = defaultPrinter();
   const feed = printer.extrusion.feedDiameterMm;
-  const twoWalls = structuredClone(presets[0]);
+  const twoWalls = spiralEnds(presets[0]);
   twoWalls.finish.walls = 2;
-  const pots = [['Classic vase', presets[0], classic], ['plain cylinder', cylinder(), gcode(cylinder())], ['Classic vase, two walls', twoWalls, gcode(twoWalls)]];
+  const pots = [['Classic vase', spiralEnds(presets[0])], ['plain cylinder', spiralEnds(cylinder())], ['Classic vase, two walls', twoWalls]].map(([name, d]) => [name, d, gcode(d)]);
   for (const [name, design, text] of pots) {
     const d = normaliseDesign(design);
     const m = createWallModel(d, library);
@@ -188,6 +188,39 @@ test('E per mm follows the gap under the bead off the wall\'s body, outer and in
     }
     assert.ok(grown > 20 && followed > 200, `${name}: ${grown} growing and ${followed} gap-following beads read`);
     if (name.endsWith('two walls')) assert.ok(inner > 1000, `${name}: ${inner} inner beads read`);
+  }
+});
+
+test('with Planar E per mm is a full bead on every wall layer, outer and inner wall, but over the first wall layer\'s ramp, where it follows the bead\'s height (D129)', () => {
+  const printer = defaultPrinter();
+  const feed = printer.extrusion.feedDiameterMm;
+  const twoWalls = structuredClone(presets[0]);
+  twoWalls.finish.walls = 2;
+  for (const [name, design, text] of [['Classic vase', presets[0], classic], ['plain cylinder', cylinder(), gcode(cylinder())], ['Classic vase, two walls', twoWalls, gcode(twoWalls)]]) {
+    const d = normaliseDesign(design);
+    const h = d.layers.layerHeightMm;
+    const full = (beadAreaMm2(d.layers.beadWidthMm, h) * printer.extrusion.eScale) / ((Math.PI * feed * feed) / 4);
+    const layers = layerMoves(text);
+    const first = Math.max(d.base.layers, 1);
+    let ramp = 0;
+    let beads = 0;
+    for (let k = first; k < layers.length; k++) {
+      for (const mv of layers[k]) {
+        const length = Math.hypot(mv.x1 - mv.x0, mv.y1 - mv.y0, mv.z1 - mv.z0);
+        if (length < 0.5 || !['WALL-OUTER', 'WALL-INNER', 'CONNECTOR'].includes(mv.type)) continue;
+        const share = mv.e / length / full;
+        if (k === first && mv.type === 'WALL-OUTER' && mv.z0 < (first + 1) * h - 1e-3) {
+          // The ramp's bead sits on the flat layer: its height is its middle's height above that.
+          const height = (mv.z0 + mv.z1) / 2 - first * h;
+          assert.ok(Math.abs(share - height / h) < 0.02, `${name}: E for ${share.toFixed(3)} of a bead on a bead ${(height / h).toFixed(3)} h high`);
+          ramp += 1;
+        } else {
+          assert.ok(Math.abs(share - 1) < 0.005, `${name}, layer ${k}: E for ${share.toFixed(3)} of a full bead (${mv.type})`);
+          beads += 1;
+        }
+      }
+    }
+    assert.ok(ramp > 0 && beads > 1000, `${name}: ${ramp} beads on the ramp, ${beads} full beads read`);
   }
 });
 
@@ -353,10 +386,13 @@ const goldens = [
   ['plain-cylinder-lines', { ...cylinder(), base: { ...cylinder().base, pattern: 'lines', hole: { diameter: 12 } } }],
   ...presets.map((p) => [p.meta.id.replace(/^preset:|@\d+$/g, ''), p]),
 ];
-for (const [name, design] of goldens) {
-  test(`golden: ${name}`, () => {
-    const file = new URL(`./golden/${name}.gcode`, import.meta.url);
-    const text = name === 'classic-vase' ? classic : gcode(design);
+// With Spiral ends (D129) each prints as it did before Planar became the
+// standard, byte for byte but for the design line, which names the seam
+// style and the design version: golden/spiral-ends/ holds those.
+for (const [name, design] of goldens) for (const dir of ['', 'spiral-ends/']) {
+  test(`golden: ${dir}${name}`, () => {
+    const file = new URL(`./golden/${dir}${name}.gcode`, import.meta.url);
+    const text = dir ? gcode(spiralEnds(design)) : name === 'classic-vase' ? classic : gcode(design);
     if (process.env.UPDATE_GOLDEN === '1' || !existsSync(file)) {
       writeFileSync(file, text);
       return;
@@ -366,7 +402,7 @@ for (const [name, design] of goldens) {
       const a = text.split('\n');
       const b = expected.split('\n');
       const i = a.findIndex((line, k) => line !== b[k]);
-      assert.fail(`${name}.gcode differs at line ${i + 1}:\n  got      ${a[i]}\n  expected ${b[i]}\nRun UPDATE_GOLDEN=1 npm test after checking the change.`);
+      assert.fail(`${dir}${name}.gcode differs at line ${i + 1}:\n  got      ${a[i]}\n  expected ${b[i]}\nRun UPDATE_GOLDEN=1 npm test after checking the change.`);
     }
   });
 }
