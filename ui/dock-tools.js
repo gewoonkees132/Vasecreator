@@ -55,6 +55,12 @@ export const SITS_NOTES = {
   inset: 'The Pattern is cut into the wall: the plain wall lies on its outside.',
   offset: 'The Pattern stands out of the wall: the plain wall lies on its inside.',
 };
+// How the layers climb at the seam (D129): every layer level, or D113's climbing ends.
+export const SEAM_STYLE_OPTIONS = [{ value: 'planar', label: 'Planar' }, { value: 'spiralEnds', label: 'Spiral ends' }];
+export const SEAM_STYLE_NOTES = {
+  planar: 'Every layer level, with a ramp at the seam',
+  spiralEnds: 'The first and last layers climb the whole lap, as a slicer’s vase mode does',
+};
 
 /** How far the Pattern goes in and out of the plain wall, for the Depth's note: centred both ways, inset or offset one way and twice as far. */
 export function depthReach(pattern, decimals = 2) {
@@ -364,6 +370,15 @@ export const DOCK_TOOLS = {
         note: 'The climb to the next layer; in a Pattern a point is a cell',
       }),
       set: (d, v) => { d.layers.seam.rampPoints = Math.round(v); },
+    },
+    {
+      id: 'style', name: 'Style', kind: 'options',
+      options: SEAM_STYLE_OPTIONS,
+      current: (s) => s.design.layers.seam.style,
+      value: (s) => SEAM_STYLE_OPTIONS.find((o) => o.value === s.design.layers.seam.style).label,
+      note: (s) => SEAM_STYLE_NOTES[s.design.layers.seam.style],
+      choose: (d, v) => { d.layers.seam.style = v; },
+      label: () => 'Seam style',
     },
     {
       id: 'bead', name: 'Bead', kind: 'dial',

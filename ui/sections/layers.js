@@ -3,7 +3,8 @@
 // limit is a rule in the warnings card now (ui/chips.js, pattern studio D44).
 // main.js shows the seam marker while that step is open.
 
-import { numberField, segmented } from '../controls.js';
+import { h, numberField, segmented } from '../controls.js';
+import { SEAM_STYLE_NOTES, SEAM_STYLE_OPTIONS } from '../dock-tools.js';
 import { limit } from './shape.js';
 import { seamStepDeg, wrapAngle } from '../pattern-actions.js';
 
@@ -60,10 +61,16 @@ const section = {
       onInput: (v) => store.change('Seam angle', (d) => { d.layers.seam.angleDeg = wrapAngle(v); }),
       onCommit: commit,
     });
+    // How the layers climb at the seam (D129).
+    const style = segmented({
+      label: 'Seam style', options: SEAM_STYLE_OPTIONS, value: l0.seam.style,
+      onChange: (v) => store.apply('Seam style', (d) => { d.layers.seam.style = v; }),
+    });
+    const styleNote = h('p', { class: 'panel-note' });
 
-    for (const e of [position.el, angle.el, ramp.el]) e.dataset.part = 'seam';
+    for (const e of [position.el, angle.el, ramp.el, style.el, styleNote]) e.dataset.part = 'seam';
     for (const e of [bead.el, layer.el]) e.dataset.part = 'bead';
-    el.append(position.el, angle.el, ramp.el, bead.el, layer.el);
+    el.append(position.el, angle.el, ramp.el, style.el, styleNote, bead.el, layer.el);
 
     const update = (state) => {
       const l = state.design.layers;
@@ -71,6 +78,8 @@ const section = {
       layer.set(l.layerHeightMm);
       layer.setInfo(layerInfo(l));
       ramp.set(l.seam.rampPoints);
+      style.set(l.seam.style);
+      styleNote.textContent = SEAM_STYLE_NOTES[l.seam.style];
       position.set(l.seam.position);
       angle.setLimits({ step: seamStepDeg(state.design, ctx.library) });
       angle.set(l.seam.angleDeg);

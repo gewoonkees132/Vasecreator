@@ -436,6 +436,7 @@ The standards as they are since the review of 2026-11-30. Phase 1's values are i
 | **Bead resting** (was *Overhang limit*) | 25 % of a bead (45°) | Set in the warnings card (D44), not here. At least this share of a bead's width rests on the bead below. The angle that follows is shown beside it: about 50° at 8 × 5 mm (D101, which revises D8). |
 | **Seam ramp** | 4 points (15 mm) | 2 to 40 points (D67, D108). The nozzle climbs one layer height over them. In a Pattern a point is a cell. |
 | **Seam position** | Hidden (Fixed angle, 0°) | *Fixed angle*, *Follows twist*, or *Hidden*. *Hidden* takes a Pattern's quietest column in the Pattern's range (D66), else the rectangle corner nearest the chosen angle (research §3.6, item 4); on a plain round wall it holds its place. In a Pattern a fixed seam steps from one point to the next (D108). |
+| **Seam style** | Planar | *Planar*: every layer level, with a ramp at the seam; *Spiral ends*: the first and last layers climb the whole lap, as a slicer's vase mode does (D113). Planar since D129. |
 
 - **While this section is open,** a faint vertical marker shows where the seam runs on the pot. My call.
 - **No continuous spiral (D10).**
