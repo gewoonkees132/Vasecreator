@@ -3,7 +3,7 @@
 // apply it (Height scales the points, a new Pattern or Morph starts as the app
 // starts it), then normalised, and every correction to what was asked is kept.
 
-import { LIMITS, cloneDesign, normaliseDesign, setDepth, setHeight, setLayerHeight, setWidth } from './design.js';
+import { LIMITS, cloneDesign, normaliseDesign, setDepth, setHeight, setWidth } from './design.js';
 import { normaliseDesignReport } from './corrections.js';
 import { leafPaths, withUnit } from './fields.js';
 import { newPattern } from './layer-pattern.js';
@@ -99,7 +99,6 @@ function applyRules(ruled, partial) {
   const form = isObject(partial.form) ? partial.form : {};
   const asksKnots = isObject(form.profile) && Object.hasOwn(form.profile, 'knots');
   if (finite(form.height) && !asksKnots) setHeight(ruled, form.height);
-  if (finite(partial.layers?.layerHeightMm)) setLayerHeight(ruled, partial.layers.layerHeightMm);
   if (isObject(partial.pattern) && ruled.pattern === null && typeof partial.pattern.drawing === 'string') {
     ruled.pattern = newPattern(ruled, partial.pattern.drawing);
   }

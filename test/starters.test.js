@@ -411,17 +411,13 @@ test('changing the layer height keeps the drawing row for row', () => {
   const cells = bitmapValues(findLayerEntry(library, 'lib:herringbone@1').recipe);
   for (const h of [1.5, 1.2, 1.0, 1.8]) {
     const d = structuredClone(base);
-    tool.set(d, h, { design: base });
+    tool.set(d, h, null);
     const n = normaliseDesign(d);
-    const { fromLayer, toLayer } = n.pattern;
-    assert.deepEqual({ ...n.pattern, fromLayer: base.pattern.fromLayer, toLayer: base.pattern.toLayer }, base.pattern, `h ${h}: the Pattern itself is unchanged`);
-    // Its range keeps its place on the pot, 10–160 mm, on this height's layers (#44).
-    const below = n.base.layers;
-    assert.ok(Math.abs((below + fromLayer - 1) * h - 10) <= h / 2 && Math.abs((below + toLayer) * h - 160) <= h / 2, `h ${h}: layers ${fromLayer} to ${toLayer}`);
+    assert.deepEqual(n.pattern, base.pattern, `h ${h}: the Pattern itself is unchanged`);
     const lp = buildToolpath(n, library).model.pattern;
-    // The wall layers the range names (#20).
-    assert.equal(lp.first, n.base.layers + fromLayer - 1);
-    assert.equal(lp.last - lp.first + 1, toLayer - fromLayer + 1, `h ${h}: as many patterned layers`);
+    // The same wall layers at every layer height (#20).
+    assert.equal(lp.first, n.base.layers + n.pattern.fromLayer - 1);
+    assert.equal(lp.last - lp.first + 1, base.pattern.toLayer - base.pattern.fromLayer + 1, `h ${h}: as many patterned layers`);
     // Row k of the drawing on the k-th layer from From, node for node, all the way up.
     for (let i = lp.first; i <= lp.last; i++) {
       const row = (i - lp.first) % rows;

@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { GcodeError, computePrint, emitGcode } from '../core/engine.js';
 import { beadAreaMm2, fnv1a, profileHash } from '../core/gcode.js';
-import { KIND, buildToolpath, createWallModel, onBody } from '../core/toolpath.js';
+import { createWallModel, onBody } from '../core/toolpath.js';
 import { defaultPrinter, normalisePrinter } from '../core/printer.js';
 import { normaliseDesign } from '../core/design.js';
-import { cylinder, library, presets, spiralEnds } from './support/fixtures.js';
+import { cylinder, library, presets } from './support/fixtures.js';
 
 const gcode = (design, printer = defaultPrinter(), onProgress) => emitGcode(design, null, printer, { library, onProgress }).join('');
 const moves = (text) => text.split('\n').filter((l) => l.startsWith('G1 '));
@@ -116,12 +116,12 @@ function layerMoves(text) {
   return layers;
 }
 
-test('with Spiral ends E per mm follows the gap under the bead off the wall\'s body, outer and inner wall, and is a full bead on the body (D113)', () => {
+test('E per mm follows the gap under the bead off the wall\'s body, outer and inner wall, and is a full bead on the body (D113)', () => {
   const printer = defaultPrinter();
   const feed = printer.extrusion.feedDiameterMm;
-  const twoWalls = spiralEnds(presets[0]);
+  const twoWalls = structuredClone(presets[0]);
   twoWalls.finish.walls = 2;
-  const pots = [['Classic vase', spiralEnds(presets[0])], ['plain cylinder', spiralEnds(cylinder())], ['Classic vase, two walls', twoWalls]].map(([name, d]) => [name, d, gcode(d)]);
+  const pots = [['Classic vase', presets[0], classic], ['plain cylinder', cylinder(), gcode(cylinder())], ['Classic vase, two walls', twoWalls, gcode(twoWalls)]];
   for (const [name, design, text] of pots) {
     const d = normaliseDesign(design);
     const m = createWallModel(d, library);
@@ -188,39 +188,6 @@ test('with Spiral ends E per mm follows the gap under the bead off the wall\'s b
     }
     assert.ok(grown > 20 && followed > 200, `${name}: ${grown} growing and ${followed} gap-following beads read`);
     if (name.endsWith('two walls')) assert.ok(inner > 1000, `${name}: ${inner} inner beads read`);
-  }
-});
-
-test('with Planar E per mm is a full bead on every wall layer, outer and inner wall, but over the first wall layer\'s ramp, where it follows the bead\'s height (D129)', () => {
-  const printer = defaultPrinter();
-  const feed = printer.extrusion.feedDiameterMm;
-  const twoWalls = structuredClone(presets[0]);
-  twoWalls.finish.walls = 2;
-  for (const [name, design, text] of [['Classic vase', presets[0], classic], ['plain cylinder', cylinder(), gcode(cylinder())], ['Classic vase, two walls', twoWalls, gcode(twoWalls)]]) {
-    const d = normaliseDesign(design);
-    const h = d.layers.layerHeightMm;
-    const full = (beadAreaMm2(d.layers.beadWidthMm, h) * printer.extrusion.eScale) / ((Math.PI * feed * feed) / 4);
-    const layers = layerMoves(text);
-    const first = Math.max(d.base.layers, 1);
-    let ramp = 0;
-    let beads = 0;
-    for (let k = first; k < layers.length; k++) {
-      for (const mv of layers[k]) {
-        const length = Math.hypot(mv.x1 - mv.x0, mv.y1 - mv.y0, mv.z1 - mv.z0);
-        if (length < 0.5 || !['WALL-OUTER', 'WALL-INNER', 'CONNECTOR'].includes(mv.type)) continue;
-        const share = mv.e / length / full;
-        if (k === first && mv.type === 'WALL-OUTER' && mv.z0 < (first + 1) * h - 1e-3) {
-          // The ramp's bead sits on the flat layer: its height is its middle's height above that.
-          const height = (mv.z0 + mv.z1) / 2 - first * h;
-          assert.ok(Math.abs(share - height / h) < 0.02, `${name}: E for ${share.toFixed(3)} of a bead on a bead ${(height / h).toFixed(3)} h high`);
-          ramp += 1;
-        } else {
-          assert.ok(Math.abs(share - 1) < 0.005, `${name}, layer ${k}: E for ${share.toFixed(3)} of a full bead (${mv.type})`);
-          beads += 1;
-        }
-      }
-    }
-    assert.ok(ramp > 0 && beads > 1000, `${name}: ${ramp} beads on the ramp, ${beads} full beads read`);
   }
 });
 
@@ -386,13 +353,10 @@ const goldens = [
   ['plain-cylinder-lines', { ...cylinder(), base: { ...cylinder().base, pattern: 'lines', hole: { diameter: 12 } } }],
   ...presets.map((p) => [p.meta.id.replace(/^preset:|@\d+$/g, ''), p]),
 ];
-// With Spiral ends (D129) each prints as it did before Planar became the
-// standard, byte for byte but for the design line, which names the seam
-// style and the design version: golden/spiral-ends/ holds those.
-for (const [name, design] of goldens) for (const dir of ['', 'spiral-ends/']) {
-  test(`golden: ${dir}${name}`, () => {
-    const file = new URL(`./golden/${dir}${name}.gcode`, import.meta.url);
-    const text = dir ? gcode(spiralEnds(design)) : name === 'classic-vase' ? classic : gcode(design);
+for (const [name, design] of goldens) {
+  test(`golden: ${name}`, () => {
+    const file = new URL(`./golden/${name}.gcode`, import.meta.url);
+    const text = name === 'classic-vase' ? classic : gcode(design);
     if (process.env.UPDATE_GOLDEN === '1' || !existsSync(file)) {
       writeFileSync(file, text);
       return;
@@ -402,7 +366,7 @@ for (const [name, design] of goldens) for (const dir of ['', 'spiral-ends/']) {
       const a = text.split('\n');
       const b = expected.split('\n');
       const i = a.findIndex((line, k) => line !== b[k]);
-      assert.fail(`${dir}${name}.gcode differs at line ${i + 1}:\n  got      ${a[i]}\n  expected ${b[i]}\nRun UPDATE_GOLDEN=1 npm test after checking the change.`);
+      assert.fail(`${name}.gcode differs at line ${i + 1}:\n  got      ${a[i]}\n  expected ${b[i]}\nRun UPDATE_GOLDEN=1 npm test after checking the change.`);
     }
   });
 }
@@ -492,79 +456,6 @@ test('no move goes below the printed height, and the end and refill lifts clear 
   const end = text.split('\n');
   const homing = end.indexOf('G28 X Y');
   assert.ok(word(end.slice(0, homing).filter((l) => / Z/.test(l)).at(-1), 'Z') >= top + 5);
-});
-
-test('with Planar the end wipe runs on along the path the top layer stopped short of, then along the start of the last layer: end.wipeMm, or to the path\'s end (D129)', () => {
-  const reachesEnd = [];
-  for (const [name, design, wipeMm] of [
-    ['Classic vase', presets[0], 10], ['Classic vase, a 40 mm wipe', presets[0], 40], ['plain cylinder', cylinder(), 10],
-    ['plain cylinder, two walls', cylinder({ walls: 2 }), 10], ['small cylinder, a 100 mm wipe', cylinder({ radius: 8 }), 100],
-  ]) {
-    const printer = normalisePrinter({ end: { wipeMm } });
-    const print = computePrint(design, { library, printer });
-    const { path, layerStarts, kinds } = print.toolpath.tp;
-    const n = path.length / 3;
-    const L = layerStarts.length - 1;
-    // The path the stop left out, laid on its own: with one wall the top
-    // outer loop of the same pot's preview with two walls, which runs whole;
-    // with two walls, on a cylinder, the inner loop of the layer below,
-    // which runs round the same points.
-    let rest;
-    if (design.finish.walls === 1) {
-      const whole = buildToolpath(normaliseDesign({ ...design, finish: { ...design.finish, walls: 2 } }), library, { walls: 1 }).path;
-      assert.deepEqual(whole.subarray(0, 3 * n), path, `${name}: the same path up to the stop`);
-      rest = whole.subarray(3 * n);
-      for (let k = 2; k < rest.length; k += 3) assert.ok(Math.abs(rest[k] - path[3 * n - 1]) < 1e-9, `${name}: level at the height the path ends`);
-    } else {
-      const loopStart = (from, to) => from + kinds.subarray(from, to).lastIndexOf(KIND.connector);
-      const below = loopStart(layerStarts[L - 2], layerStarts[L - 1]);
-      const kept = n - loopStart(layerStarts[L - 1], n);
-      for (let k = 0; k < 3 * kept; k++) if (k % 3 < 2) assert.ok(Math.abs(path[3 * (n - kept) + k] - path[3 * below + k]) < 1e-9, `${name}: the same points round`);
-      rest = path.subarray(3 * (below + kept), 3 * layerStarts[L - 1]);
-    }
-    assert.ok(rest.length > 0, name);
-    // In plan from the path's end: that, then the last layer from its second point.
-    const along = [[path[3 * n - 3], path[3 * n - 2]]];
-    for (let k = 0; k < rest.length; k += 3) along.push([rest[k], rest[k + 1]]);
-    for (let p = layerStarts[L - 1] + 1; p < n; p++) along.push([path[3 * p], path[3 * p + 1]]);
-    const total = along.reduce((sum, [x, y], j) => sum + (j ? Math.hypot(x - along[j - 1][0], y - along[j - 1][1]) : 0), 0);
-    // The wipe, read back in the part's frame: the moves after ;TYPE:END, without clay and at the height the path ended, up to the lift.
-    const ox = printer.machine.bedWidthMm / 2, oy = printer.machine.bedDepthMm / 2;
-    let x = NaN, y = NaN, from = null;
-    const wipe = [];
-    for (const line of emitGcode(design, print, printer, { library }).join('').split('\n')) {
-      if (line === ';TYPE:END') from = [x - ox, y - oy];
-      else if (line.startsWith('G1 ')) {
-        if (from && word(line, 'Z') !== undefined) break;
-        x = word(line, 'X') ?? x;
-        y = word(line, 'Y') ?? y;
-        if (from) {
-          assert.equal(word(line, 'E'), undefined, line);
-          wipe.push([x - ox, y - oy]);
-        }
-      }
-    }
-    assert.ok(Math.hypot(from[0] - along[0][0], from[1] - along[0][1]) < 0.001, `${name}: the wipe starts where the path ends`);
-    // Each move ends on that path, as far along it from the move's start as the move is long.
-    let s = 0, before = 0, at = 0;
-    let [px, py] = from;
-    for (const [qx, qy] of wipe) {
-      let on = -1;
-      for (let a = before; s < along.length - 1; s++) {
-        const [[ax, ay], [bx, by]] = [along[s], along[s + 1]];
-        const length = Math.hypot(bx - ax, by - ay);
-        const t = length > 0 ? Math.min(Math.max(((qx - ax) * (bx - ax) + (qy - ay) * (by - ay)) / (length * length), 0), 1) : 0;
-        if (Math.hypot(ax + t * (bx - ax) - qx, ay + t * (by - ay) - qy) < 0.002) { on = a + t * length; break; }
-        before = a += length;
-      }
-      assert.ok(on >= 0, `${name}: the wipe leaves the path at ${qx.toFixed(3)}, ${qy.toFixed(3)}`);
-      assert.ok(Math.abs(on - at - Math.hypot(qx - px, qy - py)) < 0.002, `${name}: a move cuts across the path`);
-      [at, px, py] = [on, qx, qy];
-    }
-    assert.ok(Math.abs(at - Math.min(wipeMm, total)) < 0.002, `${name}: wiped ${at.toFixed(3)} mm of ${total.toFixed(3)}`);
-    reachesEnd.push(total < wipeMm);
-  }
-  assert.deepEqual(reachesEnd, [false, false, false, false, true]);
 });
 
 test('a skirt of several loops runs outermost first, so the travel in crosses none of them', () => {

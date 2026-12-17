@@ -25,13 +25,6 @@ export function cylinder({ height = 30, radius = 30, baseLayers = 2, walls = 1, 
   return Object.assign(d, rest);
 }
 
-/** A copy of the design with the seam style Spiral ends (D129): the climbing ends of D113. */
-export function spiralEnds(d) {
-  const e = structuredClone(d);
-  e.layers.seam.style = 'spiralEnds';
-  return e;
-}
-
 /** Straight-sided design from (z, r) pairs with a linear profile. */
 export function linearDesign(knots, patch = {}) {
   const d = cylinder({ height: knots.at(-1)[0] });

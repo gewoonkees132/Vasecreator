@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { defaultDesign, normaliseDesign } from '../core/design.js';
 import { normaliseDesignReport } from '../core/corrections.js';
 import { FACETS_DEFAULTS, createFacets, createMorph } from '../core/morph.js';
-import { buildToolpath, createWallModel, KIND, TOP_STOP_BEADS } from '../core/toolpath.js';
+import { buildToolpath, createWallModel, KIND } from '../core/toolpath.js';
 import { computePreview } from '../core/engine.js';
 import { cylinder, library, presets } from './support/fixtures.js';
 
@@ -138,9 +138,7 @@ test('the toolpath prints the turned nodes: stripes are straight lines, not stai
         assert.ok(Math.abs(x - Math.round(x)) < 1e-6, `${deg}°, layer ${i}: a node ${x - Math.round(x)} cells off`);
         nodes++;
       }
-      // Planar's top layer stops TOP_STOP_BEADS bead widths before its seam (D129), round the 30 mm radius.
-      const stopped = i === tp.layerZ.length - 1 ? Math.ceil((TOP_STOP_BEADS * d.layers.beadWidthMm * N) / (TAU * 30)) : 0;
-      assert.ok(nodes >= N - 1 - stopped, `${deg}°, layer ${i}: ${nodes} nodes`);
+      assert.ok(nodes >= N - 1, `${deg}°, layer ${i}: ${nodes} nodes`);
     }
   }
 });

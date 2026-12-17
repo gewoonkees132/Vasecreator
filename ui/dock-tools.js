@@ -25,7 +25,7 @@ import { formatNumber } from '../core/fields.js';
 import { footprintAt, depthLocked, TWIST_SNAP, TWIST_TRACK } from './sections/shape.js';
 import { curveType } from './sections/curve.js';
 import morph from './sections/morph.js';
-import { findLayerEntry, readoutOf, densityText, softenText, slantText, densityLimits, seamStepDeg, wrapAngle, layerText, layerStartMm, layerTopMm, topLayer, changeLayerHeight } from './pattern-actions.js';
+import { findLayerEntry, readoutOf, densityText, softenText, slantText, densityLimits, seamStepDeg, wrapAngle, layerText, layerStartMm, layerTopMm, topLayer } from './pattern-actions.js';
 import { FACETS_MAP } from '../core/morph.js';
 
 const round1 = (v) => Math.round(v * 10) / 10;
@@ -54,12 +54,6 @@ export const SITS_NOTES = {
   centre: 'The Pattern goes in and out of the plain wall above and below it.',
   inset: 'The Pattern is cut into the wall: the plain wall lies on its outside.',
   offset: 'The Pattern stands out of the wall: the plain wall lies on its inside.',
-};
-// How the layers climb at the seam (D129): every layer level, or D113's climbing ends.
-export const SEAM_STYLE_OPTIONS = [{ value: 'planar', label: 'Planar' }, { value: 'spiralEnds', label: 'Spiral ends' }];
-export const SEAM_STYLE_NOTES = {
-  planar: 'Every layer level, with a ramp at the seam',
-  spiralEnds: 'The first and last layers climb the whole lap, as a slicer’s vase mode does',
 };
 
 /** How far the Pattern goes in and out of the plain wall, for the Depth's note: centred both ways, inset or offset one way and twice as far. */
@@ -372,15 +366,6 @@ export const DOCK_TOOLS = {
       set: (d, v) => { d.layers.seam.rampPoints = Math.round(v); },
     },
     {
-      id: 'style', name: 'Style', kind: 'options',
-      options: SEAM_STYLE_OPTIONS,
-      current: (s) => s.design.layers.seam.style,
-      value: (s) => SEAM_STYLE_OPTIONS.find((o) => o.value === s.design.layers.seam.style).label,
-      note: (s) => SEAM_STYLE_NOTES[s.design.layers.seam.style],
-      choose: (d, v) => { d.layers.seam.style = v; },
-      label: () => 'Seam style',
-    },
-    {
       id: 'bead', name: 'Bead', kind: 'dial',
       value: (s) => `${fmt(s.design.layers.beadWidthMm)} mm`,
       dial: (s) => ({ label: 'Bead width', unit: 'mm', ...L('beadWidthMm', {}), step: 0.1, decimals: 2, value: s.design.layers.beadWidthMm }),
@@ -393,7 +378,7 @@ export const DOCK_TOOLS = {
         label: 'Layer height', unit: 'mm', ...L('layerHeightMm', {}), step: 0.05, decimals: 2, value: s.design.layers.layerHeightMm,
         note: layerNote(s.design.layers),
       }),
-      set: (d, v, s) => changeLayerHeight(d, v, s.design),
+      set: (d, v) => { d.layers.layerHeightMm = v; },
     },
   ],
 

@@ -233,7 +233,7 @@ The report goes back to the AI in the tool's answer, and onto the history step, 
 - **The top bar's undo and redo** move the pointer through this browser's steps as today, whoever made them (C50). The pot that results is sent to the room as a change by this person. Others see it as a step of its own ("Guest · Undo").
 - **Undo stops at the step that joined the room.** It never walks back into an earlier pot and pushes that into the room.
 - **After a dropped connection,** the changes that were missed arrive as steps in order while the room's log still holds them, otherwise as one step.
-- **Undo on one part** (the notice, §6.3) takes back the fields the AI set in that part, to what they were before it set them. **A field the person has changed since stays as the person left it** (C69): Undo takes back the AI's work, never the person's. Parts lean on each other in two places: the height and, since #44, the layer height move the Pattern's range. Undoing only the shape or only the layers re-fits the range with the rule `setHeight` or `setLayerHeight` already uses, then normalises (C45).
+- **Undo on one part** (the notice, §6.3) takes back the fields the AI set in that part, to what they were before it set them. **A field the person has changed since stays as the person left it** (C69): Undo takes back the AI's work, never the person's. Parts lean on each other in one place: the height moves the Pattern's range. Undoing only the shape re-fits the range with the rule `setHeight` already uses, then normalises (C45).
 - `undo_my_work` does for the AI what *Undo* on every part does for the person.
 
 ### 7.8 Two hands on one pot

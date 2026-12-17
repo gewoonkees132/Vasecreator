@@ -19,7 +19,6 @@
 // is gone (D63).
 
 import { makeBitmap } from '../core/patterns.js';
-import { setLayerHeight } from '../core/design.js';
 import { DEPTH_BEADS, MAX_NODES, NO_SLANT, SPACING_BEADS, defaultPatternRange, defaultSpacingMm, drawingDefaults, layerCounts, newPattern, patternReadout, slantDegreesOfCells } from '../core/layer-pattern.js';
 import { formatNumber } from '../core/fields.js';
 import { drawingId } from '../core/bitmap.js';
@@ -185,24 +184,6 @@ export function layerStartMm(design, wallLayer) {
  */
 export function layerTopMm(design, wallLayer) {
   return (layerCounts(design).base + wallLayer) * design.layers.layerHeightMm;
-}
-
-// The design a run of Layer height changes started from, by each design the run
-// made (#44). The store makes a new design for every change, so a design found
-// here is one nothing else has changed since.
-const layerHeightFrom = new WeakMap();
-
-/**
- * The Layer height control's change, the panel's and the dock's (#44): the
- * layer height on `draft`, a copy of `design`, with the Pattern kept where it
- * was before the layer height began to change, so stepping it 0.05 mm at a
- * time doesn't let the Pattern creep.
- * @param {object} draft @param {number} mm @param {object} design
- */
-export function changeLayerHeight(draft, mm, design) {
-  const was = layerHeightFrom.get(design) ?? design;
-  setLayerHeight(draft, mm, was);
-  layerHeightFrom.set(draft, was);
 }
 
 /**

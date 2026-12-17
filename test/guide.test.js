@@ -10,14 +10,14 @@ import { readRecipe, recipeFault, validateRecipe } from '../core/patterns.js';
 import { computePreview } from '../core/engine.js';
 import { KIND, buildToolpath } from '../core/toolpath.js';
 import { potNumbers } from '../core/numbers.js';
-import { library, presets, spiralEnds } from './support/fixtures.js';
+import { library, presets } from './support/fixtures.js';
 
 test('the guide lists every preset, starter Pattern and Morph, and carries the schema', () => {
   const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
   assert.deepEqual(g.presets.map((p) => p.name), presets.map((p) => p.meta.name));
   assert.deepEqual(g.patterns.map((p) => p.id), library.layerPatterns.map((p) => p.id));
   assert.deepEqual(g.morphs.map((m) => m.id), MORPH_MAPS.map((m) => m.id));
-  assert.equal(g.schema.$id, 'urn:vasecreator:design:8');
+  assert.equal(g.schema.$id, 'urn:vasecreator:design:7');
   assert.deepEqual(g.questions, QUESTIONS);
 });
 test('every example works as written', () => {
@@ -57,8 +57,8 @@ test('the guide says a long bridge is a warning, and that a Pattern holds back o
 // The audit of 2026-12-04: since D113 the wall layers under the rim climb to it, which the guide did not
 // say. What it says now, read off the toolpath of the Classic vase: the layer under the top ends at the rim,
 // the seven under the top end above their own top by at most a layer, and the eighth ends at its own.
-test("with Spiral ends the guide's heights under the rim are the toolpath's (D113, guide version 9)", () => {
-  const d = normaliseDesign(spiralEnds(presets.find((p) => p.meta.name === 'Classic vase')));
+test("the guide's heights under the rim are the toolpath's (D113, guide version 9)", () => {
+  const d = normaliseDesign(structuredClone(presets.find((p) => p.meta.name === 'Classic vase')));
   const { wallLayers, baseLayers } = potNumbers(d, library);
   const h = d.layers.layerHeightMm;
   const tp = buildToolpath(d, library);
@@ -77,24 +77,12 @@ test("with Spiral ends the guide's heights under the rim are the toolpath's (D11
   }
   assert.ok(Math.abs(ends(wallLayers - 8) - (baseLayers + wallLayers - 8) * h) < 1e-6);
 });
-test("with Planar the guide's heights are the toolpath's: wall layer n ends at its own top, the top layer at the rim (D129, guide version 10)", () => {
-  const d = normaliseDesign(structuredClone(presets.find((p) => p.meta.name === 'Classic vase')));
-  const { wallLayers, baseLayers } = potNumbers(d, library);
-  const h = d.layers.layerHeightMm;
-  const tp = buildToolpath(d, library);
-  for (let n = 1; n <= wallLayers; n++) {
-    const i = baseLayers + n - 1;
-    let most = -Infinity;
-    for (let p = tp.layerStarts[i]; p < tp.layerStarts[i + 1]; p++) if (tp.kinds[p] === KIND.outer) most = Math.max(most, tp.path[3 * p + 2]);
-    assert.ok(Math.abs(most - (baseLayers + n) * h) < 1e-6, `wall layer ${n} ends at ${most}, its top at ${(baseLayers + n) * h}`);
-  }
-});
 
 test('the guide says the link is live, that the person changes the pot too, and where the 3D picture comes from', () => {
-  assert.equal(GUIDE_VERSION, 10);
+  assert.equal(GUIDE_VERSION, 9);
   assert.ok(SERVER_INSTRUCTIONS.length <= 600, String(SERVER_INSTRUCTIONS.length));
   const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
-  assert.equal(g.guideVersion, 10);
+  assert.equal(g.guideVersion, 9);
   for (const text of [SERVER_INSTRUCTIONS, g.howToWork.join(' ')]) {
     assert.match(text, /live/);
     assert.match(text, /get_design/);
@@ -154,11 +142,9 @@ test('the guide lists the limits the core holds, field for field', () => {
   assert.ok(g.limitNotes.some((n) => n.includes('corrected, not refused')));
   // What the range's heights in numbers.pattern are (D125, guide version 6).
   assert.ok(g.limitNotes.some((n) => /numbers\.pattern\.fromMm .*starts.* numbers\.pattern\.toMm .*ends/.test(n)));
-  // And that with Spiral ends the layers under the rim climb past their own top (D113, guide version 9),
-  // and with Planar, the standard, every layer ends at its own (D129, guide version 10).
-  assert.ok(g.limitNotes.some((n) => /With spiralEnds the wall climbs to the rim/.test(n) && /up to seven/.test(n) && /by up to one layer/.test(n)));
-  assert.ok(g.limitNotes.some((n) => /With spiralEnds, near the rim the print climbs past toMm by up to a layer/.test(n)));
-  assert.ok(g.limitNotes.some((n) => /layers\.seam\.style planar, the standard/.test(n) && /level at its own top/.test(n) && /stops 2 bead widths before the seam \(with two walls, its inner loop\)\./.test(n)));
+  // And that the layers under the rim climb past their own top (D113, guide version 9).
+  assert.ok(g.limitNotes.some((n) => /Under the rim the wall climbs to it/.test(n) && /up to seven/.test(n) && /by up to one layer/.test(n)));
+  assert.ok(g.limitNotes.some((n) => /print climbs past toMm by up to a layer/.test(n)));
   assert.ok(g.howToWork.some((l) => l.includes('notes')) && g.howToWork.some((l) => l.includes('without a base')));
 });
 // D116, issue #21: how an AI writes a Morph map of its own, and the guide's own example is one.
