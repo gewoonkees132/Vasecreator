@@ -79,7 +79,19 @@ npx wrangler dev -c wrangler.production.jsonc --port 8788 --env-file <path to ba
 node check.mjs http://localhost:8788 --address-only --bases ,/v2    # in Git Bash, MSYS_NO_PATHCONV=1 first
 ```
 
-Deploying it happens only with the owner's yes. After a deploy, `node check.mjs https://vasecreator.com/v2 --address-only` must pass, and `https://vasecreator.com/` and `/v2/` must answer as before.
+**A merge to `main` deploys it (since 2026-12-17).** Cloudflare's Workers Builds is connected to the repository (C109), so every push to `main` deploys the Worker. Changing anything the Worker bundles (`server/`, `core/`, `store/link.js`, the two library files) and merging it to `main` now means deploying it. The settings, in Cloudflare's dashboard under the Worker `vasecreator-ai`, *Settings*, *Builds*:
+
+- Repository: `github.com/gewoonkees132/Vasecreator`. Production branch: `main`. Builds for preview branches: off.
+- Root directory: `server`. Build command: empty. Deploy command: `npx wrangler deploy -c wrangler.production.jsonc`.
+- Build watch paths: include `*`, exclude empty, since the Worker bundles `core/`, `store/` and `library/` from outside `server/`.
+- API token: "Vasecreator-ai build token", made by Cloudflare. Its value is written nowhere.
+- No build variables, no deploy hooks, and the build cache is off.
+
+Each push to `main` gets a check run on its commit from Cloudflare's app (`cloudflare-workers-and-pages`), beside the one named "Cloudflare Pages" for the site. Wait for it to succeed. After each deploy, `node check.mjs https://vasecreator.com/v2 --address-only` must still pass, and `https://vasecreator.com/` and `/v2/` must answer as before.
+
+A deploy by hand (`npx wrangler deploy -c wrangler.production.jsonc`) is now only a fallback, for when a build fails or Workers Builds is off, and only with the owner's yes.
+
+**Do not merge a pull request from Cloudflare that renames `wrangler.jsonc`.** The dashboard's banner suggests `"name": "vasecreator-ai"` in `server/wrangler.jsonc` and says it will open a pull request for it after a build. That is wrong here: `wrangler.jsonc` is the preview (`vasecreator-ai-preview`). The builds use `wrangler.production.jsonc`, whose name already matches.
 
 ## The free plan's daily allowance
 
