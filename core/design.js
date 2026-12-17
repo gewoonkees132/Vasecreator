@@ -631,32 +631,6 @@ export function setHeight(d, mm) {
 }
 
 /**
- * Sets the layer height. The Pattern keeps its place on the pot (#44): From
- * takes the wall layer that starts nearest where From's layer started, To
- * the one that ends nearest where To's layer ended, and a Pattern that
- * started at the first wall layer or ran to the top still does. The base
- * keeps its layers. The place is the one the Pattern has on `was`: d itself,
- * or the design before the layer height began to change, so changing it a
- * step at a time keeps the Pattern where it was, not where the last step
- * put it.
- * @param {object} d @param {number} mm @param {object} [was]
- */
-export function setLayerHeight(d, mm, was = d) {
-  const p = was.pattern;
-  const h = was.layers.layerHeightMm;
-  const { base, wall } = layerCounts(was);
-  d.layers.layerHeightMm = num(mm, d.layers.layerHeightMm, LIMITS.layerHeightMm);
-  if (p && d.pattern) {
-    // The new layers' boundary nearest the old layers' boundary n, both counted from the foot.
-    const nearest = (n) => Math.round((n * h) / d.layers.layerHeightMm);
-    const now = layerCounts(d);
-    d.pattern.fromLayer = p.fromLayer > 1 ? nearest(base + p.fromLayer - 1) - now.base + 1 : 1;
-    d.pattern.toLayer = p.toLayer < wall ? nearest(base + p.toLayer) - now.base : now.wall;
-  }
-  clampRanges(d);
-}
-
-/**
  * Widest radius of the evaluated profile curve (not just of the knots: a
  * smooth curve can bulge past them).
  * @param {object} d @returns {number} mm

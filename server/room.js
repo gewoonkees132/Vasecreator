@@ -6,7 +6,7 @@
 // it was. Every op also says what happened as events, which the room object
 // passes on to the browsers that have the pot open.
 
-import { cloneDesign, compactDesign, controlSize, normaliseDesign, setHeight, setLayerHeight } from '../core/design.js';
+import { cloneDesign, compactDesign, controlSize, normaliseDesign, setHeight } from '../core/design.js';
 import { correctionText, normaliseDesignReport } from '../core/corrections.js';
 import { changedParts, describeChange } from '../core/changes.js';
 import { computePreview } from '../core/engine.js';
@@ -93,8 +93,7 @@ const POT_STAND_IN = 'three-quarter';
 const POT_NOTE = 'No browser has this pot open, so this is the three-quarter view Vasecreator draws itself.';
 const POT_NOTE_OPEN = 'The 3D picture could not be made just now, so this is the three-quarter view Vasecreator draws itself.';
 const NO_PATTERN_NOTE = 'This pot has no Pattern yet.';
-// What goes back through its control's own function when the Pattern stays, so it keeps its place (C45, #44).
-const REFITS = new Map([['form.height', setHeight], ['layers.layerHeightMm', setLayerHeight]]);
+const HEIGHT = 'form.height';
 // The parents that are null when off have no field of their own in the catalogue.
 const PARENT_LABELS = { pattern: 'Pattern', 'form.morph': 'Morph' };
 
@@ -528,8 +527,8 @@ function labelOf(path) {
 
 // A step's fields taken back (C69): each field it set goes back to what it was, unless another
 // hand set it since; that one stays and is named in `kept`. `wants` picks the paths. With
-// `refit`, a height or a layer height that goes back goes through setHeight or setLayerHeight
-// first, so a Pattern that stays keeps its place on the pot (C45, #44).
+// `refit`, a height that goes back goes through setHeight first, so a Pattern that stays keeps
+// its place on the pot (C45).
 function takeBack(current, target, wants, refit) {
   const back = cloneDesign(current);
   const kept = [];
@@ -537,16 +536,17 @@ function takeBack(current, target, wants, refit) {
   for (const entry of leafDiff(target.before, target.after)) {
     if (!wants(entry.path)) continue;
     const now = valueAt(current, entry.path);
-    // A Pattern the step added has the range an earlier undo of the shape or the layers re-fitted it to; that is still the step's own.
+    // A Pattern the step added has the range an earlier undo of the shape re-fitted it to; that is still the step's own.
     const made = entry.path === 'pattern' && isObject(entry.made) && target.refit ? { ...entry.made, ...target.refit } : entry.made;
     if (same(now, made)) going.push(entry);
     else if (!same(now, entry.was) && !kept.includes(labelOf(entry.path))) kept.push(labelOf(entry.path));
   }
-  const refits = refit ? going.filter((entry) => REFITS.has(entry.path) && finite(entry.was)) : [];
-  for (const { path, was } of refits) REFITS.get(path)(back, was);
+  const height = going.find((entry) => entry.path === HEIGHT);
+  const refitted = Boolean(refit && height && finite(height.was));
+  if (refitted) setHeight(back, height.was);
   for (const { path, was } of going) setAt(back, path, structuredClone(was));
   const design = normaliseDesign(back);
-  if (refits.length && design.pattern) target.refit = { fromLayer: design.pattern.fromLayer, toLayer: design.pattern.toLayer };
+  if (refitted && design.pattern) target.refit = { fromLayer: design.pattern.fromLayer, toLayer: design.pattern.toLayer };
   return { design, kept };
 }
 
