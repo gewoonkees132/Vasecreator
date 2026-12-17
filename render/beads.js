@@ -111,7 +111,7 @@ attribute vec3 aEnd;
 attribute vec3 aNext;
 attribute vec3 aKinds;   // kind of the previous, this and the next segment (0 = no bead)
 attribute float aIssue;  // issue bits of the bead ending at aEnd
-attribute float aHeight; // height of the bead ending at aEnd (mm): the layer, or less where it grows or thins (D113, D129)
+attribute float aHeight; // height of the bead ending at aEnd (mm): the layer, or less where it grows or thins (D113)
 uniform vec2 uBead;      // bead width, drawn layer height (mm)
 uniform vec2 uHalfPx;    // half the size of the final image, px (NDC to pixels)
 uniform int uMask;
@@ -194,9 +194,8 @@ vec3 bdUp = cross( bdSide, bdF );
 vec3 bdNSide = bdSideOf( bdTan );
 vec3 bdNUp = cross( bdNSide, bdTan );
 // z is the top of the bead, so its centre is half the bead's height lower.
-// The first wall layer's bead grows from nothing (with Planar over its ramp,
-// D129) and with Spiral ends the top layer's thins to nothing (D113); a
-// sliver is kept so the shape never folds flat.
+// The first wall layer's bead grows from nothing and the top layer's thins
+// to nothing (D113); a sliver is kept so the shape never folds flat.
 float bdLayer = uBead.y / ${HEIGHT_OVERLAP.toFixed(3)};
 float bdHt = max( aHeight, 0.02 * bdLayer );
 vec2 bdSize = vec2( uBead.x, bdHt * ${HEIGHT_OVERLAP.toFixed(3)} );
@@ -275,8 +274,7 @@ const FRAG_OCCLUSION = /* glsl */`
  * @property {Uint8Array} kinds        per point: kind of the move ending there (0 = no bead)
  * @property {Uint8Array} issues       per point: ISSUE bits of the bead ending there
  * @property {Float32Array} [heights]  per point: height of the bead ending there, mm (0 = no bead);
- *   the layer height but on the first wall layer, whose bead grows (with Planar over its ramp, D129), and with
- *   Spiral ends the top one, whose bead thins (D113)
+ *   the layer height but on the first wall layer, whose bead grows, and the top one, whose bead thins (D113)
  * @property {number} beadWidthMm
  * @property {number} layerHeightMm
  * @property {{ min: number[], max: number[] }} bounds  centreline bounds

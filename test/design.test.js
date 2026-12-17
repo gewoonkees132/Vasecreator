@@ -26,24 +26,6 @@ test('normalising a preset keeps it as it is', () => {
   }
 });
 
-test('version 8: a new pot, every preset and every saved design open with Seam style Planar, and Spiral ends is kept (D129, #43)', () => {
-  assert.equal(DESIGN_VERSION, 8);
-  assert.equal(defaultDesign().layers.seam.style, 'planar');
-  for (const p of presets) {
-    assert.equal(p.layers.seam.style, 'planar', p.meta.name);
-    // As saved before version 8, which names no seam style.
-    const saved = structuredClone(p);
-    saved.version = 7;
-    delete saved.layers.seam.style;
-    const n = normaliseDesign(saved);
-    assert.equal(n.layers.seam.style, 'planar', p.meta.name);
-    assert.equal(n.version, DESIGN_VERSION);
-    const spiral = normaliseDesign({ ...saved, version: 8, layers: { ...saved.layers, seam: { ...saved.layers.seam, style: 'spiralEnds' } } });
-    assert.equal(spiral.layers.seam.style, 'spiralEnds', p.meta.name);
-  }
-  assert.equal(normaliseDesign({ layers: { seam: { style: 'vase' } } }).layers.seam.style, 'planar');
-});
-
 test('normalise fills missing fields and never throws on them', () => {
   const n = normaliseDesign({});
   assert.equal(n.form.height, 170);

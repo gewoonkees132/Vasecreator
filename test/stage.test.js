@@ -270,21 +270,6 @@ test('dock: depth follows width while locked', () => {
   assert.equal(depth.dial(state(d, { sizeLocked: false })).disabled, false);
 });
 
-test('dock: Seam style is Planar or Spiral ends, after the seam ramp (D129)', () => {
-  const style = DOCK_TOOLS.layers.find((t) => t.id === 'style');
-  const d = normaliseDesign(presets[0]);
-  const layers = ids(toolsFor('layers', state(d, { step: 'layers' })));
-  assert.equal(layers.indexOf('style'), layers.indexOf('ramp') + 1);
-  assert.equal(style.current(state(d)), 'planar');
-  assert.equal(style.value(state(d)), 'Planar');
-  assert.equal(style.note(state(d)), 'Every layer level, with a ramp at the seam');
-  style.choose(d, 'spiralEnds');
-  assert.equal(d.layers.seam.style, 'spiralEnds');
-  assert.equal(style.value(state(d)), 'Spiral ends');
-  assert.equal(style.note(state(d)), 'The first and last layers climb the whole lap, as a slicer’s vase mode does');
-  assert.equal(style.label('spiralEnds'), 'Seam style');
-});
-
 // ---------- Pattern actions (shared by the sheet and the carousel) ----------
 
 test('shapeOnly keeps the whole form, the Morph included, and leaves out only the Pattern', () => {

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computePreview, computePrint, emitGcode } from '../core/engine.js';
 import { defaultDesign } from '../core/design.js';
-import { cylinder, library, presets, spiralEnds } from './support/fixtures.js';
+import { cylinder, library, presets } from './support/fixtures.js';
 
 test('computePreview returns the PreviewResult contract', () => {
   const r = computePreview(defaultDesign(), { library });
@@ -14,20 +14,15 @@ test('computePreview returns the PreviewResult contract', () => {
   assert.equal(r.positions.length, 3 * r.pointCount);
   assert.equal(r.kinds.length, r.pointCount);
   assert.equal(r.issues.length, r.pointCount);
-  // Each bead's height: with Planar, the standard (D129), a full layer but
-  // over the first wall layer's ramp, where it grows from nothing. With
-  // Spiral ends (D113) a full layer on the body, less on the growing and the
-  // thinning bead, and on the laps that catch up with the ramp and under the
-  // rim as high as the gap under them, about 1 + 1/6 layers (CLIMB_LAYERS is
-  // six; 5.84 mm here).
+  // Each bead's height (D113): a full layer on the body, less on the growing
+  // and the thinning bead, and on the laps that catch up with the ramp and
+  // under the rim as high as the gap under them, about 1 + 1/6 layers
+  // (CLIMB_LAYERS is six; 5.84 mm here).
   assert.ok(r.heights instanceof Float32Array);
   assert.equal(r.heights.length, r.pointCount);
-  assert.ok(r.heights.every((v, p) => (r.kinds[p] === 0 ? v === 0 : v > 0 && v <= 5 + 1e-5)));
-  assert.ok(r.heights.some((v) => v > 0 && v < 2.5), 'the first wall layer\'s ramp is thinner than a layer');
-  const spiral = computePreview(spiralEnds(defaultDesign()), { library });
-  assert.ok(spiral.heights.every((v, p) => (spiral.kinds[p] === 0 ? v === 0 : v > 0 && v <= 6 + 1e-5)));
-  assert.ok(spiral.heights.some((v) => v > 0 && v < 2.5), 'the growing and the thinning bead are thinner than a layer');
-  assert.ok(spiral.heights.some((v) => v > 5.75), 'the catch-up laps lay more than a layer');
+  assert.ok(r.heights.every((v, p) => (r.kinds[p] === 0 ? v === 0 : v > 0 && v <= 6 + 1e-5)));
+  assert.ok(r.heights.some((v) => v > 0 && v < 2.5), 'the growing and the thinning bead are thinner than a layer');
+  assert.ok(r.heights.some((v) => v > 5.75), 'the catch-up laps lay more than a layer');
   // The standard layer (D62): 170 mm in 34 layers of 5 mm, and no base (#13).
   assert.equal(r.seamLine.length, 3 * 34);
   // Each layer's first point, and the point count after the last.
