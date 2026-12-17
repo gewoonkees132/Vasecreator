@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyPatch, leafDiff } from '../core/patch.js';
-import { LIMITS, defaultDesign, designsEqual, normaliseDesign, setHeight, setWidth } from '../core/design.js';
+import { LIMITS, defaultDesign, designsEqual, normaliseDesign, setHeight, setLayerHeight, setWidth } from '../core/design.js';
 import { defaultPatternRange, newPattern } from '../core/layer-pattern.js';
 import { FACETS_DEFAULTS, FACETS_MAP, MORPH_START_STRENGTH_MM, newMorph } from '../core/morph.js';
 
@@ -22,6 +22,19 @@ test('a height alone behaves like the Height control', () => {
   assert.ok(designsEqual(out.design, normaliseDesign(e)));
   assert.deepEqual(out.corrections, []);
   assert.deepEqual(applyPatch(d, { form: { height: 5000 } }).corrections.map((c) => [c.path, c.made, c.reason]), [['form.height', 3000, 'at most 3000 mm']]);
+});
+test('a layer height alone behaves like the Layer height control: the Pattern stays where it is (#44)', () => {
+  const d = knit();
+  const e = structuredClone(d); setLayerHeight(e, 2.5);
+  const out = applyPatch(d, { layers: { layerHeightMm: 2.5 } });
+  assert.ok(designsEqual(out.design, normaliseDesign(e)));
+  // Layers 3 to 32 at 5 mm and 5 to 64 at 2.5 mm both cover 10–160 mm.
+  assert.deepEqual([out.design.pattern.fromLayer, out.design.pattern.toLayer], [5, 64]);
+  assert.deepEqual(out.corrections, []);
+  const f = structuredClone(d); setLayerHeight(f, 30);
+  const most = applyPatch(d, { layers: { layerHeightMm: 30 } });
+  assert.ok(designsEqual(most.design, normaliseDesign(f)));
+  assert.deepEqual(most.corrections.map((c) => [c.path, c.made, c.reason]), [['layers.layerHeightMm', 25, 'at most 25 mm']]);
 });
 test('a size uses the Width and Depth controls', () => {
   const d = normaliseDesign(defaultDesign());

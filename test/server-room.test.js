@@ -355,6 +355,19 @@ test('undo on a part takes back that part, and the Pattern\'s range follows the 
   // The AI's own undo has nothing left of that burst to take back.
   assert.equal(runOp(pattern.state, 'undo', AI, env(1_005_000)).answer.why, 'none');
 });
+test('the AI\'s layer height keeps the Pattern where it is, and so does undoing it alone (C45, #44)', () => {
+  let s = start();
+  s = change(s, AI, { pattern: { drawing: 'lib:knit@1', fromLayer: 10, toLayer: 25 } }, 1_001_000, { done: true }).state;
+  s = change(s, AI, { layers: { layerHeightMm: 2.5 } }, 1_002_000, { done: true }).state;
+  // Layers 10 to 25 at 5 mm and 19 to 50 at 2.5 mm both cover 45–125 mm.
+  assert.deepEqual([s.design.pattern.fromLayer, s.design.pattern.toLayer], [19, 50]);
+  const burst = s.steps.at(-1);
+  assert.deepEqual(burst.parts, ['pattern', 'layers']);
+  const u = runOp(s, 'undoStep', { ...ME, step: burst.id, parts: ['layers'] }, env(1_003_000));
+  const d = u.state.design;
+  assert.deepEqual([d.layers.layerHeightMm, d.pattern.fromLayer, d.pattern.toLayer], [5, 10, 25]);
+  assert.deepEqual(u.state.steps.at(-1).parts, ['pattern', 'layers']);   // the range was re-fitted, and the step says so
+});
 test('undo of a whole step, without parts, takes every part back and names them', () => {
   let s = start();
   const before = s.design;

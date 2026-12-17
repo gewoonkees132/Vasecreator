@@ -149,8 +149,9 @@ function markCurvature(tp, limit) {
 
 // The seam (D121): where each wall layer starts. A move without clay there
 // that climbs more than half a layer is a step, which a person sees as a
-// fault; since D113 only a pot too short for the climb to reach its level
-// rim has one, at the top layer's seam. A seam that moves along the wall by
+// fault; with Planar (D129) no pot has one, and with Spiral ends (D113) only
+// a pot too short for the climb to reach its level rim, at the top layer's
+// seam. A seam that moves along the wall by
 // more than a bead width from the seam of the layer below leaves the layer's
 // start beside the layer below's instead of on it. The move is read where
 // the layer below's beads lie under the layer's own: along the outline,
