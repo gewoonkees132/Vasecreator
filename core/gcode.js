@@ -100,8 +100,9 @@ export function validateTemplates(printer) {
 /**
  * How much clay the bead ending at point p gets, as a share of a full bead:
  * `baseFlow` for the base infill, and the bead's height over the layer
- * height where it is lower than a layer (the growing and thinning bead,
- * D113), as a slicer's vase mode does.
+ * height where it is lower than a layer: with Planar over the first wall
+ * layer's ramp alone (D129), with Spiral ends on the growing and thinning
+ * bead (D113), as a slicer's vase mode does.
  */
 function flowAt(tp, p, h, baseFlow) {
   if (tp.kinds[p] === KIND.base) return baseFlow;
@@ -497,14 +498,14 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
     if (onProgress) onProgress((k + 1) / L);
   }
 
-  // End: wipe along the start of the last layer without clay, lift, template.
+  // End: wipe without clay at the height the path ended, first along the
+  // path Planar's top layer stopped short of (tp.stopTail, D129), then along
+  // the start of the last layer, `end.wipeMm` in all; lift, template.
   lines.push(';TYPE:END');
   if (end.wipeMm > 0 && L > 0) {
     let left = end.wipeMm;
     const z = cz;
-    for (let p = layerStarts[L - 1] + 1; p < layerStarts[L] && left > 1e-9; p++) {
-      const x = path[3 * p];
-      const y = path[3 * p + 1];
+    const wipeTo = (x, y) => {
       const dx = x - cx;
       const dy = y - cy;
       const d = Math.sqrt(dx * dx + dy * dy);
@@ -516,7 +517,10 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
         move(cx + dx * t, cy + dy * t, z, KIND.none, speeds.wallMmS);
         left = 0;
       }
-    }
+    };
+    const tail = tp.stopTail;
+    for (let k = 0; k < tail.length && left > 1e-9; k += 3) wipeTo(tail[k], tail[k + 1]);
+    for (let p = layerStarts[L - 1] + 1; p < layerStarts[L] && left > 1e-9; p++) wipeTo(path[3 * p], path[3 * p + 1]);
   }
   if (end.liftMm > 0) move(cx, cy, cz + end.liftMm, KIND.none, speeds.zMmS);
   expand('end', { ...common, layer_z: f3(L > 0 ? layerTops[L - 1] : 0) });

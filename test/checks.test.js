@@ -7,7 +7,7 @@ import { KIND, buildToolpath } from '../core/toolpath.js';
 import { defaultPrinter } from '../core/printer.js';
 import { setLayerPattern } from '../ui/pattern-actions.js';
 import { shapeOnly } from '../ui/steps.js';
-import { TILES, cylinder, library, linearDesign, presets, withPattern } from './support/fixtures.js';
+import { TILES, cylinder, library, linearDesign, presets, spiralEnds, withPattern } from './support/fixtures.js';
 
 // A crisp zigzag half a bead apart and a quarter bead deep: the tightest
 // corner the Pattern makes, a circle of half a bead (1.5 mm) through three nodes.
@@ -160,7 +160,9 @@ function twistedSeam(position = 'fixed') {
 }
 
 test('the seam warning: a step straight up of more than half a layer, or a shift of more than a bead width (D121)', () => {
-  const step = computePreview(shortPot(), { library });
+  // With Spiral ends the short pot's climb falls short of the rim (D113); with Planar no seam steps up (D129).
+  assert.equal(warning(computePreview(shortPot(), { library }), 'seam'), undefined);
+  const step = computePreview(spiralEnds(shortPot()), { library });
   const stepWarning = warning(step, 'seam');
   assert.ok(stepWarning, 'a seam that steps up five sixths of a layer is a warning');
   assert.equal(stepWarning.severity, 'warning');
@@ -506,13 +508,14 @@ test('a point that lays no clay ends a free run (D115, review round 2 of #26)', 
   // end of the lap, short of 24 mm (3 w); the step ends the run there. Carried
   // over the step into the top layer (before review round 2) it went on to
   // that layer's first bead, nine beads flagged and "Pattern bridges between
-  // 15 and 20 mm".
+  // 15 and 20 mm". With Spiral ends (D113): with Planar the top layer climbs
+  // over its ramp, with no step (D129).
   const [r, D, w, h, N] = [40.74, 10.66, 8, 5, 64];
   const d = cylinder({ height: 20, radius: r, baseLayers: 0 });
   d.layers.beadWidthMm = w;
   d.layers.layerHeightMm = h;
   d.finish.wallSpacingMm = 0.9 * w;
-  d.layers.seam = { position: 'fixed', angleDeg: 0, rampPoints: 2 };
+  d.layers.seam = { position: 'fixed', angleDeg: 0, rampPoints: 2, style: 'spiralEnds' };
   const cells = Array.from({ length: N }, (_, c) => (c >= N - 6 || c === 0 ? '-' : '+')).join('');
   const n = normaliseDesign(withPattern(d, { kind: 'bitmap', columns: N, rows: 1, cells }, {
     depthMm: D / 2, density: { by: 'points', spacingMm: w, points: N }, sits: 'inset', fromLayer: 3, toLayer: 3,
@@ -587,9 +590,10 @@ test('with two walls a free run goes on along the path as laid: through the conn
   // 17.86 mm to the inner loop, which lies on the inner loop below: free for
   // (10.66 − 5.6) / 10.66 of it. One run of 30.67 mm, a bridge, on the
   // stretch's beads and the connector. Ended at the outer loop's end (before
-  // review round 2) it was 22.19 mm and nothing warned, as at 18–27°.
+  // review round 2) it was 22.19 mm and nothing warned, as at 18–27°. With
+  // Spiral ends (D113), as worked out.
   for (const innerWall of ['followPattern', 'smooth']) {
-    const n = seamScanPot(21, 2, innerWall);
+    const n = spiralEnds(seamScanPot(21, 2, innerWall));
     const w = n.layers.beadWidthMm;
     const tp = buildToolpath(n, library, { walls: 2 });
     const runs = freeRuns(tp, n).filter((x) => x.length > 3 * w);
@@ -816,8 +820,10 @@ test('with two walls on the bed the preview reads no clay where the print lays n
       pattern: { drawing: 'lib:herringbone@1', depthMm: 5.33, density: { by: 'spacing', spacingMm: 21.4, points: 96 }, fromLayer: 1, toLayer: 19 },
     }), 'Pattern bridges between 60 and 72 mm'],
   ]) {
-    assert.equal(warning(computePrint(n, { library }), 'support')?.message, want, `${name}, the print`);
-    assert.equal(warning(computePreview(n, { library }), 'support')?.message, want, `${name}, the preview`);
+    // As found, with Spiral ends (D113); with Planar (D129) the two agree too.
+    assert.equal(warning(computePrint(spiralEnds(n), { library }), 'support')?.message, want, `${name}, the print`);
+    assert.equal(warning(computePreview(spiralEnds(n), { library }), 'support')?.message, want, `${name}, the preview`);
+    assert.equal(warning(computePreview(n, { library }), 'support')?.message, warning(computePrint(n, { library }), 'support')?.message, `${name}, Planar`);
   }
 });
 
@@ -828,18 +834,22 @@ test('with two walls the preview names the heights the print does where a run en
   // (270 mm), where it ends. The print flags those beads and names both
   // heights. The preview lays one wall and reads those beads where the
   // print lays them, but has no bead of its own there to flag, so it named
-  // only 263 mm. Both warn either way.
-  const n = fuzzPot({
+  // only 263 mm. Both warn either way. With Spiral ends, as found (D113);
+  // with Planar (D129) neither warns.
+  const pot = fuzzPot({
     height: 288, radii: [91.8, 58.5, 84.4, 86.9, 91.2, 42.8], twist: 286,
     w: 12, h: 7.5, spacing: 10.8, seam: { rampPoints: 2, position: 'fixed', angleDeg: 89 }, base: 0, walls: 2, innerWall: 'followPattern',
     pattern: { drawing: 'lib:seed@1', depthMm: 8, density: { by: 'spacing', spacingMm: 12, points: 96 }, fromLayer: 1, toLayer: 37 },
   });
+  const n = spiralEnds(pot);
   const tp = buildToolpath(n, library, { walls: 2 });
   const layers = new Set(supportBeads(tp).map((p) => tp.layerOf[p]));
   assert.ok(layers.has(34) && layers.has(35), [...layers].join(', '));
   const want = 'Pattern bridges between 263 and 270 mm';
   assert.equal(warning(computePrint(n, { library }), 'support')?.message, want, 'the print');
   assert.equal(warning(computePreview(n, { library }), 'support')?.message, want, 'the preview');
+  assert.equal(warning(computePrint(pot, { library }), 'support'), undefined, 'Planar, the print');
+  assert.equal(warning(computePreview(pot, { library }), 'support'), undefined, 'Planar, the preview');
 });
 
 test('warnings and refills give layer tops, (i + 1)·h, however the bead climbs to the rim (D113)', () => {
