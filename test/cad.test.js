@@ -8,7 +8,7 @@ import { newPattern } from '../core/layer-pattern.js';
 import { writeDxf, buildSolid, writeStl, STL_HEADER } from '../core/cad.js';
 import { exportCad } from '../core/engine.js';
 import { CAD_HINT } from '../ui/print.js';
-import { library, presets, cylinder, withPattern, TILES } from './support/fixtures.js';
+import { library, presets, cylinder, spiralEnds, withPattern, TILES } from './support/fixtures.js';
 
 // ---------- DXF ----------
 
@@ -367,6 +367,10 @@ function innerSkinFollowsToolpath(design) {
   const p = mesh.positions;
   let worst = 0;
   for (let i = 0; i < tp.layerZ.length; i++) {
+    // With Planar the top layer's inner loop stops before its seam (D129):
+    // it is read open, and the skin over the gap, whose nearest place is an
+    // end of the loop, is not.
+    const open = tp.model.planar && i === tp.layerZ.length - 1;
     const wall = [];
     // The top layer has no inner loop of its own when the layer under it ends
     // at the rim (D113): that layer's inner loop is the top of the inner wall.
@@ -383,14 +387,16 @@ function innerSkinFollowsToolpath(design) {
       const y = p[3 * (start + j) + 1];
       let near = Infinity;
       let nearR = Infinity;
-      for (let s = 0; s < wall.length; s++) {
+      let gap = false;
+      for (let s = 0; s < wall.length - (open ? 1 : 0); s++) {
         const [ax, ay] = wall[s];
         const [bx, by] = wall[(s + 1) % wall.length];
         const dx = bx - ax, dy = by - ay;
         const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
         const d = Math.hypot(x - ax - t * dx, y - ay - t * dy);
-        if (d < near) [near, nearR] = [d, Math.hypot(ax + t * dx, ay + t * dy)];
+        if (d < near) [near, nearR, gap] = [d, Math.hypot(ax + t * dx, ay + t * dy), open && ((s === 0 && t === 0) || (s === wall.length - 2 && t === 1))];
       }
+      if (gap) continue;
       // Inside the inner wall, not outside it: nearer the axis than the wall's nearest point
       // (the point itself: a wall that follows the Pattern has deeper points close by).
       assert.ok(Math.hypot(x, y) < nearR, `${design.finish.innerWall}, layer ${i}: the inner skin lies outside the toolpath's inner wall`);
@@ -400,21 +406,22 @@ function innerSkinFollowsToolpath(design) {
   }
 }
 
-test("solid: two smooth walls, the inner skin follows the toolpath's inner wall where a Pattern starts and ends", () => {
+test("solid: two smooth walls, the inner skin follows the toolpath's inner wall where a Pattern starts and ends, with either seam style", () => {
   // The toolpath and the solid take each layer's inner wall from one place
   // (D123): at every layer top the inner skin is half a bead inside it.
   const d = withStarter(presets[0], 'lib:rib-1x1@1');
   d.finish.walls = 2;
   d.finish.innerWall = 'smooth';
   innerSkinFollowsToolpath(normaliseDesign(d));
+  innerSkinFollowsToolpath(normaliseDesign(spiralEnds(d)));
 });
 
 // The audit of 2026-12-04: since D113 the top layer has no inner loop of its own, and the highest
 // one, the layer under it, keeps behind the deeper of its own row and the top's (besideAbove). The
 // solid's top ring read the top's row alone: on the Classic vase with Knit up to the rim, 3 mm off
 // the ring under it, though both stand at that one inner loop.
-test("solid: two walls that follow the Pattern, the top ring's inner skin is the highest inner loop's (D113)", () => {
-  const d = withStarter(presets[0], 'lib:knit@1');
+test("solid: two walls that follow the Pattern, with Spiral ends the top ring's inner skin is the highest inner loop's (D113)", () => {
+  const d = withStarter(spiralEnds(presets[0]), 'lib:knit@1');
   d.pattern.fromLayer = 20;
   d.pattern.toLayer = 34;
   d.finish.walls = 2;

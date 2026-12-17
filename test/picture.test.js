@@ -10,7 +10,7 @@ import { newPattern } from '../core/layer-pattern.js';
 import { newMorph } from '../core/morph.js';
 import { gridOf, recipeOf } from '../core/bitmap.js';
 import { readRecipe } from '../core/patterns.js';
-import { library, presets } from './support/fixtures.js';
+import { library, presets, spiralEnds } from './support/fixtures.js';
 
 const VIEWS = Object.keys(POT_VIEWS);
 const PAPER = 226;
@@ -275,11 +275,11 @@ test('the notes and the warnings take their colours from the preview\'s own chec
 });
 
 test('a picture counts each point in the layer the toolpath laid it in, not by its height (D113)', () => {
-  // Under the rim a layer climbs past its own top, (k + 1)·h, by up to a
-  // layer: read by its height, 259 of the Classic vase's 2607 outer points
-  // (on layers 26 to 32, all of layer 32's) counted as the layer above, and
-  // a picture that keeps every few layers thinned by that.
-  const d = classic();
+  // With Spiral ends, under the rim a layer climbs past its own top, (k + 1)·h,
+  // by up to a layer: read by its height, 259 of the Classic vase's 2607 outer
+  // points (on layers 26 to 32, all of layer 32's) counted as the layer above,
+  // and a picture that keeps every few layers thinned by that.
+  const d = normaliseDesign(spiralEnds(presets[0]));
   const r = preview(d);
   const tp = buildToolpath(d, library, { walls: 1 });
   assert.equal(r.pointCount, tp.pointCount);
@@ -297,8 +297,8 @@ test('a thinned picture keeps every few layers by the layer the toolpath laid ea
   // counted down from the rim. Read by its height, a point under the rim
   // counted as the layer above, so the picture drew all of layer 598, which
   // it leaves out, and got parts of layers 592 to 597 the wrong way round:
-  // 257 points.
-  const d0 = structuredClone(presets[0]);
+  // 257 points. With Spiral ends (D113): with Planar no layer climbs past its top.
+  const d0 = spiralEnds(presets[0]);
   d0.form.height = 3000;
   const d = normaliseDesign(d0);
   const r = preview(d);

@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { leanLimitMm, normaliseDesign } from '../core/design.js';
-import { CLIMB_LAYERS, HOLD_SLACK_MM, KIND, buildToolpath, innerWallDepths, onBody } from '../core/toolpath.js';
+import { SEAM_STYLES, leanLimitMm, normaliseDesign } from '../core/design.js';
+import { CLIMB_LAYERS, HOLD_SLACK_MM, KIND, TOP_STOP_BEADS, buildToolpath, innerWallDepths, onBody } from '../core/toolpath.js';
 import { ISSUE } from '../core/checks.js';
 import { computePreview } from '../core/engine.js';
 import { newPattern } from '../core/layer-pattern.js';
-import { TILES, cylinder, distance, library, presets, withPattern } from './support/fixtures.js';
+import { TILES, cylinder, distance, library, presets, spiralEnds, withPattern } from './support/fixtures.js';
 
 // Designs with a Pattern (D37): a hidden seam, two walls that follow it, and a
 // fixed seam on a twisted pot, whose seam snaps from node to node.
@@ -67,8 +67,8 @@ for (const [name, d, walls = 1] of variants) {
   });
 }
 
-test('wall layers start where the layer below ended: the first climbs the whole lap, the body over the ramp points (D113)', () => {
-  const d = cylinder({ height: 30, radius: 40, baseLayers: 2 });
+test('with Spiral ends wall layers start where the layer below ended: the first climbs the whole lap, the body over the ramp points (D113)', () => {
+  const d = spiralEnds(cylinder({ height: 30, radius: 40, baseLayers: 2 }));
   const { design, tp } = build(d);
   const h = design.layers.layerHeightMm;
   const ramp = design.layers.seam.rampPoints;
@@ -103,9 +103,9 @@ test('wall layers start where the layer below ended: the first climbs the whole 
   }
 });
 
-test('the top layer is flat, so the rim is level (D68)', () => {
+test('with Spiral ends the top layer is flat, so the rim is level (D68)', () => {
   for (const preset of presets) {
-    const { tp } = build(structuredClone(preset));
+    const { tp } = build(spiralEnds(preset));
     const L = tp.layerZ.length;
     const zTop = tp.layerZ[L - 1];
     for (let p = tp.layerStarts[L - 1]; p < tp.layerStarts[L]; p++) {
@@ -319,9 +319,9 @@ const shortPots = [0, 2].flatMap((baseLayers) => [20, 25, 30, 35, 40, 45, 50].ma
   return [`a ${height} mm cylinder${baseLayers ? ' on a base of 2' : ''}`, d];
 }));
 
-test('a short pot: no bead has air under it, the rim is level, and only the top seam steps up, by what the climb could not reach (D113)', () => {
+test('with Spiral ends a short pot: no bead has air under it, the rim is level, and only the top seam steps up, by what the climb could not reach (D113)', () => {
   for (const [name, d] of shortPots) {
-    const { design, tp } = build(d);
+    const { design, tp } = build(spiralEnds(d));
     const h = design.layers.layerHeightMm;
     const L = tp.layerStarts.length - 1;
     const first = Math.max(tp.model.baseLayers, 1);
@@ -359,7 +359,7 @@ test('a short pot: no bead has air under it, the rim is level, and only the top 
   }
 });
 
-test('each preset with each starter, and four on a base: every outer bead sits about one layer height on the bead below (D113)', () => {
+test('with Spiral ends each preset with each starter, and four on a base: every outer bead sits about one layer height on the bead below (D113)', () => {
   // A Rib's range starts on the second lap that catches up with the ramp,
   // and its first row walks back a bead width to the Pattern's column (D65):
   // the next lap's ramp then lies a little further on than the one under it.
@@ -367,7 +367,7 @@ test('each preset with each starter, and four on a base: every outer bead sits a
   // the foot of the Petal bowl, the Oval flask and the Drape vase; with six
   // (1.17 h) it keeps under 1.21 h.
   for (const [name, d] of [...starterPots, ...starterPotsOnBase]) {
-    const { design, tp } = build(d);
+    const { design, tp } = build(spiralEnds(d));
     const h = design.layers.layerHeightMm;
     const gaps = outerGaps(tp, design.layers.beadWidthMm, true);
     assert.ok(gaps.length > 100, `${name}: ${gaps.length} beads read`);
@@ -375,8 +375,8 @@ test('each preset with each starter, and four on a base: every outer bead sits a
   }
 });
 
-test('no move straight up at the seam is larger than a quarter of a layer, on any wall layer (D113)', () => {
-  for (const [name, d, walls = 1] of everyPot) {
+test('no move straight up at the seam is larger than a quarter of a layer, on any wall layer, with either seam style (D113, D129)', () => {
+  for (const [name, d, walls = 1] of [...everyPot, ...everyPot.map(([n, e, k]) => [`${n} with Spiral ends`, spiralEnds(e), k])]) {
     const { design, tp } = build(d, walls);
     const h = design.layers.layerHeightMm;
     // Base layers are flat and climb with a no-clay step by design: they are not wall layers.
@@ -391,9 +391,9 @@ test('no move straight up at the seam is larger than a quarter of a layer, on an
   }
 });
 
-test('the rim stays level, and the first wall layer stands on the bed or the base with no gap under it (D113)', () => {
+test('with Spiral ends the rim stays level, and the first wall layer stands on the bed or the base with no gap under it (D113)', () => {
   for (const [name, d, walls = 1] of [...everyPot, ...shortPots]) {
-    const { design, tp } = build(d, walls);
+    const { design, tp } = build(spiralEnds(d), walls);
     const h = design.layers.layerHeightMm;
     const L = tp.layerStarts.length - 1;
     // The first wall layer above a flat one: the base's top, or the first layer on the bed.
@@ -427,13 +427,13 @@ test('the rim stays level, and the first wall layer stands on the bed or the bas
   }
 });
 
-test('off the wall\'s body every outer bead is as high as the gap under it, and on it a full layer (D113)', () => {
+test('with Spiral ends off the wall\'s body every outer bead is as high as the gap under it, and on it a full layer (D113)', () => {
   // The growing bead, the laps that catch up with the ramp (and the body's
   // first, over the last of them), the laps under the rim and the thinning
   // bead: each bead's height against the gap at its move's two ends, read
   // off the layer below's path at the same angle round the axis (outerGaps).
   for (const [name, d, walls = 1] of [...gapCases, ...slantCases, ...starterPots, ...presets.map((p) => [p.meta.name, p, 2])]) {
-    const { design, tp } = build(d, walls);
+    const { design, tp } = build(spiralEnds(d), walls);
     const h = design.layers.layerHeightMm;
     const first = Math.max(tp.model.baseLayers, 1);
     const L = tp.layerStarts.length - 1;
@@ -458,9 +458,9 @@ test('off the wall\'s body every outer bead is as high as the gap under it, and 
   }
 });
 
-test('on the growing and the thinning bead, the bead is as high as the gap under its middle (D113)', () => {
+test('with Spiral ends on the growing and the thinning bead, the bead is as high as the gap under its middle (D113)', () => {
   for (const [name, d] of [...gapCases, ...slantCases, ...presets.map((p) => [p.meta.name, p])]) {
-    const { design, tp } = build(d);
+    const { design, tp } = build(spiralEnds(d));
     const h = design.layers.layerHeightMm;
     const w = design.layers.beadWidthMm;
     const L = tp.layerStarts.length - 1;
@@ -486,6 +486,149 @@ test('on the growing and the thinning bead, the bead is as high as the gap under
       }
     }
     assert.ok(read > 20, `${name}: ${read} beads read`);
+  }
+});
+
+// ---------- Planar, the standard seam style (D129) ----------
+
+const planarPots = [...everyPot, ...starterPotsOnBase, ...shortPots];
+
+test('with Planar every wall layer climbs one layer over its seam ramp, from its seam where the layer below ended, and is level at (i + 1)·h everywhere else (D129)', () => {
+  for (const [name, d, walls = 1] of planarPots) {
+    const { design, tp } = build(d, walls);
+    const h = design.layers.layerHeightMm;
+    const nb = tp.model.baseLayers;
+    const L = tp.layerZ.length;
+    for (let i = Math.max(nb, 1); i < L; i++) {
+      const top = (i + 1) * h;
+      assert.ok(Math.abs(tp.layerZ[i] - top) < 1e-9, `${name}, layer ${i}: its top is at ${tp.layerZ[i]}`);
+      // It starts on its seam marker (single floats), where the layer below ended, at that layer's top.
+      const s = 3 * (i - nb);
+      const end = tp.layerStarts[i] - 1;
+      assert.ok(Math.abs(tp.path[3 * end + 2] - i * h) < 1e-9, `${name}: layer ${i - 1} ends at ${tp.path[3 * end + 2]}`);
+      assert.ok(Math.abs(tp.seamLine[s + 2] - i * h) < 1e-4, `${name}, layer ${i}: its seam is at ${tp.seamLine[s + 2]}`);
+      const onSeam = (q) => Math.hypot(tp.path[3 * q] - tp.seamLine[s], tp.path[3 * q + 1] - tp.seamLine[s + 1]) < 1e-4;
+      assert.ok(onSeam(end) || onSeam(end + 1), `${name}, layer ${i}: it starts off its seam`);
+      // Its outer beads climb from there over the ramp alone, then lie at its top.
+      const zs = [];
+      for (let p = tp.layerStarts[i]; p < tp.layerStarts[i + 1]; p++) if (tp.kinds[p] === KIND.outer) zs.push(tp.path[3 * p + 2]);
+      let climbing = 0;
+      while (climbing < zs.length && zs[climbing] < top - 1e-9) climbing++;
+      for (let k = 0; k < climbing; k++) assert.ok(zs[k] >= (k ? zs[k - 1] : i * h) - 1e-12, `${name}, layer ${i}: the ramp drops at bead ${k}`);
+      for (let k = climbing; k < zs.length; k++) assert.ok(Math.abs(zs[k] - top) < 1e-9, `${name}, layer ${i}: bead ${k} of ${zs.length} at ${zs[k]}, not at its top`);
+      // The ramp is rampPoints points (D67), in a Pattern's range whole cells, at most half a lap.
+      const ramp = tp.model.pattern?.inRange(i) ? zs.length / 2 : design.layers.seam.rampPoints;
+      assert.ok(climbing <= ramp, `${name}, layer ${i}: ${climbing} beads climb, the ramp is ${ramp}`);
+    }
+  }
+});
+
+test('with Planar every wall bead is a full layer, but over the first wall layer\'s ramp, where it grows from nothing as high as the gap under it (D129)', () => {
+  for (const [name, d, walls = 1] of planarPots) {
+    const { design, tp } = build(d, walls);
+    const h = design.layers.layerHeightMm;
+    const first = Math.max(tp.model.baseLayers, 1);
+    let ramp = 0;
+    for (let p = tp.layerStarts[first]; p < tp.pointCount; p++) {
+      if (tp.kinds[p] === KIND.none) continue;
+      const z0 = tp.path[3 * p - 1];
+      if (tp.layerOf[p] === first && tp.kinds[p] === KIND.outer && z0 < (first + 1) * h - 1e-9) {
+        // The flat layer's top is first·h: the bead fills the gap under its middle.
+        const gap = (z0 + tp.path[3 * p + 2]) / 2 - first * h;
+        assert.ok(Math.abs(tp.heights[p] - gap) < 1e-9, `${name}, point ${p}: a bead ${(tp.heights[p] / h).toFixed(3)} h high in a gap of ${(gap / h).toFixed(3)} h`);
+        ramp += 1;
+      } else {
+        // A full layer, but for a float's last bit where a ramp reads 1 a hair short.
+        assert.ok(Math.abs(tp.heights[p] - h) < 1e-9, `${name}, layer ${tp.layerOf[p]}, point ${p} (kind ${tp.kinds[p]}): a bead ${tp.heights[p] / h} h high`);
+      }
+    }
+    assert.ok(ramp > 0, `${name}: no bead on the first wall layer's ramp`);
+  }
+});
+
+test('with Planar every full outer bead of each preset as shipped sits 0.89–1.06 layer heights on the bead below (D129)', () => {
+  // Read by angle round the axis, as with Spiral ends (D113): from 0.894 h
+  // on the Twisted column to 1.053 h on the Double gourd.
+  for (const preset of presets) {
+    const { design, tp } = build(preset);
+    const h = design.layers.layerHeightMm;
+    let full = 0;
+    for (const { gap, layer, p } of outerGaps(tp, design.layers.beadWidthMm, true)) {
+      if (tp.heights[p] !== h) continue;
+      assert.ok(gap > 0.89 * h && gap < 1.06 * h, `${preset.meta.name}, layer ${layer}, point ${p}: ${(gap / h).toFixed(3)} h`);
+      full += 1;
+    }
+    assert.ok(full > 2000, `${preset.meta.name}: ${full} full beads read`);
+  }
+});
+
+test('with Planar the top layer stops TOP_STOP_BEADS bead widths along the path before its seam, on its inner loop with two walls, and the rim is level (D129)', () => {
+  for (const [name, d, walls = 1] of [...variants, ...shortPots]) {
+    const { design, tp } = build(d, walls);
+    const w = design.layers.beadWidthMm;
+    const nb = tp.model.baseLayers;
+    const L = tp.layerZ.length;
+    const s = 3 * (L - 1 - nb);
+    const rim = L * design.layers.layerHeightMm;
+    const last = tp.pointCount - 1;
+    const stop = TOP_STOP_BEADS * w;
+    assert.equal(tp.layerOf[last], L - 1, name);
+    assert.ok(Math.abs(tp.path[3 * last + 2] - rim) < 1e-9, `${name}: the path ends ${(rim - tp.path[3 * last + 2]).toFixed(3)} mm under the rim`);
+    if (walls === 1) {
+      // The same loop laid whole, as the outer one of two walls: the path ends
+      // on its last point at least `stop` along it before the loop's end.
+      const whole = buildToolpath(normaliseDesign({ ...design, finish: { ...design.finish, walls: 2 } }), library, { walls: 1 });
+      assert.equal(tp.kinds[last], KIND.outer, name);
+      assert.deepEqual(tp.path.subarray(0, 3 * last + 3), whole.path.subarray(0, 3 * last + 3), name);
+      let left = 0;
+      for (let p = last + 1; p < whole.pointCount; p++) left += distance(whole.path, p, p - 1);
+      const move = distance(whole.path, last + 1, last);
+      assert.ok(left >= stop && left - move < stop, `${name}: it stops ${left.toFixed(2)} mm before its seam, the next move is ${move.toFixed(2)} mm`);
+      assert.deepEqual(tp.stopTail, whole.path.subarray(3 * last + 3), `${name}: the points it leaves out (tp.stopTail)`);
+    } else {
+      // The outer loop runs whole, round to its seam's angle; the inner loop
+      // runs level at the rim and stops before its start, a chord within a few
+      // per cent of the path along it on these pots, and short of one move more.
+      assert.equal(tp.kinds[last], KIND.inner, name);
+      let q = last;
+      while (tp.kinds[q] === KIND.inner) q--;
+      assert.equal(tp.kinds[q], KIND.connector, name);
+      const off = Math.atan2(tp.path[3 * q - 2], tp.path[3 * q - 3]) - Math.atan2(tp.seamLine[s + 1], tp.seamLine[s]);
+      assert.ok(Math.cos(off) > 1 - 1e-9, `${name}: the outer loop ends off its seam`);
+      let longest = 0;
+      for (let p = q + 1; p <= last; p++) {
+        assert.ok(Math.abs(tp.path[3 * p + 2] - rim) < 1e-9, `${name}: inner point ${p} is under the rim`);
+        longest = Math.max(longest, distance(tp.path, p, p - 1));
+      }
+      const chord = Math.hypot(tp.path[3 * last] - tp.path[3 * q], tp.path[3 * last + 1] - tp.path[3 * q + 1]);
+      assert.ok(chord >= 0.95 * stop && chord < stop + longest, `${name}: the inner loop stops ${chord.toFixed(2)} mm from its start`);
+      // The points it leaves out (tp.stopTail) run on level at the rim, round to the loop's start.
+      const tail = tp.stopTail;
+      assert.ok(tail.length > 0, name);
+      for (let k = 2; k < tail.length; k += 3) assert.ok(Math.abs(tail[k] - rim) < 1e-9, `${name}: the inner loop's rest is under the rim`);
+      assert.ok(Math.hypot(tail.at(-3) - tp.path[3 * q], tail.at(-2) - tp.path[3 * q + 1]) < 1e-9, `${name}: the inner loop's rest ends off its start`);
+    }
+  }
+});
+
+test('with Planar the seam lies on one line up the pot: fixed, following the twist, or hidden, as set (D129)', () => {
+  const TAU = 2 * Math.PI;
+  const turn = (a) => ((((a + Math.PI) % TAU) + TAU) % TAU) - Math.PI;
+  // A seam marker's angle round the axis less the twist up to its height.
+  const angles = (d) => {
+    const { tp } = build(d);
+    const at = [];
+    for (let k = 0; 3 * k < tp.seamLine.length; k++) {
+      const [x, y, z] = tp.seamLine.subarray(3 * k, 3 * k + 3);
+      at.push(turn(Math.atan2(y, x) - tp.model.twistPerMm * z));
+    }
+    return at;
+  };
+  // Fixed on the plain cylinder, following the Twisted column's 60°, hidden on the round Classic vase.
+  for (const [name, d] of [['plain cylinder', cylinder()], ['Twisted column', presets[1]], ['Classic vase', presets[0]]]) {
+    const at = angles(d);
+    assert.ok(at.length > 15, name);
+    for (const a of at) assert.ok(Math.abs(turn(a - at[0])) < 1e-6, `${name}: a seam ${(turn(a - at[0]) * 180 / Math.PI).toFixed(3)}° off the line`);
   }
 });
 
@@ -708,23 +851,26 @@ function outerBeside(tp, i) {
 // The Patterns a person starts with, and a row of "+" under a row of "-",
 // whose rows have different deepest grooves.
 const smoothWallPatterns = [...library.layerPatterns.map(({ id }) => id), 'user:tile'];
-function twoSmoothWalls(preset, drawing, rampPoints = preset.layers.seam.rampPoints) {
+function twoSmoothWalls(preset, drawing, rampPoints = preset.layers.seam.rampPoints, style = preset.layers.seam.style) {
   const d = normaliseDesign(structuredClone(preset));
   d.finish.walls = 2;
   d.finish.innerWall = 'smooth';
   d.layers.seam.rampPoints = rampPoints;
+  d.layers.seam.style = style;
   if (drawing === 'user:tile') d.assets = { 'user:tile': { kind: 'recipe', name: 'Rows', recipe: TILES.rows } };
   d.pattern = drawing ? newPattern(d, drawing) : null;
   return normaliseDesign(d);
 }
 
 // The presets' seam ramp of 4 points, and longer ones: a ramp's points from
-// the row below rise beside the inner loop further round (rampBeside).
-for (const preset of presets) for (const rampPoints of [preset.layers.seam.rampPoints, 12, 40]) {
-  test(`${preset.meta.name}, a ${rampPoints}-point seam ramp: two smooth walls step in and out of a Pattern no more than a layer may lean`, () => {
-    const plain = buildToolpath(twoSmoothWalls(preset, null, rampPoints), library, { walls: 2 });
+// the row below rise beside the inner loop further round (rampBeside). With
+// Planar a starter's range starts on the wall's body, where the ramp of the
+// layer above comes down beside the inner loop (D129).
+for (const preset of presets) for (const rampPoints of [preset.layers.seam.rampPoints, 12, 40]) for (const style of SEAM_STYLES) {
+  test(`${preset.meta.name}, a ${rampPoints}-point seam ramp, ${style}: two smooth walls step in and out of a Pattern no more than a layer may lean`, () => {
+    const plain = buildToolpath(twoSmoothWalls(preset, null, rampPoints, style), library, { walls: 2 });
     for (const drawing of smoothWallPatterns) {
-      const design = twoSmoothWalls(preset, drawing, rampPoints);
+      const design = twoSmoothWalls(preset, drawing, rampPoints, style);
       const tp = buildToolpath(design, library, { walls: 2 });
       const limit = leanLimitMm(design);
       const spacing = design.finish.wallSpacingMm;
@@ -743,6 +889,8 @@ for (const preset of presets) for (const rampPoints of [preset.layers.seam.rampP
         // body (D113) the bead of the layer above comes down beside it over most of the lap.
         const outer = outerBeside(tp, i);
         for (const [angle, r] of outer.points) {
+          // Planar's top layer stops before its seam on its inner loop (D129): no inner wall there.
+          if (i === tp.layerZ.length - 1 && tp.model.planar && Number.isNaN(inner.at(angle))) continue;
           assert.ok(inner.at(angle) <= r - spacing + 0.25, `${drawing}, layer ${i}: the inner wall ${(r - inner.at(angle)).toFixed(2)} mm inside the outer wall, the spacing is ${spacing} mm`);
         }
         for (const [angle, r] of inner.points) {
@@ -773,7 +921,7 @@ for (const preset of presets) for (const rampPoints of [preset.layers.seam.rampP
   });
 }
 
-test('the highest inner loop stands a lean out from the Pattern\'s last row, further in only where a longer seam ramp rises beside it (D123)', () => {
+test('with Spiral ends the highest inner loop stands a lean out from the Pattern\'s last row, further in only where a longer seam ramp rises beside it (D123)', () => {
   // A deep starter's range ends two layers under the rim, where its rows are
   // 10.66 mm deep. The highest inner loop's layer climbs its whole lap under
   // the rim, so its ramp's first points, still on the last row, lie beside
@@ -783,7 +931,7 @@ test('the highest inner loop stands a lean out from the Pattern\'s last row, fur
   // ramp's later points rise beside it, and it stands further in.
   for (const preset of presets) {
     for (const drawing of library.layerPatterns.map(({ id }) => id)) {
-      const tp = buildToolpath(twoSmoothWalls(preset, drawing), library, { walls: 2 });
+      const tp = buildToolpath(twoSmoothWalls(preset, drawing, undefined, 'spiralEnds'), library, { walls: 2 });
       const m = tp.model;
       const L = m.layerCount;
       const depths = innerWallDepths(m);
@@ -791,13 +939,13 @@ test('the highest inner loop stands a lean out from the Pattern\'s last row, fur
       assert.ok(depths[L - 3] < -5, `${name}: the Pattern's last row is ${depths[L - 3].toFixed(2)} mm deep`);
       assert.ok(Math.abs(depths[L - 2] - Math.min(0, depths[L - 3] + m.stepLimit)) < 1e-9, `${name}: the highest inner loop stands ${(-depths[L - 2]).toFixed(2)} mm in`);
       // The toolpath's inner loop stands there: the plain pot's moved in by that much.
-      const plain = wallByAngle(buildToolpath(twoSmoothWalls(preset, null), library, { walls: 2 }), L - 2, KIND.inner);
+      const plain = wallByAngle(buildToolpath(twoSmoothWalls(preset, null, undefined, 'spiralEnds'), library, { walls: 2 }), L - 2, KIND.inner);
       const inner = wallByAngle(tp, L - 2, KIND.inner);
       const offsets = inner.points.map(([angle, r]) => r - plain.at(angle)).filter((v) => !Number.isNaN(v)).sort((a, b) => a - b);
       assert.ok(Math.abs(offsets[offsets.length >> 1] - depths[L - 2]) < 0.05, `${name}: the inner loop stands ${offsets[offsets.length >> 1].toFixed(2)} mm off the plain one`);
     }
     const deeper = library.layerPatterns.filter(({ id }) => {
-      const m = buildToolpath(twoSmoothWalls(preset, id, 40), library, { walls: 2 }).model;
+      const m = buildToolpath(twoSmoothWalls(preset, id, 40, 'spiralEnds'), library, { walls: 2 }).model;
       const depths = innerWallDepths(m);
       return depths[m.layerCount - 2] < Math.min(0, depths[m.layerCount - 3] + m.stepLimit) - 1;
     });
@@ -871,10 +1019,12 @@ const holdEdges = {
     return d;
   },
 };
-test('the hold-back keeps every bead two bead widths from the axis on the edge cases of #26, in the preview and the print (D114)', () => {
-  for (const [name, make] of Object.entries(holdEdges)) {
-    for (const id of ['lib:knit@1', 'lib:seed@1']) {
+test('the hold-back keeps every bead two bead widths from the axis on the edge cases of #26, in the preview and the print, with either seam style (D114)', () => {
+  for (const [edge, make] of Object.entries(holdEdges)) {
+    for (const id of ['lib:knit@1', 'lib:seed@1']) for (const style of SEAM_STYLES) {
+      const name = `${edge}, ${style}`;
       const design = normaliseDesign(make(id));
+      design.layers.seam.style = style;
       const preview = computePreview(design, { library });
       assert.ok(!preview.warnings.some((w) => w.id === 'narrow'), `${name}, ${id}: ${preview.warnings.map((w) => w.message).join('; ')}`);
       const tp = buildToolpath(design, library, { walls: design.finish.walls });

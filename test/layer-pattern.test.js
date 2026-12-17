@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultDesign, normaliseDesign, setHeight, setLayerHeight } from '../core/design.js';
+import { SEAM_STYLES, defaultDesign, normaliseDesign, setHeight, setLayerHeight } from '../core/design.js';
 import { KIND, MAX_POINTS_PER_LAYER, buildToolpath, onBody, pointsAround } from '../core/toolpath.js';
 import { designChecks } from '../core/checks.js';
 import { normaliseDesignReport } from '../core/corrections.js';
@@ -97,9 +97,12 @@ test('the seam never steps sideways: a layer starts on the row below and changes
   // wall and lay their own row past the ramp, as the body's do. The other
   // lies on the body, with a plain layer above it. Only on the wall's body
   // does a layer climb over the ramp alone, so only there is the climb
-  // shared out over the ramp's cells.
-  for (const [fromMm, toMm] of [[0, 40], [12, 22]]) {
-    const { design, tp } = build(withPattern(cylinder({ height: 40, radius: 30 }), TILES.knit, { fromMm, toMm }));
+  // shared out over the ramp's cells: with Planar every wall layer is on it
+  // (D129), with Spiral ends all but those at the ends (D113).
+  for (const [fromMm, toMm] of [[0, 40], [12, 22]]) for (const style of SEAM_STYLES) {
+    const d = withPattern(cylinder({ height: 40, radius: 30 }), TILES.knit, { fromMm, toMm });
+    d.layers.seam.style = style;
+    const { design, tp } = build(d);
     const lp = tp.model.pattern;
     const h = design.layers.layerHeightMm;
     const P = tp.path;
@@ -112,7 +115,7 @@ test('the seam never steps sideways: a layer starts on the row below and changes
     let body = 0;
     for (let i = Math.max(lp.first, first); i <= Math.min(lp.last + 1, L - 1); i++) {
       const p = tp.layerStarts[i];
-      const at = `range ${fromMm}–${toMm} mm, layer ${i}`;
+      const at = `${style}, range ${fromMm}–${toMm} mm, layer ${i}`;
       // No bead goes sideways at the seam (it would be up to the 0.75 mm depth): the first move runs along the wall.
       const step = Math.hypot(P[3 * p] - P[3 * p - 3], P[3 * p + 1] - P[3 * p - 2]);
       assert.ok(step > 1, `${at} starts with a step of ${step}`);
@@ -131,8 +134,8 @@ test('the seam never steps sideways: a layer starts on the row below and changes
       }
       body += 1;
     }
-    assert.ok(body >= 5, `${body} layers of the range on the body`);
-    if (fromMm === 0) assert.ok(body <= L - first - 10, `${body} of ${L - first} wall layers on the body`);
+    assert.ok(body >= 5, `${style}: ${body} layers of the range on the body`);
+    if (fromMm === 0) assert.ok(style === 'planar' ? body === L - first : body <= L - first - 10, `${style}: ${body} of ${L - first} wall layers on the body`);
   }
 });
 

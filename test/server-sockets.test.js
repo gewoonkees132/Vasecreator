@@ -66,7 +66,7 @@ test('versions match only when both do', () => {
   assert.equal(versionsMatch(hello()), true);
   assert.equal(versionsMatch(hello({ protocol: 2 })), false);
   assert.equal(versionsMatch(hello({ version: DESIGN_VERSION + 1 })), false);
-  assert.equal(versionsMatch(hello({ version: DESIGN_VERSION - 1 })), false, 'a page from before the version 7 range in layers (#20) reloads');
+  assert.equal(versionsMatch(hello({ version: DESIGN_VERSION - 1 })), false, 'a page from before the seam style of version 8 (#43) reloads');
 });
 test('the welcome is the join answer a browser needs, with both versions', () => {
   const env = { now: 1_000_000, library };

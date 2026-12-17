@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:vasecreator:design:7",
+  "$id": "urn:vasecreator:design:8",
   "title": "Vasecreator design",
   "description": "A pot for clay printing. Every length is in millimetres. Leave out what you do not know: the app fills in the standards.",
   "type": "object",
@@ -16,7 +16,7 @@
     },
     "version": {
       "title": "Version",
-      "description": "The design format version, 7 for this app.",
+      "description": "The design format version, 8 for this app.",
       "type": "number"
     },
     "units": {
@@ -454,6 +454,20 @@
               "x-unit": "°",
               "x-part": "layers",
               "x-ask": "seam"
+            },
+            "style": {
+              "title": "Seam style",
+              "description": "How the layers climb: planar, the standard, keeps every layer level with a ramp at the seam; spiralEnds has the first and last layers climb the whole lap, as a slicer's vase mode does.",
+              "type": "string",
+              "enum": [
+                "planar",
+                "spiralEnds"
+              ],
+              "x-part": "layers",
+              "x-option-labels": {
+                "planar": "Planar",
+                "spiralEnds": "Spiral ends"
+              }
             }
           }
         }
