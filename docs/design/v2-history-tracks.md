@@ -3,7 +3,7 @@
 - **Date:** 2026-12-21
 - **Status:** Designed with the owner on 2026-12-21, in a session on issue #25, one question at a time. Not built. This is the input for the build.
 - **Builds on:** [`v2-design-brainstorm.md`](v2-design-brainstorm.md) (the "design" below: §8.4 the history, D117, D128, C3, C31, C32), [`v2-co-design.md`](v2-co-design.md) (the "co-design": §6.3 the undo notice, §6.4 the marks, §7.7 history and undo in a room, C45, C46, C50, C69) and issue #25.
-- **Decisions:** the three tracks and D117 stood before this session. D130–D140 are the owner's answers of 2026-12-21 (§2). My calls are H1–H12 (§12). The owner confirmed H4 and H6 on 2026-12-21; the rest are for the owner to check.
+- **Decisions:** the three tracks and D117 stood before this session. D130–D140 are the owner's answers of 2026-12-21 (§2). My calls are H1–H12 (§12). The owner confirmed H4, H6, H7 and H9 on 2026-12-21; the rest are for the owner to check.
 - **Code:** paths are relative to the repository root.
 
 ---
@@ -441,16 +441,16 @@ All under `node --test`, as today. The column and the phone get a scripted look 
 | H4 | **Redo brings back what undo took back on that track, last first,** from a redo list each track keeps. A new step on a track ends its redo; one on another track doesn't. An older branch, or a linked step whose other track has moved on, is reached by a click. *Confirmed by the owner, 2026-12-21.* | Redo is the exact reverse of undo on every track, as it is on today's one list. A redo that pulled another track off its work would lose that work from view. |
 | H5 | **A step that changes no track (the first step, a design opened under another name or tile) is on all three tracks.** | Every step shows in some list, and undo on any track can go back past it. |
 | H6 | **A change by hand that lifts the cause of a correction takes in the value as you see it,** and the step is on that track too, linked. *Confirmed by the owner, 2026-12-21.* | A change by hand never makes the pot jump. The pot you see is what a step holds. |
-| H7 | **The words:** "Undo in Shape: …", "Nothing to undo in Shape", "Shape from 9 min", "Undone: … · also in Pattern: …", "Undone: … · the Pattern keeps Knit deeper", "From another tab", "Undo in Shape" for the room. | Drafts in the app's style, for the owner to read before the build is called done. |
+| H7 | **The words:** "Undo in Shape: …", "Nothing to undo in Shape", "Shape from 9 min", "Undone: … · also in Pattern: …", "Undone: … · the Pattern keeps Knit deeper", "From another tab", "Undo in Shape" for the room. *Confirmed by the owner, 2026-12-21.* | Drafts in the app's style, for the owner to read before the build is called done. |
 | H8 | **The phone's narrow column is headed with the track's name ("Shape", "Pattern", "L & B"), and in Print it shows the Layers & base list.** | Says which list it is. Print's settings are on that track, and clicks stay off there (C31). |
-| H9 | **The letters of a linked step show for everyone,** not only in a history with an AI step. The AI badge and the dot keep C46's rule. | With three lists a step in two of them needs to say so. Without letters a person can't tell why an undo moved two tracks. |
+| H9 | **The letters of a linked step show for everyone,** not only in a history with an AI step. The AI badge and the dot keep C46's rule. *Confirmed by the owner, 2026-12-21.* | With three lists a step in two of them needs to say so. Without letters a person can't tell why an undo moved two tracks. |
 | H10 | **After a reload, a track whose step is gone stands on the newest step, with nothing to undo.** | Rare: the step went with the cap or with another tab's *Clear*. The pot is the newest step's in any case. |
 | H11 | **Faded means "redo on this track brings it back",** including a split step stepped over on the way. Abandoned steps and steps no undo or redo reaches look like any other step. | One meaning for fading. Abandoned steps are still there to click. |
 | H12 | **The line also says when a linked step's other track kept newer work** ("the Pattern keeps Knit deeper"). | D117 promised the whole step goes. D134 keeps newer work, and the line says why the Pattern didn't change. |
 
 ## 13. Left to the builder
 
-- **The exact words** of every tooltip, line and label, starting from H7. Bring them to the owner to read.
+- **The words H7 doesn't list,** in the same style. H7's are confirmed; bring the new ones to the owner to read.
 - **The look** within the app's tokens:
   - the outline, the fading, the dashed step and the letters;
   - how "Layers & base" fits its list's head on desktop (two lines, or "L & B").
