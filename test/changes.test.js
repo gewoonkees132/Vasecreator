@@ -65,6 +65,15 @@ test('drawings: a switch, an edit, and a new one that is not an edit', () => {
   assert.deepEqual(describeChange(b, f), [{ part: 'pattern', lines: ['Pattern: Mine'] }]);
   assert.deepEqual(describeChange(a, a), []);
 });
+// #52: the Pattern's own drawing that goes with the Pattern (refused, or taken off with it in the
+// app) is said by "Pattern removed"; one that stays, changed, is still an edit.
+test('a drawing that goes with its Pattern is not an edit (#52)', () => {
+  const [, b] = edit((d) => { d.assets['user:x'] = { name: 'Mine', cells: [1] }; d.pattern = newPattern(d, 'user:x'); });
+  const gone = structuredClone(b); gone.pattern = null; delete gone.assets['user:x'];
+  assert.deepEqual(describeChange(b, gone), [{ part: 'pattern', lines: ['Pattern removed'] }]);
+  const kept = structuredClone(b); kept.pattern = null; kept.assets['user:x'].cells = [2];
+  assert.deepEqual(describeChange(b, kept), [{ part: 'pattern', lines: ['Pattern removed', 'Pattern drawing edited'] }]);
+});
 test('a morph arriving and going, and booleans', () => {
   const [a, b] = edit((d) => { d.form.morph = { map: 'lib:wave@1' }; });
   assert.deepEqual(describeChange(a, b, { drawingName: () => 'Wave' }), [{ part: 'shape', lines: ['Morph: Wave'] }]);
