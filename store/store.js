@@ -248,8 +248,9 @@ export function createStore({ design, history = null, printer = null, label = 'S
   const dirty = new Set();
   let persistTimer = 0;
   let metaDirty = false;
-  // The history was cleared and the stored history doesn't know yet.
+  // The history was cleared and the stored history doesn't know yet; and when it was last cleared.
   let clearing = false;
+  let clearedAt = 0;
 
   function schedulePersist(delay = PERSIST_DELAY_MS) {
     if (!db) return;
@@ -267,10 +268,11 @@ export function createStore({ design, history = null, printer = null, label = 'S
     const sent = steps.map((s) => ({ ...s }));
     const changed = [...dirty];
     const clear = clearing;
+    const cleared = clearedAt;
     dirty.clear();
     metaDirty = false;
     clearing = false;
-    return db.saveHistory({ steps: sent, dirty: changed, pointer: steps[pointer].id, tab, clear }).then((saved) => {
+    return db.saveHistory({ steps: sent, dirty: changed, pointer: steps[pointer].id, tab, clear, clearedAt: cleared }).then((saved) => {
       if (!saved) {
         // Not written (quota, a closed connection): keep it for the next write.
         for (const id of changed) dirty.add(id);
@@ -279,7 +281,7 @@ export function createStore({ design, history = null, printer = null, label = 'S
         return;
       }
       // A save that went out before a clear brings back what the clear took away.
-      if (clearing) return;
+      if (clearing || cleared !== clearedAt) return;
       adopt(saved, new Set(sent.map((s) => s.id)));
       // A clear is news too: the other tabs drop the steps it took from storage.
       if ((saved.grew || clear) && channel) {
@@ -616,7 +618,8 @@ export function createStore({ design, history = null, printer = null, label = 'S
      * Clears the history (D128): every step goes but the one at the pointer,
      * so the pot stays as it is and becomes the first step. The next save
      * writes that as the whole stored history, so the steps of other tabs go
-     * from storage too; each of them keeps the step it shows. An open gesture
+     * from storage too; each of them keeps the step it shows, and what it made
+     * after the clear, however late that save is. An open gesture
      * and another hand's waiting work become steps first, and go with the rest.
      * @returns {number} how many steps went
      */
@@ -626,6 +629,9 @@ export function createStore({ design, history = null, printer = null, label = 'S
       const current = steps[pointer];
       const gone = steps.length - 1;
       if (gone === 0) return 0;
+      // Not before the newest step, nor the last clear, whatever the clock says (pushStep): every
+      // step on the list goes, and so does what a clear that isn't saved yet took.
+      clearedAt = Math.max(Date.now(), steps[gone].time, clearedAt + 1);
       steps = [current];
       pointer = 0;
       foreign.clear();
