@@ -953,6 +953,28 @@ test('with Spiral ends the highest inner loop stands a lean out from the Pattern
   }
 });
 
+test('two walls on a pot at the smallest radius, two bead widths, are not too narrow in the print, as the preview says', () => {
+  // Every point of the inner loops lies on its floor there, a rounding of the sine and cosine under it or over it.
+  for (const innerWall of ['smooth', 'followPattern']) for (const [w, wallSpacingMm] of [[8, 7.2], [6, 5.4], [3, 2.7], [8, 20]]) {
+    // Walls more than 1.5 bead widths apart need more room: half a bead for the inner loop.
+    const radius = Math.max(2 * w, wallSpacingMm + w / 2);
+    const d = cylinder({ height: 40, radius, walls: 2 });
+    Object.assign(d.layers, { beadWidthMm: w, layerHeightMm: w / 2 });
+    Object.assign(d.finish, { wallSpacingMm, innerWall });
+    const count = (r) => {
+      for (const k of d.form.profile.knots) k.r = r;
+      const design = normaliseDesign(d);
+      assert.ok(!computePreview(design, { library }).warnings.some((x) => x.id === 'narrow'));
+      const tp = buildToolpath(design, library, { walls: 2 });
+      return tp.issues.reduce((n, issue) => n + (issue & ISSUE.narrow ? 1 : 0), 0);
+    };
+    const name = `${innerWall}, bead ${w} mm, walls ${wallSpacingMm} mm apart`;
+    assert.equal(count(radius), 0, name);
+    // A shape that really is too narrow for the inner loop still says so.
+    if (wallSpacingMm === 20) assert.ok(count(radius - 0.01) > 0, `${name}, 0.01 mm slimmer`);
+  }
+});
+
 // The hold-back (D114) on the edge cases of #26, each with the deep starters
 // (Knit reaches 2 × depth in, as the Ribs, Herringbone and Diamond do) and
 // Seed (depth alone): no bead comes nearer the axis than two bead widths, in

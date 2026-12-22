@@ -278,9 +278,8 @@ export function createWallModel(design, library, { images } = {}) {
 /**
  * Room the hold-back leaves between the deepest bead and two bead widths
  * from the axis (D114), in mm. With none, the deepest bead came 4e-15 mm
- * under rMin on the 64 pots of #26 and its edge cases, which is rounding,
- * and the inner loop's floor (a plain `<`) flagged that as narrow on three
- * of them. A hundredth of a mm, finer than any print, clears it, and leaves
+ * under rMin on the 64 pots of #26 and its edge cases, which is rounding.
+ * A hundredth of a mm, finer than any print, clears it, and leaves
  * a little for points between the ones read (a layer the point budget caps
  * lower).
  */
@@ -300,19 +299,14 @@ export const HOLD_SLACK_MM = 0.01;
  * Layers are read from the top down: a layer keeps as much as its own
  * points let it, and the row below it as much as what is left on the ramp
  * lets it, so the share is never less than one point needs. With two walls
- * (finish.walls, so the preview holds as the print does, but for the one
- * exception below) the inner loops stand behind the rows next to them
+ * (finish.walls, so the preview holds as the print does) the inner loops
+ * stand behind the rows next to them
  * (innerWallDepths, D123): those rows fit at each of the loop's own points
  * too, and the rows that set a smooth loop, which also keeps within
  * stepLimit of the next layer's, are held for it first. Where the shape
  * itself is narrower than rMin the Pattern can't help, and that place
  * doesn't count; at rMin, or within the slack of it, the Pattern keeps none
- * of its depth. One exception is known: on a layer that is not held, the
- * first point of an inner loop can lie a float hair under the loop's floor,
- * which innerPoint's plain `<` flags narrow, in the print and not in the
- * preview (1 of 1800 random designs, seed 23's #382 of review round 1 of
- * #26; 372dd10 has it too). Computed, not stored: the design keeps its
- * depth.
+ * of its depth. Computed, not stored: the design keeps its depth.
  * @param {ReturnType<typeof createWallModel>} m
  */
 function holdBack(m) {
@@ -1697,7 +1691,8 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     let radius = base * unitLength + D - spacing;
     const floor = Math.max(rMin - spacing, w / 2);
     iIssue = 0;
-    if (radius < floor) { radius = floor; iIssue |= ISSUE.narrow; }
+    // A rounding under it is not too narrow, as centrePoint reads the outer wall.
+    if (radius < floor - 1e-9) { radius = floor; iIssue |= ISSUE.narrow; }
     const t = m.twistAt(zTop);
     const s = radius / unitLength;
     ix = (unit[0] * t.c - unit[1] * t.s) * s;
