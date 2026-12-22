@@ -205,7 +205,7 @@ export function mountHistory(root, ctx) {
     try {
       const answer = await createAsker().ask({
         title: 'Clear the history?',
-        text: 'Every step goes except the pot you have now. Your saved designs stay.',
+        text: "Every step goes except the pot you have now, in your other open tabs too, and can't be brought back. Your saved designs stay.",
         buttons: [{ value: 'clear', label: 'Clear history', danger: true }],
       });
       if (!answer) return;

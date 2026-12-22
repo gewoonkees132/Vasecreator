@@ -12,7 +12,7 @@ import { BASE_PATTERNS } from './base-infill.js';
  * @typedef {{ path: string, label: string, about: string, part: Part | null,
  *   type: 'number' | 'integer' | 'option' | 'boolean' | 'text' | 'points' | 'assets',
  *   unit?: 'mm' | '°' | '', options?: readonly string[], optionLabels?: Record<string, string>,
- *   limit?: string, nullable?: string, ask?: string }} Field
+ *   limit?: string, nullable?: string, ask?: string, percent?: boolean }} Field
  */
 
 export const PARTS = Object.freeze(['shape', 'pattern', 'layers', 'base', 'print']);
@@ -44,7 +44,7 @@ export const FIELDS = Object.freeze([
     options: FOOTPRINTS, ask: 'footprint', optionLabels: { circle: 'Circle', rectangle: 'Rectangle' },
   }),
   f('form.plan.depthRatio', 'Depth', 'number', 'shape', 'How deep the pot is front to back, as a share of its width.', { limit: 'depthRatio', ask: 'size' }),
-  f('form.plan.cornerRounding', 'Corner rounding', 'number', 'shape', 'How round the corners of a rectangle footprint are.', { limit: 'cornerRounding', ask: 'footprint' }),
+  f('form.plan.cornerRounding', 'Corner rounding', 'number', 'shape', 'How round the corners of a rectangle footprint are.', { limit: 'cornerRounding', ask: 'footprint', percent: true }),
   f('form.twist.degrees', 'Twist', 'number', 'shape', 'How far the pot turns from bottom to top.', { unit: '°', limit: 'twist', ask: 'twist' }),
   f('form.morph.map', 'Morph', 'text', 'shape', 'The map that pushes the wall in and out: a library id, or the id of a map of your own in assets (map:...).', MORPH),
   f('form.morph.softnessMm', 'Softness', 'number', 'shape', 'How soft the morph map is: a blur in mm.', { unit: 'mm', limit: 'morphSoftnessMm', ...MORPH }),
@@ -54,7 +54,7 @@ export const FIELDS = Object.freeze([
   f('form.morph.facets.rows', 'Rows', 'integer', 'shape', 'Rows of facets, from the bottom to the rim.', { limit: 'facetRows', ...MORPH }),
   f('form.morph.facets.seed', 'Shuffle', 'integer', 'shape', 'The number that shuffles the layout of irregular facets.', { limit: 'facetSeed', ...MORPH }),
   f('form.morph.facets.stagger', 'Stagger rows', 'boolean', 'shape', 'Whether every other row of facets is shifted half a facet.', MORPH),
-  f('form.morph.facets.irregularity', 'Irregularity', 'number', 'shape', 'How far each facet moves from a neat grid.', { limit: 'facetIrregularity', ...MORPH }),
+  f('form.morph.facets.irregularity', 'Irregularity', 'number', 'shape', 'How far each facet moves from a neat grid.', { limit: 'facetIrregularity', percent: true, ...MORPH }),
   f('form.morph.facets.rimMm', 'Round rim', 'number', 'shape', 'The band below the rim where the facets fade back to round.', { unit: 'mm', limit: 'facetRimMm', ...MORPH }),
 
   f('pattern.drawing', 'Pattern', 'text', 'pattern', 'The drawing the Pattern repeats: a library id or one of your own in assets.', { ask: 'pattern', ...PAT }),
@@ -70,7 +70,7 @@ export const FIELDS = Object.freeze([
     options: FADE_SHAPES, ...PAT,
     optionLabels: { even: 'Even', fadesUp: 'Fades up', fadesDown: 'Fades down', middle: 'Middle', diagonal: 'Diagonal' },
   }),
-  f('pattern.fade.amount', 'Fade amount', 'number', 'pattern', 'How much of the Pattern the fade takes away.', { limit: 'amount', ...PAT }),
+  f('pattern.fade.amount', 'Fade amount', 'number', 'pattern', 'How much of the Pattern the fade takes away.', { limit: 'amount', percent: true, ...PAT }),
   f('pattern.softenCells', 'Soften', 'number', 'pattern', 'How many cells wide the Pattern\'s edges are softened, one at most; 0 is crisp.', { limit: 'softenCells', ...PAT }),
   f('pattern.slant.degrees', 'Slant', 'number', 'pattern', 'How far each layer of the Pattern turns round the pot past the one below, so its points lean.', { unit: '°', limit: 'slantDeg', ...PAT }),
   f('pattern.slant.toDegrees', 'Slant to', 'number', 'pattern', 'With a slant per facet: the turn a layer the facets reach at the other end.', { unit: '°', limit: 'slantDeg', ...PAT }),
@@ -91,9 +91,9 @@ export const FIELDS = Object.freeze([
     options: SEAM_STYLES, optionLabels: { planar: 'Planar', spiralEnds: 'Spiral ends' },
   }),
 
-  f('rules.restShare', 'Bead resting', 'number', 'shape', 'The share of a bead\'s width that must lie on the bead below, 0.25 for a quarter. The pot, before its Pattern, is warned about where it leans further. The overhang limit in degrees follows from it, the bead width and the layer height.', { limit: 'restShare' }),
-  f('rules.supportRatio', 'Hangs free from', 'number', 'pattern', 'How far a bead of the Pattern may sit off the bead below, as a share of a bead width, before it hangs free. Where a run of beads hangs free for more than three bead widths along the path, the Pattern bridges, and that is a warning.', { limit: 'supportRatio' }),
-  f('rules.curveRatio', 'Tightest curve', 'number', 'pattern', 'The tightest curve the Pattern may have, as a share of a bead width.', { limit: 'curveRatio' }),
+  f('rules.restShare', 'Bead resting', 'number', 'shape', 'The share of a bead\'s width that must lie on the bead below, 0.25 for a quarter. The pot, before its Pattern, is warned about where it leans further. The overhang limit in degrees follows from it, the bead width and the layer height.', { limit: 'restShare', percent: true }),
+  f('rules.supportRatio', 'Hangs free from', 'number', 'pattern', 'How far a bead of the Pattern may sit off the bead below, as a share of a bead width, before it hangs free. Where a run of beads hangs free for more than three bead widths along the path, the Pattern bridges, and that is a warning.', { limit: 'supportRatio', percent: true }),
+  f('rules.curveRatio', 'Tightest curve', 'number', 'pattern', 'The tightest curve the Pattern may have, as a share of a bead width.', { limit: 'curveRatio', percent: true }),
 
   f('base.layers', 'Base layers', 'integer', 'base', 'How many layers the floor has, in pairs. 0, the standard, is no base: the pot is open at the bottom.', { limit: 'baseLayers', ask: 'base' }),
   f('base.pattern', 'Infill', 'option', 'base', 'How the floor is filled.', {
@@ -119,8 +119,8 @@ const FIRST_KEY = { form: 'shape', pattern: 'pattern', layers: 'layers', base: '
 // Two decimals, the finest step a control has; String turns a rounded -0 into '0'.
 export const formatNumber = (n) => String(Math.round(n * 100) / 100);
 
-/** A number with its unit: 'mm' after a space, '°' and the like joined, no unit and no trailing space. */
-export const withUnit = (n, unit) => (unit === 'mm' ? `${formatNumber(n)} mm` : `${formatNumber(n)}${unit ?? ''}`);
+/** A number with its unit: 'mm' and '%' after a space, '°' and the like joined, no unit and no trailing space. */
+export const withUnit = (n, unit) => (unit === 'mm' || unit === '%' ? `${formatNumber(n)} ${unit}` : `${formatNumber(n)}${unit ?? ''}`);
 
 /** The field at this exact path, else the 'points' or 'assets' field it lies in, else null. */
 export function fieldAt(path) {

@@ -3,6 +3,7 @@
 // history step can say what an AI or a person did. Both compare leaf by leaf, so
 // they also work on a design that was never normalised.
 
+import { controlSize } from './design.js';
 import { MORPH_MAPS } from './morph.js';
 import { FIELDS, PARTS, fieldAt, formatNumber, leafPaths, partOf, withUnit } from './fields.js';
 
@@ -83,7 +84,7 @@ function pointsLine(before, after) {
 }
 
 function fieldLine(field, was, now) {
-  const { label, type, unit } = field;
+  const { label, type } = field;
   if (type === 'boolean') return `${label} ${now ? 'on' : 'off'}`;
   if (type === 'option') {
     const show = (v) => field.optionLabels?.[v] ?? v;
@@ -91,9 +92,22 @@ function fieldLine(field, was, now) {
   }
   if (type === 'number' || type === 'integer') {
     if (!finite(now)) return null; // gone on one side only: nothing to say about a number no longer there
-    return finite(was) ? `${label} ${formatNumber(was)} → ${withUnit(now, unit)}` : `${label} ${withUnit(now, unit)}`;
+    // A share the panel shows in % reads in % (W27): 0.3 is "30 %".
+    const [scale, unit] = field.percent ? [100, '%'] : [1, field.unit];
+    return finite(was) ? `${label} ${formatNumber(was * scale)} → ${withUnit(now * scale, unit)}` : `${label} ${withUnit(now * scale, unit)}`;
   }
   return null;
+}
+
+// Shape's Depth in mm, to a tenth as its field shows it (W28): the design keeps a share of the width.
+// A design never normalised may have no outline to measure: then the share, as it is.
+function depthLine(before, after) {
+  try {
+    const mm = (d) => Math.round(controlSize(d).depthMm * 10) / 10;
+    return `Depth ${formatNumber(mm(before))} → ${withUnit(mm(after), 'mm')}`;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -157,6 +171,8 @@ export function describeChange(before, after, { drawingName } = {}) {
       say(d, name ? `Pattern: ${name}` : 'Pattern changed');
     } else if (path === 'form.morph.map') {
       say(d, `Morph: ${morphName(valueAt(after, path))}`);
+    } else if (path === 'form.plan.depthRatio') {
+      say(d, depthLine(before, after) ?? fieldLine(field, valueAt(before, path), valueAt(after, path)));
     } else {
       say(d, fieldLine(field, valueAt(before, path), valueAt(after, path)));
     }

@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { changedParts, describeChange } from '../core/changes.js';
-import { defaultDesign, deleteKnot, insertKnot, moveKnot, setHeight } from '../core/design.js';
+import { controlSize, defaultDesign, deleteKnot, insertKnot, moveKnot, setHeight, setWidth } from '../core/design.js';
 import { newPattern } from '../core/layer-pattern.js';
+import { FACETS_MAP, newMorph } from '../core/morph.js';
 import { formatNumber, withUnit } from '../core/fields.js';
 
 const base = () => defaultDesign();
@@ -29,9 +30,34 @@ test('options, angles, points', () => {
   assert.deepEqual(describeChange(...edit((d) => { deleteKnot(d, 1); }))[0].lines, ['Point removed']);
 });
 test('rules go with their part, meta with none', () => {
-  assert.deepEqual(describeChange(...edit((d) => { d.rules.restShare = 0.5; })), [{ part: 'shape', lines: ['Bead resting 0.25 → 0.5'] }]);
+  assert.deepEqual(describeChange(...edit((d) => { d.rules.restShare = 0.5; })), [{ part: 'shape', lines: ['Bead resting 25 → 50 %'] }]);
   assert.deepEqual(changedParts(...edit((d) => { d.meta.name = 'Other'; })), []);
 });
+// W27 and W28 of the words review: a line says a setting the way its field in the panel shows it.
+test('the six shares the panel shows in % read in %, and Shape\'s Depth in mm (W27, W28)', () => {
+  const both = () => {
+    const d = base();
+    d.pattern = newPattern(d, 'lib:knit@1');
+    d.form.morph = newMorph(FACETS_MAP, null);
+    return d;
+  };
+  const line = (fn) => { const a = both(); const b = both(); fn(b); return describeChange(a, b).flatMap((x) => x.lines); };
+  assert.deepEqual(line((d) => { d.rules.restShare = 0.3; }), ['Bead resting 25 → 30 %']);
+  assert.deepEqual(line((d) => { d.rules.supportRatio = 0.8; }), ['Hangs free from 70 → 80 %']);
+  assert.deepEqual(line((d) => { d.rules.curveRatio = 0.6; }), ['Tightest curve 50 → 60 %']);
+  assert.deepEqual(line((d) => { d.form.plan.cornerRounding = 0.3; }), ['Corner rounding 0 → 30 %']);
+  assert.deepEqual(line((d) => { d.pattern.fade.amount = 0.5; }), ['Fade amount 100 → 50 %']);
+  assert.deepEqual(line((d) => { d.form.morph.facets.irregularity = 0.6; }), ['Irregularity 50 → 60 %']);
+  // Depth, front to back: the design keeps a share of the width; the line says the mm of Shape's Depth field.
+  const [a, b] = edit((d) => { setWidth(d, 124); d.form.plan.depthRatio = 0.8; });
+  setWidth(a, 124);
+  assert.deepEqual(describeChange(a, b), [{ part: 'shape', lines: ['Depth 124 → 99.2 mm'] }]);
+  const [c, e] = edit((d) => { d.form.plan.depthRatio = 0.6; });
+  assert.deepEqual(describeChange(c, e)[0].lines, [`Depth ${Math.round(controlSize(c).depthMm * 10) / 10} → ${Math.round(controlSize(e).depthMm * 10) / 10} mm`]);
+  // A design that was never normalised has no outline to measure: its share, as it is.
+  assert.deepEqual(describeChange({ form: { plan: { depthRatio: 1 } } }, { form: { plan: { depthRatio: 0.8 } } })[0].lines, ['Depth 1 → 0.8']);
+});
+
 test('two parts, in the journey\'s order, and long lists are cut', () => {
   const [a, b] = edit((d) => { d.base.hole.diameter = 20; d.form.twist.degrees = 30; });
   assert.deepEqual(describeChange(a, b).map((x) => x.part), ['shape', 'base']);
