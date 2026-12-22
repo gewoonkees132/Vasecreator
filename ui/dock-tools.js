@@ -174,11 +174,12 @@ const PATTERN_TOOLS = [
     id: 'from', name: 'From', kind: 'dial',
     applies: hasPattern,
     // One wall layer at a time, with the height where it starts beside it, as
-    // the panel's range line gives it (#20, D125).
+    // the panel's range line gives it (#20, D125). The note is one line, which
+    // a phone 390 px wide cuts short past about 50 characters (#54).
     value: (s) => `${pat(s).fromLayer} · ${formatNumber(layerStartMm(s.design, pat(s).fromLayer))} mm`,
     dial: (s) => ({
       label: 'Pattern from layer', unit: '', min: 1, max: topLayer(s.design), step: 1, decimals: 0, value: pat(s).fromLayer,
-      note: `${layerText(s.design, pat(s).fromLayer, 'from')}. Or drag the bracket beside the pot`,
+      note: `${layerText(s.design, pat(s).fromLayer, 'from')} · or drag the bracket`,
     }),
     set: (d, v) => { if (d.pattern) d.pattern.fromLayer = Math.max(1, Math.min(Math.round(v), d.pattern.toLayer)); },
   },
@@ -189,7 +190,7 @@ const PATTERN_TOOLS = [
     value: (s) => `${pat(s).toLayer} · ${formatNumber(layerTopMm(s.design, pat(s).toLayer))} mm`,
     dial: (s) => ({
       label: 'Pattern to layer', unit: '', min: 1, max: topLayer(s.design), step: 1, decimals: 0, value: pat(s).toLayer,
-      note: `${layerText(s.design, pat(s).toLayer, 'to')}. Or drag the bracket beside the pot`,
+      note: `${layerText(s.design, pat(s).toLayer, 'to')} · or drag the bracket`,
     }),
     set: (d, v) => { if (d.pattern) d.pattern.toLayer = Math.min(topLayer(d), Math.max(Math.round(v), d.pattern.fromLayer)); },
   },

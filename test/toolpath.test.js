@@ -953,6 +953,67 @@ test('with Spiral ends the highest inner loop stands a lean out from the Pattern
   }
 });
 
+test('where a tapering pot gets too slim for two walls far apart, the Pattern fades out and stays out (D114)', () => {
+  // Radius 30 to 20 mm over 100 mm, walls 20 mm apart: from 24 mm on, the inner loop has no half a bead left.
+  for (const innerWall of ['followPattern', 'smooth']) for (const knots of [[{ z: 0, r: 30 }, { z: 100, r: 20 }], [{ z: 0, r: 20 }, { z: 100, r: 30 }]]) {
+    const d = cylinder({ height: 100, walls: 2 });
+    Object.assign(d.layers, { beadWidthMm: 8, layerHeightMm: 5 });
+    d.form.profile.knots = knots;
+    Object.assign(d.finish, { wallSpacingMm: 20, innerWall });
+    d.pattern = newPattern(normaliseDesign(d), 'lib:knit@1');
+    const design = normaliseDesign(d);
+    const name = `${innerWall}, radius ${knots[0].r} to ${knots[1].r} mm`;
+    const { pattern: lp, profile } = buildToolpath(design, library, { walls: 2 }).model;
+    const rows = [];
+    for (let i = lp.first; i <= lp.last; i++) rows.push({ r: profile.at((i + 1) * 5), held: lp.held(i) });
+    rows.sort((a, b) => b.r - a.r);   // from the widest layer to the slimmest
+    assert.ok(rows[0].held > 0.3, `${name}: the widest layer keeps ${rows[0].held}`);
+    rows.forEach(({ r, held }, k) => {
+      if (r < 24) assert.equal(held, 0, `${name}: radius ${r} mm keeps ${held}`);
+      if (k > 0) assert.ok(held <= rows[k - 1].held + 1e-9, `${name}: radius ${r} mm keeps ${held}, the wider layer beside it ${rows[k - 1].held}`);
+    });
+  }
+});
+test('on an oval too the Pattern stays out where a wall that follows it has no room, also where its own row does not reach in (D114)', () => {
+  const d = cylinder({ height: 120, baseLayers: 0, walls: 2 });
+  Object.assign(d.layers, { beadWidthMm: 8, layerHeightMm: 5 });
+  d.form.profile.knots = [{ z: 0, r: 50 }, { z: 120, r: 34 }];
+  d.form.plan.depthRatio = 0.6;
+  Object.assign(d.finish, { wallSpacingMm: 20, innerWall: 'followPattern' });
+  d.pattern = { ...newPattern(normaliseDesign(d), 'lib:diamond@1'), depthMm: 3 };
+  const { model } = buildToolpath(normaliseDesign(d), library, { walls: 2 });
+  const lp = model.pattern;
+  let out = 0;
+  for (let i = lp.first; i <= lp.last; i++) {
+    if (0.6 * model.profile.at((i + 1) * 5) >= 24) continue;   // the short side has room for the inner loop
+    assert.equal(lp.held(i), 0, `layer ${i}`);
+    out++;
+  }
+  assert.ok(out > 5, `${out} layers without room`);
+  assert.ok(lp.held(lp.first) > 0.5, `the widest layer keeps ${lp.held(lp.first)}`);
+});
+test('two walls on a pot at the smallest radius, two bead widths, are not too narrow in the print, as the preview says', () => {
+  // Every point of the inner loops lies on its floor there, a rounding of the sine and cosine under it or over it.
+  for (const innerWall of ['smooth', 'followPattern']) for (const [w, wallSpacingMm] of [[8, 7.2], [6, 5.4], [3, 2.7], [8, 20]]) {
+    // Walls more than 1.5 bead widths apart need more room: half a bead for the inner loop.
+    const radius = Math.max(2 * w, wallSpacingMm + w / 2);
+    const d = cylinder({ height: 40, radius, walls: 2 });
+    Object.assign(d.layers, { beadWidthMm: w, layerHeightMm: w / 2 });
+    Object.assign(d.finish, { wallSpacingMm, innerWall });
+    const count = (r) => {
+      for (const k of d.form.profile.knots) k.r = r;
+      const design = normaliseDesign(d);
+      assert.ok(!computePreview(design, { library }).warnings.some((x) => x.id === 'narrow'));
+      const tp = buildToolpath(design, library, { walls: 2 });
+      return tp.issues.reduce((n, issue) => n + (issue & ISSUE.narrow ? 1 : 0), 0);
+    };
+    const name = `${innerWall}, bead ${w} mm, walls ${wallSpacingMm} mm apart`;
+    assert.equal(count(radius), 0, name);
+    // A shape that really is too narrow for the inner loop still says so.
+    if (wallSpacingMm === 20) assert.ok(count(radius - 0.01) > 0, `${name}, 0.01 mm slimmer`);
+  }
+});
+
 // The hold-back (D114) on the edge cases of #26, each with the deep starters
 // (Knit reaches 2 × depth in, as the Ribs, Herringbone and Diamond do) and
 // Seed (depth alone): no bead comes nearer the axis than two bead widths, in

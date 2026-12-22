@@ -206,13 +206,14 @@ export function changeLayerHeight(draft, mm, design) {
 }
 
 /**
- * "layer 3 (10 mm)": a layer of the Pattern's range with its height, where
- * it starts for From and where it ends for To (#20, D125).
+ * "Layer 3 (10 mm)": a layer of the Pattern's range with its height, where
+ * it starts for From and where it ends for To (#20, D125). The dock's From
+ * and To notes start with it (#54).
  * @param {object} design @param {number} wallLayer from 1 @param {'from' | 'to'} end
  */
 export function layerText(design, wallLayer, end) {
   const mm = end === 'from' ? layerStartMm(design, wallLayer) : layerTopMm(design, wallLayer);
-  return `layer ${wallLayer} (${formatNumber(mm)} mm)`;
+  return `Layer ${wallLayer} (${formatNumber(mm)} mm)`;
 }
 
 /**
