@@ -596,8 +596,8 @@ test('a refused Morph map says why through change_design, and no Morph comes of 
   assert.equal(now.s.design.form.morph, undefined);
   assert.equal(now.s.design.assets, undefined);
   // On a pot whose Morph is a map of its own, a refused map in its place drops the Morph (guide,
-  // maps; a refused drawing, unlike it, leaves its Pattern naming a drawing that is gone); the map
-  // it had stays in assets to pick again.
+  // maps; since #52 a refused drawing drops its Pattern the same way); the map it had stays in
+  // assets to pick again.
   const band = { kind: 'levels', name: 'Band', rows: BAND_ROWS };
   await call(c, 'change_design', { room: a.s.room, changes: { assets: { 'map:band': band }, form: { morph: { map: 'map:band' } } }, summary: 'Band' });
   const bad = { assets: { 'map:bad': { kind: 'levels', name: 'Bad', rows: ['0123', '012'] } }, form: { morph: { map: 'map:bad' } } };
@@ -618,6 +618,25 @@ test('a refused Morph map says why through change_design, and no Morph comes of 
   const gone = await call(c, 'get_design', { room: a.s.room });
   assert.equal(gone.s.design.form.morph, undefined);
   assert.equal(gone.s.design.assets, undefined);
+});
+
+// #52: a drawing sent again under the Pattern's own id and refused takes the Pattern with it, as a
+// refused map its Morph; the AI hears of the Pattern though its change did not name it.
+test('a refused drawing under the Pattern\'s own id removes the Pattern through change_design, and says so (#52)', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  const tile = (rows) => ({ kind: 'recipe', name: 'Tile', recipe: { kind: 'bitmap', rows } });
+  const own = await call(c, 'change_design', { room: a.s.room, changes: { assets: { 'user:tile': tile(['+-0', '0+-']) }, pattern: { drawing: 'user:tile' } }, summary: 'Tile' });
+  assert.deepEqual(own.s.corrections, []);
+  const b = await call(c, 'change_design', { room: a.s.room, changes: { assets: { 'user:tile': tile(['+-0', '0+']) } }, summary: 'Tile, wrong' });
+  assert.equal(b.s.corrections.length, 2, JSON.stringify(b.s.corrections));
+  assert.ok(b.s.corrections.some((t) => /^Asked Pattern \{"drawing":"user:tile",.*\}, made nothing: its drawing was refused; the correction at assets\.user:tile says why$/.test(t)),
+    JSON.stringify(b.s.corrections));
+  assert.deepEqual(b.s.applied, [{ part: 'pattern', lines: ['Pattern removed'] }]);
+  assert.ok(!b.s.warnings.some((w) => w.id === 'missingPattern'), JSON.stringify(b.s.warnings));
+  const now = await call(c, 'get_design', { room: a.s.room });
+  assert.equal(now.s.design.pattern, undefined);
+  assert.equal(now.s.design.assets, undefined);
 });
 
 test('a Morph map of your own goes into a room and comes back whole, as a design and as a link (D116)', async () => {

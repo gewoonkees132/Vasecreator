@@ -26,7 +26,9 @@ import { TOP_STOP_BEADS } from './toolpath.js';
 // near the rim prints past numbers.pattern.toMm (D113; the audit of 2026-12-04).
 // 10: layers.seam.style, planar the standard: every layer is level at its own top and the top layer stops
 // before its seam; only spiralEnds climbs under the rim as 9 says (D129, #43).
-export const GUIDE_VERSION = 10;
+// 11: a drawing Vasecreator cannot read takes the Pattern that names it with it, so the fixed drawing
+// is sent again with the Pattern (#52).
+export const GUIDE_VERSION = 11;
 
 // Sent with initialize / server/discover, so an AI knows to call get_guide.
 export const SERVER_INSTRUCTIONS = 'Vasecreator designs clay pots for 3D printing. Call get_guide once before designing: it has the design schema, the questions to ask the person, the presets and worked examples. Every pot lives in a room: start_design makes one, change_design changes it, and every answer carries corrections and warnings to fix your own work. Give the person the link from the answer: it opens the pot live, and they see every change you make. They may change the pot too, so call get_design before you change it after a pause. get_picture with pot is the real 3D view while they have the pot open.';
@@ -103,7 +105,7 @@ const DRAWINGS = Object.freeze({
     'A Pattern repeats a drawing: a small tile of cells. One row of the tile prints as one layer, one cell as one point round the pot. The tile repeats round the pot and up its height.',
     'To draw your own, put it in assets under an id of your own that starts with "user:" and name that id in pattern.drawing, in the same change_design call. See the example below and the one in examples.',
     'Write recipe.rows as a list of strings, one string per row, TOP row first, as the drawing looks on the pot. Each character is one cell: "+" is out, "0" is flat, "-" (a plain hyphen) is in, each pattern.depthMm from the next. Every row has the same number of characters, with no spaces. Vasecreator keeps the drawing in another form, and get_design shows that form: columns and rows as numbers, and cells as one string, bottom row first (drawings.example.keptAs). You may send that form too.',
-    `At most ${MAX_BITMAP_CELLS} cells a side. A drawing Vasecreator cannot read is dropped, the wall prints plain, and the correction says why (for example "row 3 has 5 cells, the others have 6"): fix that and send it again.`,
+    `At most ${MAX_BITMAP_CELLS} cells a side. A drawing Vasecreator cannot read is dropped, and the Pattern that names it with it, so the wall prints plain; the correction says why (for example "row 3 has 5 cells, the others have 6"): fix that and send it again, with the Pattern.`,
     'The tile meets itself: its last column lies next to its first, and its top row under the bottom row of the tile above. Check that the drawing runs on across both edges.',
     'A cell is as wide as pattern.density.spacingMm and as high as layers.layerHeightMm, so it is seldom square: 8 mm wide and 5 mm high on the standards. numbers.grid and numbers.pattern in every answer give the pot\'s own sizes. Draw with that in mind, or a circle prints as an oval.',
     'Keep it printable: never put "+" straight above or below "-" (go through "0"), and start with a small tile, 4 to 12 cells a side.',
