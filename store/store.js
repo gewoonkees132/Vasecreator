@@ -51,7 +51,7 @@ export const modeOf = (step) => (step === 'print' ? 'print' : 'design');
 /**
  * @typedef {{ id: string, label: string, time: number, design: object, savedId: string | null, thumb: Blob | null,
  *   by: { kind: 'person' | 'ai' | 'guest', name?: string }, parts: string[],
- *   lines: { part: string, lines: string[] }[], corrections: object[],
+ *   lines: { part: string | null, lines: string[] }[], corrections: object[],
  *   room?: { step: number, mine: boolean } }} Step
  *   `room` is the room's own step this one came from (co-design), for the undo notice.
  * @typedef {'design' | 'view' | 'printer' | 'result' | 'history' | 'outside'} What

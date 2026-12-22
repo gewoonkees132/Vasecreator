@@ -39,6 +39,12 @@ test('a person\'s own step, a guest\'s, an AI\'s undo and a step without parts o
   const open = noticeState(NO_NOTICE, closed(2), T);
   assert.equal(noticeState(open, closed(3, { by: { kind: 'guest' } }), T + 100), open);
 });
+test('a new name is no row: a step that only renamed the pot opens nothing (#53)', () => {
+  const name = { part: null, lines: ['Name: Tall bud vase'] };
+  assert.equal(noticeState(NO_NOTICE, closed(2, { parts: [], lines: [name] }), T), NO_NOTICE);
+  const s = noticeState(NO_NOTICE, closed(2, { lines: [{ part: 'shape', lines: ['Height 170 → 200 mm'] }, name] }), T);
+  assert.deepEqual(s.rows, [{ part: 'shape', name: 'Shape', lines: ['Height 170 → 200 mm'], corrections: [], steps: [2] }]);
+});
 test('a second step while the notice is open joins it, and the clock starts again (C70)', () => {
   const first = noticeState(NO_NOTICE, closed(2), T);
   const both = noticeState(first, closed(4, { parts: ['pattern'], lines: [{ part: 'pattern', lines: ['Knit, 4 mm deep'] }] }), T + 15_000);
