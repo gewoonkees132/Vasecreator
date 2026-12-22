@@ -165,7 +165,7 @@ test('the hold-back is only where the wall is too slim for the depth, and by no 
       // The deep starters: held on the neck alone, from where it narrows to the Pattern's top.
       deep++;
       assert.ok(held.length > 15 && (held[0] + 1) * m.h >= 100 && held.at(-1) === lp.last, `${p.name}: held ${(held[0] + 1) * m.h}–${(held.at(-1) + 1) * m.h} mm`);
-      assert.equal(lessDeep, `Less deep at ${(held[0] + 1) * m.h}–${(held.at(-1) + 1) * m.h} mm`, p.name);
+      assert.equal(lessDeep, `Less deep at ${(held[0] + 1) * m.h}–${(held.at(-1) + 1) * m.h} mm, where the wall is too slim for this depth`, p.name);
     } else {
       // 5.33 mm fits the neck's 5.9 mm.
       assert.deepEqual(held, [], p.name);
@@ -195,7 +195,7 @@ test('a layer is held only where its own row would come under two bead widths, o
     }
   }
   const flask = withStarter(shapeOnly(normaliseDesign(presets.find((x) => x.meta.name === 'Oval flask'))), 'lib:herringbone@1');
-  assert.equal(computePreview(flask, { library, printer }).pattern.lessDeep, 'Less deep at 155–170 mm');
+  assert.equal(computePreview(flask, { library, printer }).pattern.lessDeep, 'Less deep at 155–170 mm, where the wall is too slim for this depth');
 });
 
 test('a wall at two bead widths, or a hair over, holds the Pattern back to nothing there rather than leaving it out (D114)', () => {

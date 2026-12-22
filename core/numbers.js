@@ -9,7 +9,7 @@ import { createProfile } from './profile.js';
 import { createPlan } from './plan.js';
 import { wholePairs } from './base-infill.js';
 import { createWallModel } from './toolpath.js';
-import { lessDeepText } from './checks.js';
+import { lessDeepAt, lessDeepText } from './checks.js';
 import { MAX_MAP_CELLS, isOwnMap } from './morph.js';
 
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -90,11 +90,11 @@ export function potNumbers(design, library, preview) {
       tilesUp: r2(p.layers / p.rows),
       text: `${cell(p.spacingMm, { points: p.nodes, layers: p.layers })}; the tile (${p.columns} × ${p.rows} cells) goes ${p.repeats} times round and ${r2(p.layers / p.rows)} times up`,
       // Where the wall is too slim for the depth asked and the Pattern holds
-      // back by itself (D114), as the panel says it: "Less deep at 120–160 mm",
-      // or '' where it keeps its depth all the way.
+      // back by itself (D114), as the panel says it: "Less deep at 120–160 mm,
+      // where the wall is too slim for this depth", or '' where it keeps its depth all the way.
       // From the preview when the caller has one (the room does), so the wall
       // model is not built twice for one answer (the audit of 2026-12-04).
-      lessDeep: typeof preview?.pattern?.lessDeep === 'string' ? preview.pattern.lessDeep : lessDeepText(createWallModel(design, library)),
+      lessDeep: typeof preview?.pattern?.lessDeep === 'string' ? preview.pattern.lessDeep : lessDeepText(lessDeepAt(createWallModel(design, library))),
     };
   }
   out.morphMap = morphMapNumbers(design, profile, unit, layers);

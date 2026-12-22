@@ -502,7 +502,7 @@ test('numbers.pattern says where a Pattern holds back on a slim wall, as the pan
   const a = await call(c, 'start_design', { from: 'Bud vase' });
   const b = await call(c, 'change_design', { room: a.s.room, changes: { pattern: { drawing: 'lib:knit@1' } }, summary: 'Knit' });
   // Knit reaches 10.66 mm in; from 110 mm up the neck has less room than that above two bead widths.
-  assert.equal(b.s.numbers.pattern.lessDeep, 'Less deep at 110–200 mm');
+  assert.equal(b.s.numbers.pattern.lessDeep, 'Less deep at 110–200 mm, where the wall is too slim for this depth');
   const now = await call(c, 'get_design', { room: a.s.room });
   assert.equal(now.s.numbers.pattern.lessDeep, computePreview(normaliseDesign(now.s.design), { library }).pattern.lessDeep);
   // Nothing in the answer says the wall is too narrow: the Pattern held back instead.

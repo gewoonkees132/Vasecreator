@@ -59,15 +59,31 @@ export const SITS_NOTES = {
 export const SEAM_STYLE_OPTIONS = [{ value: 'planar', label: 'Planar' }, { value: 'spiralEnds', label: 'Spiral ends' }];
 export const SEAM_STYLE_NOTES = {
   planar: 'Every layer level, with a ramp at the seam',
-  spiralEnds: 'The first and last layers climb the whole lap, as a slicer’s vase mode does',
+  spiralEnds: 'The first layer grows and the top one thins',
 };
 
-/** How far the Pattern goes in and out of the plain wall, for the Depth's note: centred both ways, inset or offset one way and twice as far. */
-export function depthReach(pattern, decimals = 2) {
-  const d = pattern.depthMm;
-  if (pattern.sits === 'inset') return `In up to −${fmt(2 * d, decimals)} mm from the plain wall`;
-  if (pattern.sits === 'offset') return `Out up to +${fmt(2 * d, decimals)} mm from the plain wall`;
-  return `Out +${fmt(d, decimals)} mm, in −${fmt(d, decimals)} mm`;
+const FLAT = 'Flat: the drawing doesn’t print';
+
+/**
+ * How far the Pattern goes in and out of the plain wall, for Depth's line and
+ * note (W3, W11): centred both ways, inset or offset one way and twice as far.
+ * With `held`, where it holds back ("at 110–200 mm"), short enough for the dial.
+ */
+export function depthReach(pattern, held = '') {
+  const d = fmt(pattern.depthMm, 2);
+  const two = fmt(2 * pattern.depthMm, 2);
+  if (held) {
+    const reach = { inset: `In up to ${two} mm`, offset: `Out up to ${two} mm` }[pattern.sits] ?? `Out and in up to ${d} mm`;
+    return `${reach} · less deep ${held}`;
+  }
+  if (pattern.sits === 'inset') return `In up to ${two} mm from the plain wall`;
+  if (pattern.sits === 'offset') return `Out up to ${two} mm from the plain wall`;
+  return `Out up to ${d} mm, in up to ${d} mm`;
+}
+
+/** Depth's line under the panel's slider (W3): the reach, then the most Depth goes to. */
+export function depthLine(pattern, deepestMm) {
+  return pattern.depthMm > 0 ? `${depthReach(pattern)} · Depth goes up to ${fmt(deepestMm, 2)} mm, ⅔ of a bead` : FLAT;
 }
 
 export const BLEND_OPTIONS = [
@@ -123,7 +139,7 @@ const PATTERN_TOOLS = [
       const v = pat(s).depthMm;
       return {
         label: 'Pattern depth', unit: 'mm', min: 0, max: Math.max(deepest(s.design), v), step: 0.05, decimals: 2, value: v,
-        note: v > 0 ? `${depthReach(pat(s))} · up to ⅔ of a bead` : 'Flat: the drawing doesn’t print',
+        note: v > 0 ? depthReach(pat(s)) : FLAT,
       };
     },
     set: (d, v) => { if (d.pattern) d.pattern.depthMm = Math.min(Math.max(0, v), deepest(d)); },

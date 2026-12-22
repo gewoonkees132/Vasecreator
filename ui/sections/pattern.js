@@ -7,7 +7,8 @@
 //             copy, your own in place) and Save (to My patterns, named)
 //   Depth     out = +depth, in = −depth, up to two thirds of a bead (D38, D61);
 //             where the wall is too slim for it the Pattern holds back by
-//             itself, and a note says where: "Less deep at 120–160 mm" (D114)
+//             itself, and a note says where: "Less deep at 120–160 mm, where
+//             the wall is too slim for this depth" (D114, W4)
 //   Density   the node spacing around, as mm or as points per layer, with the
 //             readout "96 points per layer · 3.8–6.1 mm" (D40)
 //   From / to its own range (D41); the blue bracket on the pot sets it too
@@ -22,7 +23,7 @@ import { h, slider, numberField, segmented, toggle } from '../controls.js';
 import { DEPTH_BEADS, SPACING_BEADS } from '../../core/layer-pattern.js';
 import { FACETS_MAP } from '../../core/morph.js';
 import { LIMITS } from '../../core/design.js';
-import { BLEND_OPTIONS, SITS_OPTIONS, SITS_NOTES, depthReach } from '../dock-tools.js';
+import { BLEND_OPTIONS, SITS_OPTIONS, SITS_NOTES, depthLine } from '../dock-tools.js';
 import {
   findLayerEntry, layerMineEntries, rangeText, topLayer, pickLayerPattern, drawLayerEntry, readoutOf, densityText, softenText, slantText, wholeText, densityLimits, setDensityFace,
   openEditor, editableEntry, savableEntry, saveEntry, pickSavedPattern, targetKey, savedSpacingMm, drawsWith,
@@ -354,7 +355,7 @@ const section = {
       const w = d.layers.beadWidthMm;
       depth.setLimits({ max: Math.max(deepest(d), p.depthMm) });
       depth.set(p.depthMm);
-      depth.setInfo(p.depthMm > 0 ? `${depthReach(p)} · up to ⅔ of a bead (${fmt(deepest(d))} mm)` : 'Flat: the drawing doesn’t print');
+      depth.setInfo(depthLine(p, deepest(d)));
 
       sits.set(p.sits);
       sitsNote.textContent = SITS_NOTES[p.sits] ?? '';

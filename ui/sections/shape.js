@@ -110,6 +110,10 @@ const UNLOCK_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden
 export const TWIST_TRACK = 180;
 export const TWIST_SNAP = 5;
 
+/** The note under Twist's slider, only past half a turn either way, so the slider doesn't look stuck (W1). */
+export const twistPastNote = (degrees) => (Math.abs(degrees) > TWIST_TRACK
+  ? 'Twists more than half a turn, as it was saved or as an AI set it. You can set up to 180° either way.' : '');
+
 /** Depth follows width: the lock is on and the footprint is round or square. Shared with the size chip. */
 export const depthLocked = (state) => state.view.sizeLocked !== false && (state.design.form.plan.depthRatio ?? 1) === 1;
 const isLocked = depthLocked;
@@ -188,6 +192,7 @@ const section = {
       snap: TWIST_SNAP,
       decimals: 0,
       value: d0.form.twist.degrees,
+      info: '',
       onInput: (v) => store.change('Twist', (d) => { d.form.twist.degrees = v; }),
       onCommit: commit,
     });
@@ -216,6 +221,7 @@ const section = {
       }
       fp.update(d);
       twist.set(d.form.twist.degrees);
+      twist.setInfo(twistPastNote(d.form.twist.degrees));
       twistNote.hidden = !twistHidden(d);
     };
     update(store.state);

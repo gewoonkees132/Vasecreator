@@ -12,7 +12,7 @@ import { normaliseDesign } from './design.js';
 import { normalisePrinter } from './printer.js';
 import { profileLine as evaluateProfileLine } from './profile.js';
 import { MAX_PREVIEW_POINTS, buildSkirt, buildToolpath } from './toolpath.js';
-import { designChecks, lessDeepText, printChecks } from './checks.js';
+import { designChecks, lessDeepAt, lessDeepText, printChecks } from './checks.js';
 import { planRefills, writeGcode } from './gcode.js';
 import { writeDxf, buildSolid, writeStl } from './cad.js';
 
@@ -26,12 +26,15 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
 function patternInfo(m) {
   const lp = m.pattern;
   if (!lp) return null;
+  const at = lessDeepAt(m);
   return {
     nodes: lp.nodes, columns: lp.columns, rows: lp.rows, repeats: lp.repeats,
     spacingMm: lp.spacingMm, spacingMinMm: lp.spacingMinMm, spacingMaxMm: lp.spacingMaxMm, clamped: lp.clamped,
     pointsPerLayer: m.patternPoints,
-    // Where the wall is too slim for the full depth (D114): "Less deep at 120–160 mm", or ''.
-    lessDeep: lessDeepText(m),
+    // Where the wall is too slim for the full depth (D114): "Less deep at 120–160 mm, where the wall
+    // is too slim for this depth", or ''; and the heights alone, "at 120–160 mm", for the dial (W11).
+    lessDeep: lessDeepText(at),
+    lessDeepAt: at,
   };
 }
 

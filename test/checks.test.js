@@ -69,7 +69,8 @@ test('a needle is too narrow for the bead where its shape is; a Pattern on it is
   const d = withPattern(linearDesign([[0, 6], [80, 6]]), TILES.zigzag, { fromMm: 10, toMm: 70 });
   const r = computePreview(d, { library });
   assert.equal(warning(r, 'narrow'), undefined);
-  assert.equal(r.pattern.lessDeep, 'Less deep at 12–71 mm');
+  assert.equal(r.pattern.lessDeep, 'Less deep at 12–71 mm, where the wall is too slim for this depth');
+  assert.equal(r.pattern.lessDeepAt, 'at 12–71 mm');
   // A waist morphed under two bead widths is too narrow, Pattern or not.
   const waist = withPattern(linearDesign([[0, 12], [80, 12]]), TILES.zigzag, { fromMm: 10, toMm: 70 });
   waist.form.morph = { map: 'lib:waist@1', softnessMm: 0, strengthMm: 20, repeats: 1, blend: 1 };

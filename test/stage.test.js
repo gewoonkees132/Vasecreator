@@ -6,9 +6,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normaliseDesign, cloneDesign } from '../core/design.js';
 import { pxPerStep, dragPosition, snapToStep, wrapNear, wrap, typedValue, dragValue } from '../ui/dial.js';
-import { DOCK_TOOLS, toolsFor, currentTool, drawingInfo, chipValue, openGroup } from '../ui/dock-tools.js';
+import { DOCK_TOOLS, toolsFor, currentTool, drawingInfo, chipValue, openGroup, depthLine } from '../ui/dock-tools.js';
 import { findLayerEntry, setLayerPattern, rangeText, readoutOf, slantText, slantAngle, layerStartMm, layerTopMm } from '../ui/pattern-actions.js';
 import { shapeOnly } from '../ui/steps.js';
+import { twistPastNote } from '../ui/sections/shape.js';
 import { library, presets, cylinder } from './support/fixtures.js';
 
 const state = (design, view = {}) => ({ design, view: { step: 'shape', tools: {}, sizeLocked: true, ...view } });
@@ -256,6 +257,24 @@ test('dock: Twist takes −180° to 180°, and a saved twist past that shows as 
   assert.equal(e.form.twist.degrees, 95);
 });
 
+// W1 and W10 of the words review: a twist past half a turn says so, else the slider looks stuck.
+test('a twist past half a turn says so under the slider, and 180° does not (W1, D119)', () => {
+  assert.equal(twistPastNote(400), 'Twists more than half a turn, as it was saved or as an AI set it. You can set up to 180° either way.');
+  assert.equal(twistPastNote(-400), twistPastNote(400));
+  for (const degrees of [180, -180, 0, 95]) assert.equal(twistPastNote(degrees), '', `${degrees}°`);
+});
+
+// W3: Depth's line under the panel's slider says how far the Pattern reaches, then the most Depth goes to.
+test('the Pattern\'s Depth line says how far it reaches each way, and the most Depth goes to (W3)', () => {
+  const d = normaliseDesign(presets[0]);
+  setLayerPattern(d, findLayerEntry(library, 'lib:knit@1'));
+  const line = (sits, depthMm = d.pattern.depthMm) => depthLine({ ...d.pattern, sits, depthMm }, 5.33);
+  assert.equal(line('inset'), 'In up to 10.66 mm from the plain wall · Depth goes up to 5.33 mm, ⅔ of a bead');
+  assert.equal(line('centre'), 'Out up to 5.33 mm, in up to 5.33 mm · Depth goes up to 5.33 mm, ⅔ of a bead');
+  assert.equal(line('offset'), 'Out up to 10.66 mm from the plain wall · Depth goes up to 5.33 mm, ⅔ of a bead');
+  assert.equal(line('inset', 0), 'Flat: the drawing doesn’t print');
+});
+
 test('dock: the hole dial is off without a floor', () => {
   const d = normaliseDesign(presets[2]);
   d.base.layers = 0;
@@ -281,7 +300,7 @@ test('dock: Seam style is Planar or Spiral ends, after the seam ramp (D129)', ()
   style.choose(d, 'spiralEnds');
   assert.equal(d.layers.seam.style, 'spiralEnds');
   assert.equal(style.value(state(d)), 'Spiral ends');
-  assert.equal(style.note(state(d)), 'The first and last layers climb the whole lap, as a slicer’s vase mode does');
+  assert.equal(style.note(state(d)), 'The first layer grows and the top one thins');
   assert.equal(style.label('spiralEnds'), 'Seam style');
 });
 
