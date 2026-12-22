@@ -149,6 +149,22 @@ test('the fineness warning says whether the Pattern or the wall\'s own curve is 
   assert.deepEqual([...new Set(flaggedHeights(r, ISSUE.finePattern).map((z) => Math.ceil(z / 5) * 5))].sort((a, b) => a - b), [5, 10, 105, 110]);
 });
 
+// With two walls the Pattern pulls a smooth inner wall in by its deepest groove (innerWallDepths),
+// which can make the inner loop's curves too tight: that is the Pattern's doing, as on the outer wall.
+test('with two walls, the fineness warning names the Pattern where it pulls the smooth inner wall in (W15, W16)', () => {
+  const d = normaliseDesign(presets.find((p) => p.meta.name === 'Twisted column'));
+  d.form.morph = { ...newMorph('lib:lobes@1', null), strengthMm: 16 };
+  setLayerPattern(d, findLayerEntry(library, 'lib:knit@1'));
+  d.pattern.sits = 'centre';
+  d.finish.walls = 2;
+  const fine = (x) => warning(computePrint(normaliseDesign(x), { library }), 'finePattern')?.message;
+  assert.equal(normaliseDesign(d).finish.innerWall, 'smooth');
+  assert.equal(fine(d), 'Pattern too fine for the bead at 145 mm');
+  // The same pot with the Pattern all but flat is not too fine there at all.
+  d.pattern.depthMm = 0.001;
+  assert.equal(fine(d), undefined);
+});
+
 test('the tightest curve is a design setting (rules.curveRatio)', () => {
   const zigzag = (curveRatio) => {
     const d = tightZigzag(cylinder({ radius: 30, height: 60 }));

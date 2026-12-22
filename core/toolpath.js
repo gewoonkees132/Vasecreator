@@ -1697,7 +1697,8 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     const unitLength = Math.sqrt(unit[0] * unit[0] + unit[1] * unit[1]);
     let D = innerWall === 'smooth' ? layerMinD : m.displacement(zTop, u, i);
     if (above && innerWall !== 'smooth') D = Math.min(D, m.displacement(zTop, u, i + 1));
-    iP = innerWall === 'smooth' ? 0 : D;
+    // The Pattern's push, a smooth wall's too: it pulls that in by its deepest groove (W15, W16).
+    iP = D;
     let base = profile.at(zTop);
     if (morphed) base = Math.max(base + m.morphAt(zTop, u), rMin);
     let radius = base * unitLength + D - spacing;
