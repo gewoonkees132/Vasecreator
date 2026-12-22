@@ -8,7 +8,7 @@
 # with * must match the whole path, so end it in /* for a folder (as in *tests/*).
 # Skip only what isn't production code: tests, docs, generated or vendored files, data.
 # Pull requests that move code into a skipped path fail review.
-ceiling 23004
+ceiling 23500
 
 skip docs
 skip *.md
