@@ -484,6 +484,8 @@ test('the hint beside the Solid (.stl) download says it fills between two walls 
   assert.match(solid, /two walls.*between/);
   assert.match(solid, /not the print/);
   assert.match(solid, /G-code/);
+  // W68 of the words review: "It" could be the toolpath; the solid is named, and the G-code said apart.
+  assert.ok(solid.endsWith('The solid is not the print: a slicer would make its own path from it. The G-code is the print.'), solid);
 });
 
 test('exportCad: both formats come back as chunks with their type', () => {
