@@ -32,6 +32,18 @@ test('rules go with their part, meta with none', () => {
   assert.deepEqual(describeChange(...edit((d) => { d.rules.restShare = 0.5; })), [{ part: 'shape', lines: ['Bead resting 0.25 → 0.5'] }]);
   assert.deepEqual(changedParts(...edit((d) => { d.meta.name = 'Other'; })), []);
 });
+test('a new name or description is said in a group of its own, with no part (#53)', () => {
+  const [a, b] = edit((d) => { d.meta.name = 'Tall bud vase'; });
+  assert.deepEqual(describeChange(a, b), [{ part: null, lines: ['Name: Tall bud vase'] }]);
+  assert.deepEqual(changedParts(a, b), []);
+  assert.deepEqual(describeChange(...edit((d) => { d.meta.description = 'For one stem'; })), [{ part: null, lines: ['Description changed'] }]);
+  // After the parts; the name before the description, as the catalogue has them.
+  const [c, e] = edit((d) => { d.meta.description = 'For one stem'; d.meta.name = 'Tall bud vase'; d.form.twist.degrees = 30; });
+  assert.deepEqual(describeChange(c, e), [{ part: 'shape', lines: ['Twist 0 → 30°'] }, { part: null, lines: ['Name: Tall bud vase', 'Description changed'] }]);
+  // The rest of meta says nothing; a design that was never normalised can lose its name.
+  assert.deepEqual(describeChange(...edit((d) => { d.meta.saved = 1; })), []);
+  assert.deepEqual(describeChange({ meta: { name: 'Pot' } }, { meta: {} }), [{ part: null, lines: ['Name changed'] }]);
+});
 test('two parts, in the journey\'s order, and long lists are cut', () => {
   const [a, b] = edit((d) => { d.base.hole.diameter = 20; d.form.twist.degrees = 30; });
   assert.deepEqual(describeChange(a, b).map((x) => x.part), ['shape', 'base']);
