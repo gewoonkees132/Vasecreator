@@ -319,7 +319,9 @@ function holdBack(m) {
   // deepest bead may go, 0 where the wall is at rMin or within the slack of
   // it. -1 where the shape is narrow already, as centrePoint reads it: the
   // Pattern can't help there, and that place doesn't count. `less` is what
-  // an inner loop needs more than the outer wall (innerLess).
+  // an inner loop needs more than the outer wall (innerLess): where only
+  // that is missing there is no room, not a place that doesn't count. The
+  // outer wall is not clamped there, so a Pattern that came back would jump in.
   const roomAt = (u, z, less = 0) => {
     plan.unitPoint(u, unit);
     const unitLength = Math.sqrt(unit[0] * unit[0] + unit[1] * unit[1]);
@@ -328,9 +330,9 @@ function holdBack(m) {
       base += m.morphAt(z, u);
       if (base < rMin) return -1;
     }
-    const room = base * unitLength - rMin - less;
+    const room = base * unitLength - rMin;
     if (room < -1e-9) return -1;
-    return Math.max(room - HOLD_SLACK_MM, 0);
+    return Math.max(room - less - HOLD_SLACK_MM, 0);
   };
   // How far in layer i's own row reaches at u, unheld.
   const reachAt = (i, u) => (lp.inRange(i) ? Math.max(0, -lp.at(i, u)) : 0);
@@ -387,6 +389,8 @@ function holdBack(m) {
         const room = roomAt(u, z, innerLess);
         const r = reachAt(i, u);
         if (room >= 0 && r > 0) shares[i] = Math.min(shares[i], room / r);
+        // On an oval the loop can lack room beside a place the row reaches in: the layer is out all round.
+        else if (room === 0 && innerLess > 0 && reach[i] > 0) shares[i] = 0;
       }
     };
     for (let i = lp.first; i <= lp.last; i++) {
