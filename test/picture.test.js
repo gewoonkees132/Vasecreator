@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PICTURE_KINDS, PICTURE_SIDE, POT_VIEWS, VIEW_SIDE, drawingView, frameOf, keepMaskAlong, layersOf, lookOf, marksOf, potView, reliefOf, wallView } from '../core/picture.js';
+import { PICTURE_KINDS, PICTURE_SIDE, POT_VIEWS, VIEW_SIDE, drawingView, frameOf, keepMaskAlong, layersOf, lookOf, marksOf, potView, reliefOf, wallScale, wallView } from '../core/picture.js';
 import { drawText, isGray, newRgb, textWidth } from '../core/pixels.js';
 import { GLYPHS, GLYPH_WIDTH, glyphOf } from '../core/glyphs.js';
 import { computePreview } from '../core/engine.js';
@@ -130,6 +130,21 @@ function readLabel(img, x, r) {
   }
   return null;
 }
+
+// W64 and W65 of the words review: the wall's scale says how far each way, and what plain means.
+test('the wall picture\'s scale says how far it goes each way, and a wall plain to half a mm says so (W64, W65)', () => {
+  const scale = (pattern) => {
+    const d = defaultDesign();
+    if (pattern) d.pattern = { ...newPattern(d, 'lib:knit@1'), ...pattern };
+    const n = normaliseDesign(d);
+    return wallScale(reliefOf(n, computePreview(n, { library }))).text;
+  };
+  // Knit, inset at 5.33 mm: in up to 10.66 mm, so black and white are 11 mm each way.
+  assert.equal(scale({}), 'Out, 11 mm each way; mid grey, at the tick, is the plain wall');
+  // A Pattern 0.2 mm deep moves the wall less than half a mm: the picture shows it plain, and says why.
+  assert.equal(scale({ depthMm: 0.2 }), 'Plain: nothing goes in or out by half a mm or more');
+  assert.equal(scale(null), 'Plain: nothing goes in or out by half a mm or more');
+});
 
 // Issue #23: a height read off the ruler is within 2 mm of the design's.
 test('a height read off the ruler is within 2 mm of the design\'s', (t) => {

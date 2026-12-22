@@ -38,8 +38,8 @@ const ABOUT = Object.freeze({
   side: 'The pot from its right side, a quarter turn from the front: the front is on the left.',
   top: 'The pot from above: the front is at the bottom.',
   'three-quarter': 'The pot from the front right, a little above.',
-  wall: 'The wall rolled out flat: round the pot from left to right as seen from outside (the back at both ends, the front in the middle), the height from bottom to top. Dark is in, light is out of the same pot without its Pattern and Morph, so the whole Pattern and Morph show at once. The dashed line is the seam.',
-  pattern: 'The Pattern\'s drawing as Vasecreator reads it, top row at the top, the tile twice across and twice up: lightest is "+" (out), mid grey is "0" (flat), darkest is "-" (in), as in the app and the wall picture. Dark grey lines, darker than "-", part the cells.',
+  wall: 'The wall rolled out flat: round the pot from left to right as seen from outside (the back at both ends, the front in the middle), the height from bottom to top. Dark is in, light is out of the same pot without its Pattern and Morph, so the whole Pattern and Morph show at once. The dashed line is the seam. In a strip just right of the seam, layers.seam.rampPoints cells of a Pattern wide, each layer climbs to its own height and a Pattern\'s row blends in from the row below, so the Pattern leans and its greys mix there: that is how it prints. With layers.seam.style planar, the gap at the rim just left of the seam is where the top layer stops, two bead widths short of it.',
+  pattern: 'The Pattern\'s drawing as Vasecreator reads it, top row at the top, the tile twice across and twice up: near white is "+" (out), light grey is "0" (flat) and mid grey is "-" (in), as in the app\'s drawing editor; darker grey lines part the cells. The wall picture has its own scale, with the plain wall mid grey, so a cell\'s grey there depends on pattern.sits.',
   pot: 'The person\'s own 3D view, as their browser draws it.',
 });
 // What the rulers measure, said once with any picture that has them.
