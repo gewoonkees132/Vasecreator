@@ -43,6 +43,8 @@ test('a new name or description is said in a group of its own, with no part (#53
   // The rest of meta says nothing; a design that was never normalised can lose its name.
   assert.deepEqual(describeChange(...edit((d) => { d.meta.saved = 1; })), []);
   assert.deepEqual(describeChange({ meta: { name: 'Pot' } }, { meta: {} }), [{ part: null, lines: ['Name changed'] }]);
+  assert.deepEqual(describeChange({ meta: { name: 'Pot' } }, { meta: { name: '   ' } }), [{ part: null, lines: ['Name changed'] }]);
+  assert.deepEqual(describeChange({ meta: { name: 'Pot' } }, { meta: { name: ' Tall bud vase ' } }), [{ part: null, lines: ['Name: Tall bud vase'] }]);
 });
 test('two parts, in the journey\'s order, and long lists are cut', () => {
   const [a, b] = edit((d) => { d.base.hole.diameter = 20; d.form.twist.degrees = 30; });

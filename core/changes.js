@@ -127,7 +127,7 @@ export function describeChange(before, after, { drawingName } = {}) {
     if (lies(path, 'meta')) {
       // A new name says itself; a description, which can be long, only that it changed.
       const name = path === 'meta.name' && valueAt(after, path);
-      say(d, typeof name === 'string' && name ? `${field.label}: ${name}` : `${field.label} changed`);
+      say(d, typeof name === 'string' && name.trim() ? `${field.label}: ${name.trim()}` : `${field.label} changed`);
     } else if (d.optional) {
       const { prefix, label } = d.optional;
       const now = valueAt(after, prefix);
