@@ -128,7 +128,7 @@ function knotCorrections(asked, made, d) {
 // Why a Morph naming a map of your own has none: the map was sent and refused, or never sent.
 function ownMapMissing(json, id) {
   return isObject(json.assets) && Object.hasOwn(json.assets, id)
-    ? `its map was refused; the correction at assets.${id} says why`
+    ? 'its map was refused, so the Morph went with it; the correction for Drawings, maps and images says why'
     : 'a map of your own needs its levels in assets under the same id';
 }
 

@@ -362,7 +362,7 @@ test('a refused map says why, and the Morph with it (D116)', () => {
   const nothing = applyPatch(normaliseDesign(presets[0]), { assets: { 'map:x': null }, form: { morph: { map: 'map:x' } } });
   assert.deepEqual(nothing.corrections.map((c) => [c.path, c.reason]).sort(), [
     ['assets.map:x', 'an entry of assets is an object: { "kind": "levels", "name": …, "rows": [...] }'],
-    ['form.morph', 'its map was refused; the correction at assets.map:x says why'],
+    ['form.morph', 'its map was refused, so the Morph went with it; the correction for Drawings, maps and images says why'],
   ]);
   // 64 × 64 is the most, and is kept.
   const big = Array.from({ length: 64 }, (_, r) => Array.from({ length: 64 }, (_, c) => String((r + c) % 10)).join(''));
@@ -372,19 +372,19 @@ test('a refused map says why, and the Morph with it (D116)', () => {
   assert.equal(both.design.form.morph, null);
   assert.deepEqual(both.corrections.map(correctionText), [
     'Asked Drawings, maps and images {"kind":"levels","name":"M","rows":["09","9"]}, made nothing: row 1 has 2 levels, row 2 has 1: every row needs the same number',
-    'Asked Morph {"map":"map:a","strengthMm":5}, made nothing: its map was refused; the correction at assets.map:a says why',
+    'Asked Morph {"map":"map:a","strengthMm":5}, made nothing: its map was refused, so the Morph went with it; the correction for Drawings, maps and images says why',
   ]);
   // Rows that only look like digits are refused the same way (the reviewer's: spaces, Arabic-Indic and full-width digits).
   for (const rows of [['  09'], ['0\u0663'], ['\uff109']]) {
     const report = normaliseDesignReport({ assets: { 'map:a': map(rows) }, form: { morph: { map: 'map:a' } } });
-    assert.equal(report.corrections.find((c) => c.path === 'form.morph')?.reason, 'its map was refused; the correction at assets.map:a says why', rows[0]);
+    assert.equal(report.corrections.find((c) => c.path === 'form.morph')?.reason, 'its map was refused, so the Morph went with it; the correction for Drawings, maps and images says why', rows[0]);
   }
   // So is the 33rd entry of assets: refused for the cap, and the Morph says so.
   const full = Object.fromEntries(Array.from({ length: 32 }, (_, i) => [`map:${i}`, map(['09'])]));
   const over = normaliseDesignReport({ assets: { ...full, 'map:new': map(['90']) }, form: { morph: { map: 'map:new' } } });
   assert.deepEqual(over.corrections.map((c) => [c.path, c.reason]).sort(), [
     ['assets.map:new', 'at most 32 drawings, maps and images'],
-    ['form.morph', 'its map was refused; the correction at assets.map:new says why'],
+    ['form.morph', 'its map was refused, so the Morph went with it; the correction for Drawings, maps and images says why'],
   ]);
   // A Morph naming a map that was never sent says what it needs.
   assert.deepEqual(normaliseDesignReport({ form: { morph: { map: 'map:none' } } }).corrections.map((c) => [c.path, c.reason]),
@@ -406,7 +406,7 @@ test('a refused map under the Morph\'s own id removes the Morph, says so, and is
   assert.equal(out.design.assets['map:band'], undefined);
   assert.deepEqual(out.corrections.map((c) => [c.path, c.reason]).sort(), [
     ['assets.map:band', 'row 1 has 4 levels, row 2 has 3: every row needs the same number'],
-    ['form.morph', 'its map was refused; the correction at assets.map:band says why'],
+    ['form.morph', 'its map was refused, so the Morph went with it; the correction for Drawings, maps and images says why'],
   ]);
   // Review round 2: the map that went is told too.
   assert.deepEqual(describeChange(d, out.design), [{ part: 'shape', lines: ['Morph removed', 'Morph map removed'] }]);

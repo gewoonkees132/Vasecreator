@@ -93,7 +93,7 @@ export const FIELDS = Object.freeze([
 
   f('rules.restShare', 'Bead resting', 'number', 'shape', 'The share of a bead\'s width that must lie on the bead below, 0.25 for a quarter. The pot, before its Pattern, is warned about where it leans further. The overhang limit in degrees follows from it, the bead width and the layer height.', { limit: 'restShare', percent: true }),
   f('rules.supportRatio', 'Hangs free from', 'number', 'pattern', 'How far a bead of the Pattern may sit off the bead below, as a share of a bead width, before it hangs free. Where a run of beads hangs free for more than three bead widths along the path, the Pattern bridges, and that is a warning.', { limit: 'supportRatio', percent: true }),
-  f('rules.curveRatio', 'Tightest curve', 'number', 'pattern', 'The tightest curve the Pattern may have, as a share of a bead width.', { limit: 'curveRatio', percent: true }),
+  f('rules.curveRatio', 'Tightest curve', 'number', 'pattern', 'The tightest curve the wall may have, its radius as a share of a bead width; a Pattern, a Morph or a sharp corner can go past it.', { limit: 'curveRatio', percent: true }),
 
   f('base.layers', 'Base layers', 'integer', 'base', 'How many layers the floor has, in pairs. 0, the standard, is no base: the pot is open at the bottom.', { limit: 'baseLayers', ask: 'base' }),
   f('base.pattern', 'Infill', 'option', 'base', 'How the floor is filled.', {

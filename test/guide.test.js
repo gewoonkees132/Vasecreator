@@ -32,6 +32,16 @@ test('every example works as written', () => {
     assert.deepEqual(computePreview(out.design, { library }).warnings.filter((w) => w.severity !== 'ok' && w.severity !== 'info').map((w) => w.id), [], ex.ask);
   }
 });
+// W38 of the words review: the steps go all the way up, as the ask says, on every wall layer.
+test('the example of steps all the way up lies on wall layers 1 to 34, with no correction and no warning (W38)', () => {
+  const ex = EXAMPLES.find((e) => e.ask === 'Diagonal steps I drew myself, all the way up');
+  const out = applyPatch(normaliseDesign(presets.find((p) => p.meta.name === ex.from)), ex.changes);
+  assert.deepEqual(out.corrections, []);
+  const { wallLayers } = potNumbers(out.design, library);
+  assert.equal(wallLayers, 34);
+  assert.deepEqual([out.design.pattern.fromLayer, out.design.pattern.toLayer], [1, wallLayers]);
+  assert.deepEqual(computePreview(out.design, { library }).warnings.filter((w) => w.severity !== 'ok' && w.severity !== 'info').map((w) => w.id), []);
+});
 test('the instructions are short and name the tools they send the AI to', () => {
   assert.ok(SERVER_INSTRUCTIONS.length <= 600);
   for (const name of ['get_guide', 'start_design', 'change_design']) assert.ok(SERVER_INSTRUCTIONS.includes(name), name);
@@ -49,10 +59,10 @@ test('the guide says which words in an answer are other people\'s, never instruc
 test('the guide says a long bridge is a warning, and that a Pattern holds back on a slim wall and where (D114, D115, guide version 7)', () => {
   const text = buildGuide({ presets, layerPatterns: library.layerPatterns }).howToWork.join(' ');
   // Along the path, over the seam and with two walls through the inner loop (review round 2 of #26).
-  assert.match(text, /bridges where its beads hang free of the beads below for more than three bead widths along the path:/);
+  assert.match(text, /The warning "Pattern bridges too far" means the Pattern's beads hang free of the beads below for more than three bead widths along the path:/);
   assert.doesNotMatch(text, /the clay usually carries it/);
   assert.match(text, /holds back by itself/);
-  assert.match(text, /numbers\.pattern\.lessDeep says where \("Less deep at 120–160 mm"\)/);
+  assert.match(text, /numbers\.pattern\.lessDeep says where \("Less deep at 120–160 mm, where the wall is too slim for this depth"\)/);
 });
 // The audit of 2026-12-04: since D113 the wall layers under the rim climb to it, which the guide did not
 // say. What it says now, read off the toolpath of the Classic vase: the layer under the top ends at the rim,
@@ -91,10 +101,10 @@ test("with Planar the guide's heights are the toolpath's: wall layer n ends at i
 });
 
 test('the guide says the link is live, that the person changes the pot too, and where the 3D picture comes from', () => {
-  assert.equal(GUIDE_VERSION, 10);
+  assert.equal(GUIDE_VERSION, 11);
   assert.ok(SERVER_INSTRUCTIONS.length <= 600, String(SERVER_INSTRUCTIONS.length));
   const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
-  assert.equal(g.guideVersion, 10);
+  assert.equal(g.guideVersion, 11);
   for (const text of [SERVER_INSTRUCTIONS, g.howToWork.join(' ')]) {
     assert.match(text, /live/);
     assert.match(text, /get_design/);

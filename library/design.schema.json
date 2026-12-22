@@ -491,7 +491,7 @@
         },
         "curveRatio": {
           "title": "Tightest curve",
-          "description": "The tightest curve the Pattern may have, as a share of a bead width.",
+          "description": "The tightest curve the wall may have, its radius as a share of a bead width; a Pattern, a Morph or a sharp corner can go past it.",
           "type": "number",
           "x-part": "pattern"
         }

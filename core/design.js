@@ -253,7 +253,7 @@ export function assetFault(key, entry) {
     return ok ? null : 'not an image Vasecreator has: images come from the app itself';
   }
   if (isOwnMap(key)) return 'a map of your own is { "kind": "levels", "name": …, "rows": [...] }';
-  return 'kind must be "recipe" (a drawing of your own)';
+  return 'kind is "recipe" for a drawing of your own, under "user:", or "levels" for a map of your own, under "map:"';
 }
 
 /**

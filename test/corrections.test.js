@@ -137,7 +137,7 @@ test('a drawing sent as rows is no correction, and a dropped one says why (#8)',
   const reason = (key, entry) => normaliseDesignReport({ assets: { [key]: entry } }).corrections.find((c) => c.path === `assets.${key}`)?.reason;
   assert.equal(reason('user:bad', { kind: 'recipe', recipe: { kind: 'bitmap', rows: ['+0+', '0+'] } }), 'row 1 has 3 cells, row 2 has 2: every row needs the same number');
   assert.equal(reason('waves', rows), 'a drawing of your own goes under an id that starts with "user:"');
-  assert.equal(reason('user:w', { kind: 'drawing', recipe: rows.recipe }), 'kind must be "recipe" (a drawing of your own)');
+  assert.equal(reason('user:w', { kind: 'drawing', recipe: rows.recipe }), 'kind is "recipe" for a drawing of your own, under "user:", or "levels" for a map of your own, under "map:"');
   assert.equal(reason('user:w', 'x'), 'an entry of assets is an object: { "kind": "recipe", "name": …, "recipe": … }');
   const many = Object.fromEntries(Array.from({ length: 33 }, (_, i) => [`user:${i}`, rows]));
   assert.equal(normaliseDesignReport({ assets: many }).corrections.find((c) => c.path === 'assets.user:32').reason, 'at most 32 drawings, maps and images');

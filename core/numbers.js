@@ -48,7 +48,6 @@ export function potNumbers(design, library, preview) {
   for (let i = baseLayers; i < layers; i++) sum += profile.at((i + 1) * h) * unit;
   const perimeter = wallLayers > 0 ? sum / wallLayers : profile.at(design.form.height / 2) * unit;
   const pointsRound = Math.max(1, Math.round(perimeter / w));
-  const cell = (round, n) => `${n.points} points round × ${n.layers} layers; one cell is ${r2(round)} mm round × ${r2(h)} mm high`;
 
   const out = {
     beadWidthMm: w,
@@ -68,27 +67,30 @@ export function potNumbers(design, library, preview) {
       pointsRound,
       layers: wallLayers,
       cellMm: { round: r2(perimeter / pointsRound), high: h },
-      text: cell(perimeter / pointsRound, { points: pointsRound, layers: wallLayers }),
+      text: `The whole wall at one point per bead width: ${pointsRound} points round × ${wallLayers} wall layers; one cell is ${r2(perimeter / pointsRound)} mm round × ${r2(h)} mm high`,
     },
   };
 
   const p = patternReadout(design, library);
   if (p && p.layers > 0) {
+    const { fromLayer, toLayer } = design.pattern;
     out.pattern = {
       pointsRound: p.nodes,
       layers: p.layers,
       // Its range in wall layers (#20), and in mm from where From's layer
       // starts to where To's ends, as the app shows it (D125).
-      fromLayer: design.pattern.fromLayer,
-      toLayer: design.pattern.toLayer,
-      fromMm: r2((baseLayers + design.pattern.fromLayer - 1) * h),
-      toMm: r2((baseLayers + design.pattern.toLayer) * h),
+      fromLayer,
+      toLayer,
+      fromMm: r2((baseLayers + fromLayer - 1) * h),
+      toMm: r2((baseLayers + toLayer) * h),
       cellMm: { round: r2(p.spacingMm), roundNarrowest: r2(p.spacingMinMm), roundWidest: r2(p.spacingMaxMm), high: h },
       tilesRound: p.repeats,
       tileColumns: p.columns,
       tileRows: p.rows,
       tilesUp: r2(p.layers / p.rows),
-      text: `${cell(p.spacingMm, { points: p.nodes, layers: p.layers })}; the tile (${p.columns} × ${p.rows} cells) goes ${p.repeats} times round and ${r2(p.layers / p.rows)} times up`,
+      // Where it lies and how it repeats (W46); the last time up is cut short only when it is.
+      text: `Wall layers ${fromLayer} to ${toLayer}: ${p.nodes} points round × ${p.layers} layers; one cell is ${r2(p.spacingMm)} mm round on the average layer (${r2(p.spacingMinMm)} to ${r2(p.spacingMaxMm)} mm) × ${r2(h)} mm high; `
+        + `the tile (${p.columns} × ${p.rows} cells) goes ${p.repeats} times round and ${r2(p.layers / p.rows)} times up, from its bottom row on layer ${fromLayer}${p.layers % p.rows ? `, the last time cut short at layer ${toLayer}` : ''}`,
       // Where the wall is too slim for the depth asked and the Pattern holds
       // back by itself (D114), as the panel says it: "Less deep at 120–160 mm,
       // where the wall is too slim for this depth", or '' where it keeps its depth all the way.
