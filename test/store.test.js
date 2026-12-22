@@ -566,6 +566,25 @@ test('a change from outside that changes nothing does nothing', () => {
   assert.deepEqual(seen, []);
   assert.equal(store.outsideStep({ label: 'x', by: AI }), null);
 });
+test('a rename from outside is no step, and the next step does not say it either (#53)', () => {
+  const store = liveStore();
+  const H = store.state.design.form.height;
+  const height = [{ part: 'shape', lines: [`Height ${H} → ${H + 30} mm`] }];
+  store.outside([{ path: 'meta.name', value: 'Tall bud vase' }], { by: AI });
+  assert.equal(store.state.design.meta.name, 'Tall bud vase');
+  assert.equal(store.outsideStep({ label: 'A name', by: AI }), null);
+  store.apply('Height', (d) => setHeightOf(d, H + 30));
+  assert.deepEqual([labels(store), store.currentStep().lines], [['Start', 'Height'], height]);
+  // Nor after a design that differs only in its name is opened over the pot.
+  const opened = liveStore();
+  opened.open({ ...pot(), meta: { name: 'Another' } }, 'Opened: Another');
+  opened.apply('Height', (d) => setHeightOf(d, H + 30));
+  assert.deepEqual([labels(opened), opened.currentStep().lines], [['Start', 'Height'], height]);
+  // A step that lands with a rename in it says its parts only.
+  const both = liveStore();
+  both.outside([{ path: 'meta.name', value: 'Tall bud vase' }, { path: TWIST, value: 30 }], { by: AI });
+  assert.deepEqual(both.outsideStep({ label: 'A name and a twist', by: AI }).lines, [{ part: 'shape', lines: ['Twist 0 → 30°'] }]);
+});
 test('a drag goes on while another hand works: each lands in its own step (C70)', () => {
   const store = liveStore();
   const H = store.state.design.form.height;
