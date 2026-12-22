@@ -592,7 +592,7 @@ test('a refused Morph map says why through change_design, and no Morph comes of 
     const changes = { assets: { 'map:m': { kind: 'levels', name: 'M', rows } }, form: { morph: { map: 'map:m' } } };
     const b = await call(c, 'change_design', { room: a.s.room, changes, summary: 'Mine' });
     assert.equal(b.s.corrections.length, 2, JSON.stringify(b.s.corrections));
-    const map = b.s.corrections.find((t) => t.startsWith('Asked Drawings, maps and images {"kind":"levels"'));
+    const map = b.s.corrections.find((t) => t.startsWith('Asked Drawings, maps and images map:m {"kind":"levels"'));
     assert.ok(map?.endsWith(`, made nothing: ${why}`), JSON.stringify(b.s.corrections));
     assert.ok(b.s.corrections.some((t) => /^Asked Morph \{.*"map":"map:m".*\}, made nothing: its map was refused, so the Morph went with it; the correction for Drawings, maps and images says why$/.test(t)),
       JSON.stringify(b.s.corrections));

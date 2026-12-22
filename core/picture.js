@@ -667,10 +667,13 @@ function mmText(v) {
 
 /**
  * The relief at which the wall is black or white: the most there is, up to
- * the next half or whole mm. Less than half a millimetre is shown as plain.
+ * the next half or whole mm, less a hair (0.001 mm) so a float's noise is not
+ * a step up: the steps example's 3.0000019 mm is 3 (W64). Less than half a
+ * millimetre is shown as plain.
  */
 function reliefReach(relief) {
   const most = relief?.most ?? 0;
   if (!(most >= 0.5)) return 0;
-  return most <= 5 ? Math.ceil(most * 2) / 2 : Math.ceil(most);
+  const m = most - 1e-3;
+  return m <= 5 ? Math.ceil(m * 2) / 2 : Math.ceil(m);
 }

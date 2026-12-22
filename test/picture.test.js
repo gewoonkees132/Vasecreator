@@ -10,6 +10,8 @@ import { newPattern } from '../core/layer-pattern.js';
 import { newMorph } from '../core/morph.js';
 import { gridOf, recipeOf } from '../core/bitmap.js';
 import { readRecipe } from '../core/patterns.js';
+import { EXAMPLES } from '../core/guide.js';
+import { applyPatch } from '../core/patch.js';
 import { library, presets, spiralEnds } from './support/fixtures.js';
 
 const VIEWS = Object.keys(POT_VIEWS);
@@ -144,6 +146,21 @@ test('the wall picture\'s scale says how far it goes each way, and a wall plain 
   // A Pattern 0.2 mm deep moves the wall less than half a mm: the picture shows it plain, and says why.
   assert.equal(scale({ depthMm: 0.2 }), 'Plain: nothing goes in or out by half a mm or more');
   assert.equal(scale(null), 'Plain: nothing goes in or out by half a mm or more');
+});
+
+// W64's code fix: the scale rounds up to the next half mm, but not a float's hair past a whole one.
+test('the steps example goes 3 mm in, and the wall\'s scale says 3 mm, not 3.5 (W64)', () => {
+  const ex = EXAMPLES.find((e) => e.ask === 'Diagonal steps I drew myself, all the way up');
+  const d = applyPatch(normaliseDesign(presets.find((p) => p.meta.name === ex.from)), ex.changes).design;
+  const relief = reliefOf(d, computePreview(d, { library }));
+  assert.ok(Math.abs(relief.most - 3) < 1e-4, String(relief.most));
+  assert.deepEqual(wallScale(relief), { reach: 3, text: 'Out, 3 mm each way; mid grey, at the tick, is the plain wall' });
+  // Past it by more than a hair, it is the next half mm still; and half a mm is shown, a hair less is plain.
+  assert.equal(wallScale({ most: 3.01 }).reach, 3.5);
+  assert.equal(wallScale({ most: 5.0000019 }).reach, 5);
+  assert.equal(wallScale({ most: 5.2 }).reach, 6);
+  assert.equal(wallScale({ most: 0.5 }).reach, 0.5);
+  assert.equal(wallScale({ most: 0.49 }).reach, 0);
 });
 
 // Issue #23: a height read off the ruler is within 2 mm of the design's.

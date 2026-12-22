@@ -371,7 +371,7 @@ test('a refused map says why, and the Morph with it (D116)', () => {
   const both = normaliseDesignReport({ assets: { 'map:a': map(['09', '9']) }, form: { morph: { map: 'map:a', strengthMm: 5 } } });
   assert.equal(both.design.form.morph, null);
   assert.deepEqual(both.corrections.map(correctionText), [
-    'Asked Drawings, maps and images {"kind":"levels","name":"M","rows":["09","9"]}, made nothing: row 1 has 2 levels, row 2 has 1: every row needs the same number',
+    'Asked Drawings, maps and images map:a {"kind":"levels","name":"M","rows":["09","9"]}, made nothing: row 1 has 2 levels, row 2 has 1: every row needs the same number',
     'Asked Morph {"map":"map:a","strengthMm":5}, made nothing: its map was refused, so the Morph went with it; the correction for Drawings, maps and images says why',
   ]);
   // Rows that only look like digits are refused the same way (the reviewer's: spaces, Arabic-Indic and full-width digits).
@@ -392,6 +392,19 @@ test('a refused map says why, and the Morph with it (D116)', () => {
   // Repeats do not apply: it goes once round.
   const once = normaliseDesignReport({ assets: { 'map:a': map(['09']) }, form: { morph: { map: 'map:a', repeats: 3 } } });
   assert.deepEqual(once.corrections.map((c) => [c.path, c.reason]), [['form.morph.repeats', 'a map of your own goes once round the pot']]);
+});
+
+// W52's code fix: the Morph's correction points to the map's, which names its id, as the AI sent it.
+test('a refused map\'s correction line names its id (W52)', () => {
+  const sent = { kind: 'levels', name: 'Four lobes', rows: ['55555555', '9090909'] };
+  const report = normaliseDesignReport({ assets: { 'map:four-lobes': sent }, form: { morph: { map: 'map:four-lobes' } } });
+  assert.deepEqual(report.corrections.map(correctionText), [
+    `Asked Drawings, maps and images map:four-lobes ${JSON.stringify(sent)}, made nothing: row 1 has 8 levels, row 2 has 7: every row needs the same number`,
+    'Asked Morph {"map":"map:four-lobes"}, made nothing: its map was refused, so the Morph went with it; the correction for Drawings, maps and images says why',
+  ]);
+  // A drawing's too; the Pattern and the Morph themselves have no id to name.
+  const drawing = normaliseDesignReport({ assets: { 'user:w': { kind: 'drawing' } } });
+  assert.match(correctionText(drawing.corrections[0]), /^Asked Drawings, maps and images user:w \{"kind":"drawing"\}, made nothing: /);
 });
 
 // Review round 1: a refused map sent under the id of the map in use. The Morph goes with it (the
