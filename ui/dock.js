@@ -46,8 +46,8 @@ const BACK_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="
  */
 export function mountDock(el, ctx, frame) {
   const { store, library } = ctx;
-  /** What the tools read besides the state (ui/dock-tools.js). */
-  const env = { library };
+  /** What the tools read besides the state (ui/dock-tools.js): the preview's design too, for Depth's note (W11). */
+  const env = { library, resultDesign: ctx.resultDesign, resultIsPlain: ctx.resultIsPlain };
   let active = false;
   let saved = [];
 
@@ -518,6 +518,8 @@ export function mountDock(el, ctx, frame) {
 
   const unsubscribe = store.subscribe((state, what) => {
     if (what.has('design') || what.has('view')) update(state);
+    // A new preview says where the Pattern holds back, which Depth's note reads (W11).
+    else if (what.has('result') && active && tool?.kind === 'dial') refreshAdjuster(state);
   });
 
   return {

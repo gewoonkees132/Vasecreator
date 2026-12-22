@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normaliseDesign, cloneDesign } from '../core/design.js';
 import { pxPerStep, dragPosition, snapToStep, wrapNear, wrap, typedValue, dragValue } from '../ui/dial.js';
-import { DOCK_TOOLS, toolsFor, currentTool, drawingInfo, chipValue, openGroup, depthLine } from '../ui/dock-tools.js';
+import { DOCK_TOOLS, toolsFor, currentTool, drawingInfo, chipValue, openGroup, depthLine, depthReach } from '../ui/dock-tools.js';
+import { computePreview } from '../core/engine.js';
 import { findLayerEntry, setLayerPattern, rangeText, readoutOf, slantText, slantAngle, layerStartMm, layerTopMm } from '../ui/pattern-actions.js';
 import { shapeOnly } from '../ui/steps.js';
 import { twistPastNote } from '../ui/sections/shape.js';
@@ -262,6 +263,46 @@ test('a twist past half a turn says so under the slider, and 180° does not (W1,
   assert.equal(twistPastNote(400), 'Twists more than half a turn, as it was saved or as an AI set it. You can set up to 180° either way.');
   assert.equal(twistPastNote(-400), twistPastNote(400));
   for (const degrees of [180, -180, 0, 95]) assert.equal(twistPastNote(degrees), '', `${degrees}°`);
+});
+
+test('dock: the Twist dial says a twist past half a turn, and 180° does not (W10, D119)', () => {
+  const twist = DOCK_TOOLS.shape.find((t) => t.id === 'twist');
+  const at = (degrees, name = 'Twisted column') => {
+    const d = normaliseDesign(presets.find((p) => p.meta.name === name));
+    d.form.twist.degrees = degrees;
+    return state(d);
+  };
+  assert.equal(twist.dial(at(400)).note, 'More than half a turn: you can set up to 180°');
+  assert.equal(twist.dial(at(-400)).note, 'More than half a turn: you can set up to 180°');
+  for (const degrees of [180, -180, 60]) assert.equal(twist.dial(at(degrees)).note, '', `${degrees}°`);
+  // On a plain round pot, where twist turns nothing, the dial says that first, as before.
+  assert.equal(twist.dial(at(400, 'Classic vase')).note, 'Shows once there’s a pattern, a corner or a morph');
+});
+
+// W11: the phone hears where the Pattern holds back where it sets the depth, in one line.
+test('dock: the Depth dial says how far the Pattern reaches, and where it is less deep (W11, D114)', () => {
+  const depth = DOCK_TOOLS.pattern.find((t) => t.id === 'depth');
+  // The Bud vase with Knit, one tap: the neck is too slim for 10.66 mm in from 110 mm up.
+  const d = normaliseDesign(presets.find((p) => p.meta.name === 'Bud vase'));
+  setLayerPattern(d, findLayerEntry(library, 'lib:knit@1'));
+  const result = computePreview(d, { library });
+  const env = { library, resultDesign: () => d, resultIsPlain: () => false };
+  assert.equal(depth.dial({ ...state(d, { step: 'pattern' }), result }, env).note, 'In up to 10.66 mm · less deep at 110–200 mm');
+  // It reads the hold-back as the panel does: while a newer design's preview is on its way it keeps
+  // the last it read, a preview of the shape alone says nothing of the Pattern, and with none read it has none.
+  const deeper = cloneDesign(d);
+  deeper.pattern.depthMm = 5;
+  assert.equal(depth.dial({ ...state(deeper, { step: 'pattern' }), result }, env).note, 'In up to 10 mm · less deep at 110–200 mm');
+  const fresh = { library, resultDesign: () => d, resultIsPlain: () => true };
+  assert.equal(depth.dial({ ...state(d, { step: 'pattern' }), result }, fresh).note, 'In up to 10.66 mm from the plain wall');
+  assert.equal(depth.dial(state(d, { step: 'pattern' }), { library }).note, 'In up to 10.66 mm from the plain wall');
+  // Centred and Offset the same way, each in one line.
+  const sits = (s, held) => depthReach({ ...d.pattern, sits: s }, held);
+  assert.deepEqual(['inset', 'centre', 'offset'].map((s) => sits(s)),
+    ['In up to 10.66 mm from the plain wall', 'Out up to 5.33 mm, in up to 5.33 mm', 'Out up to 10.66 mm from the plain wall']);
+  assert.deepEqual(['centre', 'offset'].map((s) => sits(s, 'at 110–200 mm')),
+    ['Out and in up to 5.33 mm · less deep at 110–200 mm', 'Out up to 10.66 mm · less deep at 110–200 mm']);
+  for (const s of ['inset', 'centre', 'offset']) assert.ok(sits(s, 'at 110–200 mm').length <= 50, s);
 });
 
 // W3: Depth's line under the panel's slider says how far the Pattern reaches, then the most Depth goes to.
