@@ -142,7 +142,16 @@ When a track moves (undo, redo), the pot is put together from the steps the thre
 
 **Each track keeps its own values.** A correction is not written into any step. The Pattern's own step still says 4 mm. Redo the bead width to 8 mm and the depth is 4 mm again. (A change by hand is different: §3.3.)
 
-When every track stands on its newest step, the pot is the newest step's pot as stored, and nothing needs doing.
+**When a step's pot can be used as stored.** Only when the three tracks stand where that step left them: the tracks it is on stand on it, and each other track stands on the step its `from` names. Then the pot is that step's pot, and nothing needs putting together. It is not enough that every track stands on its own newest step:
+
+| | You do | Shape stands on | Pattern stands on | The pot |
+| --- | --- | --- | --- | --- |
+| 1 | Height 170 → 200 | Height 200 | the first step | 200 mm, plain |
+| 2 | Undo in Shape | the first step | the first step | 170 mm, plain |
+| 3 | Knit, in Pattern | the first step | Knit | 170 mm with Knit, and Knit's step holds that |
+| 4 | Redo in Shape | Height 200 | Knit | **200 mm with Knit** |
+
+After the redo each track stands on its newest step, and Knit is the newest step of all. But Knit was made while Shape stood on the first step (its `from`), so its stored pot is still 170 mm high. Shown as stored, the redo would do nothing. So the pot is put together: the height from Height 200, and Knit with its range moved to that height.
 
 ### 3.6 A click on a step (D137)
 
@@ -159,7 +168,7 @@ This revises C3 and §8.4 of the design. Until now a click restored the whole po
 - **Opening** a design, a file, a link or a preset is a step on every track it changed (§3.3). The pot you see is the opened design exactly.
 - **Save** saves the pot you see. It writes the saved tile and the name on the pot and on the newest of the three steps the tracks stand on (H1), which is where undo and redo read them from.
 - **Undo, redo and clicks stay off in Print** (C31).
-- **Thumbnails** show the whole pot as made, as today; Shape steps still get theirs from a separate full preview (C32). A pot put together by an undo has no picture: no step holds it, and it is on the stage. *Last design* on the Designs screen is the newest step, as today.
+- **Thumbnails** show the whole pot as made, as today; Shape steps still get theirs from a separate full preview (C32). A pot put together by an undo or a redo has no picture: no step holds it, and it is on the stage. *Last design* on the Designs screen is the newest step, as today.
 
 ## 4. The history column (D136)
 
@@ -398,6 +407,7 @@ All under `node --test`, as today. The column and the phone get a scripted look 
   - redo brings back what undo took back, last first; a new step on a track ends its redo, and a new step on another track doesn't;
   - a linked step with and without newer work;
   - stepping over a split step, on undo and on redo;
+  - undo in Shape, a new Pattern step, redo in Shape: the pot has the redone height and the new Pattern (§3.5), though no step holds it;
   - redo off when another track moved on;
   - redo bringing the other tracks along;
   - a seeded random run of changes, undos, redos and clicks on all three tracks: no track ever stands on a split step, and undo then redo gives back the pot;

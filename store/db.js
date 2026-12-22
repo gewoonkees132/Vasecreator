@@ -9,8 +9,8 @@
 // stored, takes the union by step id, writes its new steps and deletes only
 // what the merged list no longer holds. So the tab that saves last never
 // hides the other tab's steps (mergeHistory, planHistorySave). A clear (the
-// History card's Clear, D128) is the one save that does not merge: this tab's
-// list becomes the whole stored history.
+// History card's Clear, D128) is the one save that does not merge what is from
+// before it: of that, only this tab's list stays.
 
 const DB_NAME = 'vasecreator-v2';
 // Version 2 (phase 2) adds 'images' (greyscale rasters by hash) and 'patterns'
@@ -47,6 +47,8 @@ const MAX_TABS = 8;
  * @property {string} tab        id of this tab (one per page load)
  * @property {number} [cap]      MAX_STEPS
  * @property {boolean} [clear]   this tab's list replaces the stored history, other tabs' steps and pointers too (D128)
+ * @property {number} [clearedAt]  when that clear was made: what other tabs made after it stays, so a clear that is
+ *   saved late takes no newer work. Without it everything goes
  *
  * @typedef {object} HistorySaved
  * @property {string[]} order    the merged list, oldest first, as stored now
@@ -112,11 +114,11 @@ export function mergeHistory(stored, local, { cap = MAX_STEPS, keep = [] } = {})
  * @param {number} [now]
  * @returns {{ puts: [string, any][], deletes: any[], meta: object, result: HistorySaved }}
  */
-export function planHistorySave({ meta, keys, records }, { steps, dirty, pointer, tab, cap = MAX_STEPS, clear = false }, now = Date.now()) {
+export function planHistorySave({ meta, keys, records }, { steps, dirty, pointer, tab, cap = MAX_STEPS, clear = false, clearedAt = Infinity }, now = Date.now()) {
   const stored = new Set(keys);
   const changed = new Set(dirty);
   // No meta: a first save, or the site data was cleared under us. Write it all again.
-  // A clear writes it all too, and nothing else stays.
+  // A clear writes it all too, and nothing else from before it stays.
   const wiped = clear || !meta || typeof meta !== 'object';
   // A step that is gone from storage was dropped by another tab's cap. Only
   // this tab's own changes and its current step come back.
@@ -125,14 +127,14 @@ export function planHistorySave({ meta, keys, records }, { steps, dirty, pointer
 
   const position = new Map((Array.isArray(meta?.order) ? meta.order : []).map((id, i) => [id, i]));
   const others = [...records]
-    .filter(([key, record]) => !clear && !localIds.has(key) && isStepRecord(record, key))
+    .filter(([key, record]) => !localIds.has(key) && isStepRecord(record, key) && !(clear && timeOf(record) <= clearedAt))
     .map(([, record]) => record)
     .sort((a, b) => timeOf(a) - timeOf(b) || (position.get(a.id) ?? Infinity) - (position.get(b.id) ?? Infinity));
 
   const pointers = { [tab]: { id: pointer, at: now } };
-  const prior = !clear && meta?.pointers && typeof meta.pointers === 'object' ? Object.entries(meta.pointers) : [];
+  const prior = meta?.pointers && typeof meta.pointers === 'object' ? Object.entries(meta.pointers) : [];
   prior
-    .filter(([name, p]) => name !== tab && p && typeof p.id === 'string')
+    .filter(([name, p]) => name !== tab && p && typeof p.id === 'string' && (!clear || others.some((s) => s.id === p.id)))
     .sort((a, b) => (Number(b[1].at) || 0) - (Number(a[1].at) || 0))
     .slice(0, MAX_TABS - 1)
     .forEach(([name, p]) => { pointers[name] = { id: p.id, at: Number(p.at) || 0 }; });

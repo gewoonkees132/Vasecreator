@@ -407,6 +407,95 @@ test('a save that went out before a clear brings nothing back', async () => {
   assert.deepEqual(await storedIds(db), ids(a));
 });
 
+test('a slow save from before a clear brings nothing back when it answers after the clear was saved', async () => {
+  const db = await openDb();
+  let release = null;
+  const slow = { ...db, saveHistory: async (save) => {
+    const saved = await db.saveHistory(save);
+    if (release === null) await new Promise((resolve) => { release = resolve; });   // the first answer waits
+    return saved;
+  } };
+  const b = await openTab(db);
+  await b.flush();
+  const a = await openTab(slow);
+  await edit(b, 150);
+  await b.flush();
+  await edit(a, 110);
+  const before = a.flush();   // its answer has B's step
+  await tick();
+  a.clearHistory();
+  await a.flush();
+  release();
+  await before;
+  assert.deepEqual(heights(a), [110]);
+  assert.deepEqual(await storedIds(db), ids(a));
+});
+
+test('a clear that failed to save takes only the steps from before it, not what another tab made since', async () => {
+  const db = await openDb();
+  const [ca, cb] = channelPair();
+  let fail = false;
+  const flaky = { ...db, saveHistory: (save) => (fail ? Promise.resolve(false) : db.saveHistory(save)) };
+  const a = await openTab(flaky, { channel: ca });
+  await a.flush();
+  const b = await openTab(db, { channel: cb });
+  await edit(b, 140);
+  await b.flush();
+  await edit(a, 110);
+  await a.flush();
+  await tick();
+  fail = true;
+  a.clearHistory();
+  await a.flush();
+  fail = false;
+  for (const height of [150, 160, 170]) await edit(b, height);
+  await b.flush();
+  await tick(400);   // A hears of B's steps and saves, its clear with it; B hears that and saves too
+
+  assert.deepEqual(heights(a), [110, 150, 160, 170], 'the steps from before the clear are gone');
+  assert.deepEqual(heights(b), [110, 150, 160, 170]);
+  assert.deepEqual(await storedIds(db), [...ids(a)].sort());
+  b.undo();
+  assert.equal(b.state.design.form.height, 160, 'B still undoes its own work');
+});
+
+test('a second clear after one that failed still takes what the first took, also when the clock was set back', async (t) => {
+  let now = 1_000_000;
+  t.mock.method(Date, 'now', () => now);
+  const db = await openDb();
+  let fail = false;
+  const flaky = { ...db, saveHistory: (save) => (fail ? Promise.resolve(false) : db.saveHistory(save)) };
+  const a = await openTab(flaky);
+  setHeight(a, 110);
+  await a.flush();
+  const b = await openTab(db);
+  now = 1_500_000;
+  setHeight(b, 150);
+  await b.flush();
+  now = 1_600_000;
+  fail = true;
+  a.clearHistory();
+  await a.flush();
+  fail = false;
+  now = 1_200_000;
+  setHeight(a, 120);
+  a.clearHistory();
+  await a.flush();
+  assert.deepEqual(heights(a), [120]);
+  assert.deepEqual(await storedIds(db), ids(a));
+});
+
+test('planHistorySave: a clear keeps another tab\'s steps from after it, and that tab\'s pointer on one', () => {
+  const step = (id, time) => ({ id, time, design: { form: { height: 100 } } });
+  const stored = [step('old', 1), step('theirs', 2), step('mine', 3), step('newer', 5)];
+  const meta = { order: stored.map((s) => s.id), pointers: { tB: { id: 'newer', at: 5 }, tC: { id: 'theirs', at: 4 } } };
+  const read = { meta, keys: stored.map((s) => s.id), records: new Map(stored.filter((s) => s.id !== 'mine').map((s) => [s.id, s])) };
+  const plan = planHistorySave(read, { steps: [step('mine', 3)], dirty: [], pointer: 'mine', tab: 'tA', clear: true, clearedAt: 4 }, 9);
+  assert.deepEqual(plan.meta, { order: ['mine', 'newer'], pointers: { tA: { id: 'mine', at: 9 }, tB: { id: 'newer', at: 5 } } });
+  assert.deepEqual(plan.result.added.map((s) => s.id), ['newer']);
+  assert.deepEqual(plan.deletes.sort(), ['old', 'theirs']);
+});
+
 test('the step drives the mode, and switching steps adds no history step', () => {
   const store = createStore({ design: base, label: 'Start' });
   assert.equal(store.state.view.step, 'shape');

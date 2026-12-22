@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normaliseDesign, cloneDesign } from '../core/design.js';
+import { normaliseDesign, cloneDesign, setHeight } from '../core/design.js';
 import { pxPerStep, dragPosition, snapToStep, wrapNear, wrap, typedValue, dragValue } from '../ui/dial.js';
 import { DOCK_TOOLS, toolsFor, currentTool, drawingInfo, chipValue, openGroup, depthLine, depthReach, forgetHeldBack } from '../ui/dock-tools.js';
 import { computePreview } from '../core/engine.js';
@@ -388,8 +388,8 @@ test('the Pattern\'s range reads where From\'s layer starts and To\'s ends, in t
   const tool = (id) => DOCK_TOOLS.pattern.find((t) => t.id === id);
   assert.equal(tool('from').value(s), '3 · 10 mm');
   assert.equal(tool('to').value(s), '32 · 160 mm');
-  assert.equal(tool('from').dial(s).note, 'layer 3 (10 mm). Or drag the bracket beside the pot');
-  assert.equal(tool('to').dial(s).note, 'layer 32 (160 mm). Or drag the bracket beside the pot');
+  assert.equal(tool('from').dial(s).note, 'Layer 3 (10 mm) · or drag the bracket');
+  assert.equal(tool('to').dial(s).note, 'Layer 32 (160 mm) · or drag the bracket');
   // Above a base of two layers the same wall layers start and end 10 mm higher.
   const b = normaliseDesign({ ...d, base: { ...d.base, layers: 2 } });
   assert.equal(rangeText(b), 'Wall layers 3 to 32 of 32, at 20–170 mm');
@@ -402,7 +402,36 @@ test('the Pattern\'s range reads where From\'s layer starts and To\'s ends, in t
   assert.equal(rangeText(fine), 'Wall layers 2 to 9 of 68, at 2.5–22.5 mm');
   assert.deepEqual([tool('from').value(f), tool('to').value(f)], ['2 · 2.5 mm', '9 · 22.5 mm']);
   assert.deepEqual([tool('from').dial(f).note, tool('to').dial(f).note],
-    ['layer 2 (2.5 mm). Or drag the bracket beside the pot', 'layer 9 (22.5 mm). Or drag the bracket beside the pot']);
+    ['Layer 2 (2.5 mm) · or drag the bracket', 'Layer 9 (22.5 mm) · or drag the bracket']);
+});
+
+// #54: the dial's note is one line, 278 px wide on a phone 390 px wide, in
+// 11.5 px Inter. The old note, "layer 9 (22.5 mm). Or drag the bracket beside
+// the pot", 50 to 55 characters, was cut short at nearly every layer of the
+// Classic vase with 2.5 mm layers. The owner's words (W12) take 46 characters
+// at most, on any pot, which fit.
+test('From and To\'s notes fit the dock\'s one line at every layer of the Classic vase with 2.5 mm layers (#54)', () => {
+  const d = normaliseDesign(presets[0]);
+  setLayerPattern(d, findLayerEntry(library, 'lib:knit@1'));
+  const tool = (id) => DOCK_TOOLS.pattern.find((t) => t.id === id);
+  const at = (design, layer) => state(normaliseDesign({ ...design, pattern: { ...design.pattern, fromLayer: layer, toLayer: layer } }), { step: 'pattern' });
+  const fine = normaliseDesign({ ...d, layers: { ...d.layers, layerHeightMm: 2.5 } });
+  const top = tool('from').dial(at(fine, 1)).max;
+  assert.equal(top, 68, 'the dials run over 68 wall layers');
+  for (let layer = 1; layer <= top; layer++) {
+    const s = at(fine, layer);
+    for (const id of ['from', 'to']) {
+      // The chip's layer and height: "9 · 22.5 mm" reads "Layer 9 (22.5 mm) · or drag the bracket".
+      const [n, mm] = tool(id).value(s).split(' · ');
+      const note = tool(id).dial(s).note;
+      assert.ok(note.length <= 46, `${id} at layer ${layer}: "${note}" is ${note.length} characters`);
+      assert.equal(note, `Layer ${n} (${mm}) · or drag the bracket`);
+    }
+  }
+  // The longest note a pot can give: five digits of layer and a height to the hundredth.
+  const tall = normaliseDesign({ ...d, layers: { ...d.layers, layerHeightMm: 0.25 } });
+  setHeight(tall, 3000);
+  assert.equal(tool('from').dial(at(tall, 12000)).note, 'Layer 12000 (2999.75 mm) · or drag the bracket');
 });
 
 // D126: Slant's angle is measured from upright, as every other lean in the app is.
