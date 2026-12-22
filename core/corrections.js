@@ -3,7 +3,7 @@
 // that corrects; this compares what was asked with what normaliseDesign made,
 // leaf by leaf, and names the rule in design.js behind each difference.
 
-import { LIMITS, MAX_ASSETS, MAX_KNOTS, MIN_KNOTS, assetFault, layerCounts, normaliseDesign, rangeInMm, readAsset } from './design.js';
+import { LIMITS, MAX_ASSETS, MAX_KNOTS, MIN_KNOTS, assetFault, drawingRefused, layerCounts, normaliseDesign, rangeInMm, readAsset } from './design.js';
 import { fieldAt, formatNumber, withUnit } from './fields.js';
 import { FACETS_MAP, FACETS_MIN_AROUND, isOwnMap } from './morph.js';
 
@@ -150,8 +150,10 @@ export function normaliseDesignReport(json) {
       grouped.add(parent);
       const whole = valueAt(json, parent.split('.'));
       // A map of your own lives in assets (D116): without it there, the Morph has nothing to draw. When
-      // it was there and refused, its own correction says why (review round 1).
-      const reason = parent === 'form.morph' && isOwnMap(whole?.map) ? ownMapMissing(json, whole.map) : NULLABLE[parent];
+      // it was there and refused, its own correction says why (review round 1), as a drawing's does (#52).
+      const reason = parent === 'form.morph' && isOwnMap(whole?.map) ? ownMapMissing(json, whole.map)
+        : parent === 'pattern' && drawingRefused(json, design.assets) ? `its drawing was refused; the correction at assets.${whole.drawing} says why`
+        : NULLABLE[parent];
       if (whole !== null) corrections.push({ path: parent, asked: whole, made: null, reason });
       continue;
     }

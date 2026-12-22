@@ -145,3 +145,33 @@ test('a drawing sent as rows is no correction, and a dropped one says why (#8)',
   const words = correctionText(normaliseDesignReport({ assets: { 'user:bad': { kind: 'recipe', recipe: { kind: 'bitmap', columns: 2, rows: 1, cells: '+x' } } } }).corrections[0]);
   assert.match(words, /only \+ 0 - are cells: cells has "x" at character 2$/);
 });
+
+// #52: a drawing of your own sent with the design and refused takes the Pattern that names it, as
+// a refused map of your own takes its Morph (D116); the Pattern's correction points to the drawing's.
+test('a refused drawing of your own takes the Pattern that names it, and only that (#52)', () => {
+  const bad = { kind: 'recipe', name: 'Bad', recipe: { kind: 'bitmap', rows: ['+-0', '0+'] } };
+  const both = normaliseDesignReport({ assets: { 'user:bad': bad }, pattern: { drawing: 'user:bad', depthMm: 3 } });
+  assert.equal(both.design.pattern, null);
+  assert.deepEqual(both.corrections.map(correctionText), [
+    'Asked Drawings, maps and images {"kind":"recipe","name":"Bad","recipe":{"kind":"bitmap","rows":["+-0","0+"]}}, made nothing: row 1 has 3 cells, row 2 has 2: every row needs the same number',
+    'Asked Pattern {"drawing":"user:bad","depthMm":3}, made nothing: its drawing was refused; the correction at assets.user:bad says why',
+  ]);
+  // So is the 33rd entry of assets, refused for the cap.
+  const rows = { kind: 'recipe', name: 'Steps', recipe: { kind: 'bitmap', rows: ['+0', '0-'] } };
+  const full = Object.fromEntries(Array.from({ length: 32 }, (_, i) => [`user:${i}`, rows]));
+  assert.deepEqual(normaliseDesignReport({ assets: { ...full, 'user:new': rows }, pattern: { drawing: 'user:new' } }).corrections.map((c) => [c.path, c.reason]), [
+    ['assets.user:new', 'at most 32 drawings, maps and images'],
+    ['pattern', 'its drawing was refused; the correction at assets.user:new says why'],
+  ]);
+  // A library drawing lives in the library, whatever is sent under its id: its Pattern stays.
+  const lib = normaliseDesignReport({ assets: { 'lib:knit@1': bad }, pattern: { drawing: 'lib:knit@1' } });
+  assert.equal(lib.design.pattern.drawing, 'lib:knit@1');
+  assert.deepEqual(lib.corrections.map((c) => c.path), ['assets.lib:knit@1']);
+  // A drawing that was never sent leaves the Pattern naming it, as before, beside other drawings or
+  // none: the toolpath says it is missing.
+  for (const json of [{}, { assets: {} }, { assets: { 'user:other': rows } }]) {
+    const never = normaliseDesignReport({ ...json, pattern: { drawing: 'user:gone' } });
+    assert.equal(never.design.pattern?.drawing, 'user:gone', JSON.stringify(json));
+    assert.deepEqual(never.corrections, [], JSON.stringify(json));
+  }
+});

@@ -356,10 +356,20 @@ function normaliseRange(input, d, fallback, old) {
 }
 
 
+/**
+ * Whether the Pattern's drawing is one of your own that was sent with the design and refused (#52):
+ * it takes the Pattern with it, as a map of your own takes its Morph (D116). Shared with the corrections.
+ * @param {object} json the design as sent @param {object} assets its assets as kept
+ */
+export function drawingRefused(json, assets) {
+  const id = isObject(json.pattern) ? json.pattern.drawing : undefined;
+  return typeof id === 'string' && id.startsWith('user:') && isObject(json.assets) && Object.hasOwn(json.assets, id) && !Object.hasOwn(assets, id);
+}
+
 // design.pattern (D38–D42): null, or a drawing id with every setting clamped.
 // Depth is at most two thirds of a bead and the spacing half a bead to three beads,
 // for the bead width the design has now. A Pattern that names no `sits` is Inset (#15). A drawing that can't be found is
-// kept; the toolpath reports it.
+// kept; the toolpath reports it. One of your own that was sent and refused is gone, and the Pattern with it (drawingRefused).
 function normalisePattern(input, d, old) {
   if (!isObject(input) || typeof input.drawing !== 'string' || !input.drawing || input.drawing.length > 80) return null;
   const w = d.layers.beadWidthMm;
@@ -518,7 +528,7 @@ export function normaliseDesign(json) {
     assets,
   };
   // Last: its defaults depend on the rest (the bead width, the height, the base).
-  out.pattern = normalisePattern(json.pattern, out, rangeInMm(json));
+  out.pattern = drawingRefused(json, assets) ? null : normalisePattern(json.pattern, out, rangeInMm(json));
   return out;
 }
 
