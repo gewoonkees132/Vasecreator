@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normaliseDesign, cloneDesign } from '../core/design.js';
 import { pxPerStep, dragPosition, snapToStep, wrapNear, wrap, typedValue, dragValue } from '../ui/dial.js';
-import { DOCK_TOOLS, toolsFor, currentTool, drawingInfo, chipValue, openGroup, depthLine, depthReach } from '../ui/dock-tools.js';
+import { DOCK_TOOLS, toolsFor, currentTool, drawingInfo, chipValue, openGroup, depthLine, depthReach, forgetHeldBack } from '../ui/dock-tools.js';
 import { computePreview } from '../core/engine.js';
 import { findLayerEntry, setLayerPattern, rangeText, readoutOf, slantText, slantAngle, layerStartMm, layerTopMm } from '../ui/pattern-actions.js';
 import { shapeOnly } from '../ui/steps.js';
@@ -303,6 +303,26 @@ test('dock: the Depth dial says how far the Pattern reaches, and where it is les
   assert.deepEqual(['centre', 'offset'].map((s) => sits(s, 'at 110–200 mm')),
     ['Out and in up to 5.33 mm · less deep at 110–200 mm', 'Out up to 10.66 mm · less deep at 110–200 mm']);
   for (const s of ['inset', 'centre', 'offset']) assert.ok(sits(s, 'at 110–200 mm').length <= 50, s);
+});
+
+// The dock hears of every state (ui/dock.js): with no Pattern, Depth's note forgets where the last one
+// held back, as the panel forgets its line, so a Pattern tapped on next doesn't say the last pot's heights.
+test('dock: the Depth dial forgets where a Pattern held back once the pot has none (W11, D114)', () => {
+  const depth = DOCK_TOOLS.pattern.find((t) => t.id === 'depth');
+  const knit = (d) => { setLayerPattern(d, findLayerEntry(library, 'lib:knit@1')); return d; };
+  const bud = knit(normaliseDesign(presets.find((p) => p.meta.name === 'Bud vase')));
+  const result = computePreview(bud, { library });
+  const seen = { library, resultDesign: () => bud, resultIsPlain: () => false };
+  assert.equal(depth.dial({ ...state(bud, { step: 'pattern' }), result }, seen).note, 'In up to 10.66 mm · less deep at 110–200 mm');
+  // While there is a Pattern it keeps what it read, so a drag doesn't make it jump.
+  forgetHeldBack(state(bud), seen);
+  const deeper = cloneDesign(bud);
+  deeper.pattern.depthMm = 5;
+  assert.equal(depth.dial({ ...state(deeper, { step: 'pattern' }), result }, seen).note, 'In up to 10 mm · less deep at 110–200 mm');
+  // Another pot without one opens, then Knit is tapped on it before its own preview comes.
+  const classic = normaliseDesign(presets.find((p) => p.meta.name === 'Classic vase'));
+  forgetHeldBack(state(classic), seen);
+  assert.equal(depth.dial({ ...state(knit(classic), { step: 'pattern' }), result }, seen).note, 'In up to 10.66 mm from the plain wall');
 });
 
 // W3: Depth's line under the panel's slider says how far the Pattern reaches, then the most Depth goes to.

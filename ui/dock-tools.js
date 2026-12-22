@@ -136,6 +136,11 @@ function heldBack(s, env) {
   return env?.heldAt ?? '';
 }
 
+/** Run by the dock on every state: with no Pattern, Depth's note forgets where the last one held back, as the panel forgets its line (W11). */
+export function forgetHeldBack(state, env) {
+  if (!state.design?.pattern) env.heldAt = undefined;
+}
+
 const PATTERN_TOOLS = [
   { id: 'drawing', name: 'Pattern', kind: 'drawings' },
   {

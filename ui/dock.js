@@ -18,7 +18,7 @@ import { h } from './controls.js';
 import { createDial } from './dial.js';
 import { labelIcon } from './press-label.js';
 import { ICONS } from './icons.js';
-import { toolsFor, currentTool, toolName, drawingInfo, chipValue, openGroup } from './dock-tools.js';
+import { toolsFor, currentTool, toolName, drawingInfo, chipValue, openGroup, forgetHeldBack } from './dock-tools.js';
 import { depthLocked } from './sections/shape.js';
 import { listPatterns, onPatternsChanged } from '../store/assets.js';
 import {
@@ -517,6 +517,7 @@ export function mountDock(el, ctx, frame) {
   }
 
   const unsubscribe = store.subscribe((state, what) => {
+    forgetHeldBack(state, env);
     if (what.has('design') || what.has('view')) update(state);
     // A new preview says where the Pattern holds back, which Depth's note reads (W11).
     else if (what.has('result') && active && tool?.kind === 'dial') refreshAdjuster(state);
