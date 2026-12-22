@@ -101,10 +101,10 @@ test("with Planar the guide's heights are the toolpath's: wall layer n ends at i
 });
 
 test('the guide says the link is live, that the person changes the pot too, and where the 3D picture comes from', () => {
-  assert.equal(GUIDE_VERSION, 11);
+  assert.equal(GUIDE_VERSION, 12);
   assert.ok(SERVER_INSTRUCTIONS.length <= 600, String(SERVER_INSTRUCTIONS.length));
   const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
-  assert.equal(g.guideVersion, 11);
+  assert.equal(g.guideVersion, 12);
   for (const text of [SERVER_INSTRUCTIONS, g.howToWork.join(' ')]) {
     assert.match(text, /live/);
     assert.match(text, /get_design/);
@@ -133,6 +133,23 @@ test('the guide says how to write a drawing, and its own example is one', () => 
   assert.deepEqual(out.design.assets['user:steps'].recipe, keptAs);
   assert.equal(out.design.pattern.drawing, 'user:steps');
   assert.equal(out.design.pattern.sits, 'inset');
+});
+// #52, review round 1: a refused drawing takes the Pattern that names it with it, as a refused map
+// its Morph (D116), so the fixed drawing sent alone brings no Pattern back: the guide says to send
+// the Pattern with it. It said only that the wall prints plain (guide version 10).
+test('the guide says a refused drawing takes its Pattern, so the Pattern is sent again with the fix (#52, guide version 11)', () => {
+  const g = buildGuide({ presets, layerPatterns: library.layerPatterns });
+  const line = (...words) => g.drawings.how.find((l) => words.every((w) => l.includes(w)));
+  assert.ok(line('cannot read is dropped, and the Pattern that names it with it, so the wall prints plain', 'says why', 'send it again, with the Pattern'),
+    g.drawings.how.join('\n'));
+  // And so it is: the drawing fixed and sent alone brings no Pattern back; with the Pattern it does.
+  const { assets, pattern } = g.drawings.example;
+  const bad = { 'user:steps': { ...assets['user:steps'], recipe: { kind: 'bitmap', rows: ['+00+', '00+'] } } };
+  const refused = applyPatch(normaliseDesign(presets[0]), { assets: bad, pattern });
+  assert.equal(refused.design.pattern, null);
+  assert.ok(refused.corrections.some((c) => c.path === 'pattern'));
+  assert.equal(applyPatch(refused.design, { assets }).design.pattern, null);
+  assert.equal(applyPatch(refused.design, { assets, pattern }).design.pattern.drawing, 'user:steps');
 });
 test('the guide says which cell lies on the plain wall for each sits, not that "0" always does (D127)', () => {
   // Since D106 a Pattern is inset unless it says otherwise, and then the

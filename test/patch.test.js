@@ -4,8 +4,20 @@ import { applyPatch, leafDiff } from '../core/patch.js';
 import { LIMITS, defaultDesign, designsEqual, normaliseDesign, setHeight, setLayerHeight, setWidth } from '../core/design.js';
 import { defaultPatternRange, newPattern } from '../core/layer-pattern.js';
 import { FACETS_DEFAULTS, FACETS_MAP, MORPH_START_STRENGTH_MM, newMorph } from '../core/morph.js';
+import { describeChange } from '../core/changes.js';
+import { correctionText } from '../core/corrections.js';
+import { computePreview } from '../core/engine.js';
+import { library } from './support/fixtures.js';
 
 const knit = () => { const d = defaultDesign(); d.pattern = newPattern(normaliseDesign(d), 'lib:knit@1'); return normaliseDesign(d); };
+// A Pattern on a drawing of your own, as an AI sends one (#8).
+const tile = (rows) => ({ kind: 'recipe', name: 'Tile', recipe: { kind: 'bitmap', rows } });
+const ownTile = () => {
+  const d = defaultDesign();
+  d.assets = { 'user:tile': tile(['+-0', '0+-']) };
+  d.pattern = newPattern(normaliseDesign(d), 'user:tile');
+  return normaliseDesign(d);
+};
 
 test('only what is named changes, and the input is left alone', () => {
   const d = normaliseDesign(defaultDesign());
@@ -116,4 +128,34 @@ test('null removes only a Pattern or a Morph; anything else stays as it was and 
   assert.equal(applyPatch(d, { form: { height: null } }).corrections[0].made, d.form.height);
   assert.equal(applyPatch(d, { form: { morph: null } }).design.form.morph, null);
   assert.equal(applyPatch(d, { pattern: null }).design.pattern, null);
+});
+
+// #52: a drawing sent again under the Pattern's own id and refused takes the Pattern with it, as a
+// refused map takes its Morph (D116). The AI is told at `pattern` though its change did not name
+// it, and the history says the Pattern went, not that its drawing was edited. It used to leave the
+// Pattern naming a drawing that was gone: the pot printed plain, with the warning missingPattern.
+test('a drawing sent again under the Pattern\'s own id and refused removes the Pattern, and says so (#52)', () => {
+  const d = ownTile();
+  const out = applyPatch(d, { assets: { 'user:tile': tile(['+-0', '0+']) } });
+  assert.equal(out.design.pattern, null);
+  assert.equal(out.design.assets['user:tile'], undefined);
+  assert.deepEqual(out.corrections.map((c) => [c.path, c.made, c.reason]).sort(), [
+    ['assets.user:tile', undefined, 'row 1 has 3 cells, row 2 has 2: every row needs the same number'],
+    ['pattern', null, 'its drawing was refused; the correction at assets.user:tile says why'],
+  ]);
+  // What was asked is the Pattern as it was, so the AI can send it again with a drawing that reads.
+  const pattern = out.corrections.find((c) => c.path === 'pattern');
+  assert.deepEqual(pattern.asked, d.pattern);
+  assert.match(correctionText(pattern), /^Asked Pattern \{"drawing":"user:tile",.*\}, made nothing: its drawing was refused; the correction at assets\.user:tile says why$/);
+  assert.deepEqual(describeChange(d, out.design), [{ part: 'pattern', lines: ['Pattern removed'] }]);
+  assert.equal(computePreview(out.design, { library }).warnings.some((w) => w.id === 'missingPattern'), false);
+});
+
+test('a drawing sent again under the Pattern\'s own id that reads is an edit, and the Pattern stays (#52)', () => {
+  const d = ownTile();
+  const out = applyPatch(d, { assets: { 'user:tile': tile(['+-0', '0+-', '-0+']) } });
+  assert.deepEqual(out.corrections, []);
+  assert.deepEqual(out.design.pattern, d.pattern);
+  assert.equal(out.design.assets['user:tile'].recipe.rows, 3);
+  assert.deepEqual(describeChange(d, out.design), [{ part: 'pattern', lines: ['Pattern drawing edited'] }]);
 });

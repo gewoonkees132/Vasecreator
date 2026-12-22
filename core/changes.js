@@ -149,7 +149,9 @@ export function describeChange(before, after, { drawingName } = {}) {
       say(d, !now ? `${label} removed` : name ? `${label}: ${name}` : `${label} added`);
     } else if (field.type === 'assets') {
       const id = path.slice(7);
-      if (id.startsWith('user:') && !edited && !(id === drawingAfter && drawingBefore !== drawingAfter)) {
+      // The Pattern's own drawing, gone with the Pattern (refused, #52), is said by "Pattern removed".
+      const wentWithPattern = id === drawingBefore && drawingAfter === undefined && valueAt(after, path) === undefined;
+      if (id.startsWith('user:') && !edited && !wentWithPattern && !(id === drawingAfter && drawingBefore !== drawingAfter)) {
         edited = true;
         say(d, 'Pattern drawing edited');
       }
