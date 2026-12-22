@@ -29,6 +29,14 @@ test('from words to a link that opens the pot', async () => {
   assert.deepEqual(readLinkHash(new URL(b.s.link).hash), { kind: 'with', room: a.s.room });
   assert.equal(JSON.parse(b.content[0].text).link, b.s.link);
 });
+test('a change of the name alone answers applied with the new name; one that makes no difference answers [] (#53)', async () => {
+  const c = ctx();
+  const a = await call(c, 'start_design', {});
+  const b = await call(c, 'change_design', { room: a.s.room, changes: { meta: { name: 'Tall bud vase' } }, summary: 'A name' });
+  assert.deepEqual(b.s.applied, [{ part: null, lines: ['Name: Tall bud vase'] }]);
+  const same = await call(c, 'change_design', { room: a.s.room, changes: { meta: { name: 'Tall bud vase' } }, summary: 'A name', done: true });
+  assert.deepEqual(same.s.applied, []);
+});
 test('corrections come back as words', async () => {
   const c = ctx();
   const a = await call(c, 'start_design', {});

@@ -359,12 +359,13 @@ export function createStore({ design, history = null, printer = null, label = 'S
   }
 
   // The words of a step are a courtesy: when they cannot be made, the step still lands without them.
+  // They leave meta out, as key() does: a rename is no step here, so no step says one (#53).
   function describe(from, design, corrections) {
     let parts = [];
     let lines = [];
     let kept = [];
     try { parts = changedParts(from, design); } catch (err) { console.warn('[store] could not tell the parts', err); }
-    try { lines = describeChange(from, design, { drawingName }); } catch (err) { console.warn('[store] could not describe the change', err); }
+    try { lines = describeChange({ ...from, meta: design.meta }, design, { drawingName }); } catch (err) { console.warn('[store] could not describe the change', err); }
     try { kept = Array.isArray(corrections) ? structuredClone(corrections) : []; } catch (err) { console.warn('[store] could not keep the corrections', err); }
     return { parts, lines, corrections: kept };
   }
