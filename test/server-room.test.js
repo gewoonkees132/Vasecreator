@@ -126,6 +126,20 @@ test('a change that changes nothing adds no step, and the pot carries its size a
   assert.equal(c.answer.size.heightMm, 170);
   assert.equal(c.state.touched, 1_001_000);
 });
+test('a new name alone is said in applied, in its step and in since; a change that makes no difference says nothing (#53)', () => {
+  const s = runOp(start(), 'join', OTHER, env()).state;
+  const named = change(s, AI, { meta: { name: 'Tall bud vase' } }, 1_001_000, { summary: 'A name', done: true });
+  const said = [{ part: null, lines: ['Name: Tall bud vase'] }];
+  assert.deepEqual(named.answer.applied, said);
+  assert.deepEqual([named.state.steps.at(-1).parts, named.state.steps.at(-1).lines], [[], said]);
+  assert.deepEqual(runOp(named.state, 'get', OTHER, env(1_002_000)).answer.since.map((x) => x.lines), [said]);
+  for (const name of ['Tall bud vase', ' Tall bud vase ']) {
+    const again = change(named.state, AI, { meta: { name } }, 1_003_000);
+    assert.deepEqual([again.answer.applied, again.state.steps.length], [[], named.state.steps.length], name);
+  }
+  assert.deepEqual(change(named.state, AI, { meta: { description: 'For one stem' } }, 1_003_000).answer.applied, [{ part: null, lines: ['Description changed'] }]);
+  assert.deepEqual(runOp(named.state, 'undo', AI, env(1_004_000)).answer.undone, [{ part: null, lines: ['Name: Classic vase'] }]);
+});
 test('a pattern picture is the drawing; undo reads the way back; since puts corrections in words', () => {
   let s = start();
   s = change(s, OTHER, { pattern: { drawing: 'lib:knit@1', depthMm: 99 } }, 1_001_000, { summary: 'Knit\non it' }).state;

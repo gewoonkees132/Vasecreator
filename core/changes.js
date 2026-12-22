@@ -39,7 +39,8 @@ function differences(before, after) {
   for (const path of new Set([...leafPaths(before), ...leafPaths(after)])) {
     const field = fieldAt(path);
     const part = partOf(path); // an asset's part comes from its id, not from the field
-    if (!field || !part || toggled.some((o) => lies(path, o.prefix))) continue;
+    // The design's own name and description belong to no part, and are said all the same (#53).
+    if (!field || !(part || lies(path, 'meta')) || toggled.some((o) => lies(path, o.prefix))) continue;
     if (!same(valueAt(before, path), valueAt(after, path))) {
       out.push({ path, field, part, order: FIELDS.indexOf(field) });
     }
@@ -97,17 +98,18 @@ function fieldLine(field, was, now) {
 }
 
 /**
- * The lines of a change, by part in the journey's order, in catalogue order within a part.
+ * The lines of a change, by part in the journey's order, in catalogue order within a part;
+ * then the design's own name and description, under part null (#53).
  * @param {object} before
  * @param {object} after
  * @param {{ drawingName?: (id: string) => string | null }} [names] for library drawings
- * @returns {{ part: import('./fields.js').Part, lines: string[] }[]}
+ * @returns {{ part: import('./fields.js').Part | null, lines: string[] }[]}
  */
 export function describeChange(before, after, { drawingName } = {}) {
   const nameOf = (id) => (typeof id === 'string' ? valueAt(after, `assets.${id}`)?.name ?? drawingName?.(id) ?? null : null);
   // A morph map is named by the app's own list first, then as a drawing, and at worst by its id.
   const morphName = (id) => MORPH_MAPS.find((m) => m.id === id)?.name ?? nameOf(id) ?? id;
-  const byPart = new Map(PARTS.map((p) => [p, []]));
+  const byPart = new Map([...PARTS, null].map((p) => [p, []]));
   const say = (d, line) => line && byPart.get(d.part).push(line);
 
   // A drawing that arrives with the pattern is new, not edited; so is a map that arrives with the Morph.
@@ -122,7 +124,11 @@ export function describeChange(before, after, { drawingName } = {}) {
 
   for (const d of differences(before, after)) {
     const { path, field } = d;
-    if (d.optional) {
+    if (lies(path, 'meta')) {
+      // A new name says itself; a description, which can be long, only that it changed.
+      const name = path === 'meta.name' && valueAt(after, path);
+      say(d, typeof name === 'string' && name.trim() ? `${field.label}: ${name.trim()}` : `${field.label} changed`);
+    } else if (d.optional) {
       const { prefix, label } = d.optional;
       const now = valueAt(after, prefix);
       const name = now && (prefix === 'pattern' ? nameOf(now.drawing) : morphName(now.map));
@@ -162,7 +168,7 @@ export function describeChange(before, after, { drawingName } = {}) {
     }
   }
 
-  return PARTS.filter((p) => byPart.get(p).length).map((part) => {
+  return [...byPart.keys()].filter((p) => byPart.get(p).length).map((part) => {
     const all = byPart.get(part);
     const lines = all.length > MAX_LINES ? [...all.slice(0, MAX_LINES), `and ${all.length - MAX_LINES} more`] : all;
     return { part, lines };

@@ -23,7 +23,7 @@ import { PROTOCOL_VERSION, QUIET_MS, applyFields, cleanFields, fieldsBetween } f
 /**
  * @typedef {{ id: number, hand: string, by: By, kind: 'start' | 'burst' | 'undo', summary: string,
  *   firstSeq: number, lastSeq: number, startedAt: number, lastAt: number, open: boolean, undone: boolean,
- *   undoneParts?: Part[], refit?: { fromLayer: number, toLayer: number }, putBack?: { fromLayer: number, toLayer: number }, parts: Part[], lines: { part: Part, lines: string[] }[], corrections: KeptCorrection[],
+ *   undoneParts?: Part[], refit?: { fromLayer: number, toLayer: number }, putBack?: { fromLayer: number, toLayer: number }, parts: Part[], lines: { part: Part | null, lines: string[] }[], corrections: KeptCorrection[],
  *   before?: object, after?: object }} Step
  */
 /**
@@ -39,7 +39,7 @@ import { PROTOCOL_VERSION, QUIET_MS, applyFields, cleanFields, fieldsBetween } f
 /**
  * A step as the browsers hear of it once it is closed. `after` only comes with a missed step.
  * @typedef {{ id: number, hand: string, by: By, kind: Step['kind'], summary: string, parts: Part[],
- *   lines: { part: Part, lines: string[] }[], corrections: { path: string, text: string }[], after?: object }} Closed
+ *   lines: { part: Part | null, lines: string[] }[], corrections: { path: string, text: string }[], after?: object }} Closed
  */
 /**
  * What an op did, for the browsers in the room.
