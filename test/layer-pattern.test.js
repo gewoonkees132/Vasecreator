@@ -254,7 +254,7 @@ test('bead support counts the sharp start and stop of the range and every other 
   // of #26) and ends on the next layer's first bead, the move over the seam
   // back onto clay, which is flagged with it: that layer ends at 9 mm.
   assert.equal(warning.severity, 'warning');
-  assert.match(warning.message, /^Pattern bridges between 8 and 9 mm$/);
+  assert.match(warning.message, /^Pattern bridges too far between 8 and 9 mm$/);
 });
 
 test('Fade runs over From–To and never changes the drawing', () => {

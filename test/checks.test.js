@@ -5,7 +5,8 @@ import { defaultDesign, leanLimitDeg, normaliseDesign } from '../core/design.js'
 import { computePreview, computePrint } from '../core/engine.js';
 import { KIND, buildToolpath } from '../core/toolpath.js';
 import { defaultPrinter } from '../core/printer.js';
-import { setLayerPattern } from '../ui/pattern-actions.js';
+import { findLayerEntry, setLayerPattern } from '../ui/pattern-actions.js';
+import { newMorph } from '../core/morph.js';
 import { shapeOnly } from '../ui/steps.js';
 import { TILES, cylinder, library, linearDesign, presets, spiralEnds, withPattern } from './support/fixtures.js';
 
@@ -120,7 +121,32 @@ test('a pattern finer than the bead is flagged', () => {
   const w = warning(r, 'finePattern');
   assert.ok(w);
   assert.equal(w.bit, ISSUE.finePattern);
-  assert.match(w.message, /^Pattern finer than the bead can print at \d+–\d+ mm$/);
+  assert.match(w.message, /^Pattern too fine for the bead at \d+–\d+ mm$/);
+});
+
+// W15 and W16 of the words review: the check reads the whole wall, so it says what is too fine.
+test('the fineness warning says whether the Pattern or the wall\'s own curve is too fine for the bead (W15, W16)', () => {
+  const byName = (name) => normaliseDesign(presets.find((p) => p.meta.name === name));
+  const tap = (d, id) => { setLayerPattern(d, findLayerEntry(library, id)); return d; };
+  const fine = (d) => warning(computePreview(d, { library }), 'finePattern')?.message;
+  // The Pattern: Rib 1×1 on the Square planter, one tap. 105 mm is the layer on top of the
+  // Pattern's range (15–100 mm), which starts on its last row and leaves it over the seam ramp (D60).
+  assert.equal(fine(tap(byName('Square planter'), 'lib:rib-1x1@1')), 'Pattern too fine for the bead at 105 mm');
+  // No Pattern there: Lobes at Strength 16 on the Classic vase, and a Rectangle with sharp corners.
+  const lobes = byName('Classic vase');
+  lobes.form.morph = { ...newMorph('lib:lobes@1', null), strengthMm: 16 };
+  assert.equal(fine(lobes), 'Curves too tight for the bead at 110–165 mm');
+  const box = byName('Classic vase');
+  Object.assign(box.form.plan, { footprint: 'rectangle', cornerRounding: 0 });
+  assert.equal(fine(box), 'Curves too tight for the bead at 5–170 mm');
+  // Both on one pot, each place by what makes it too fine: the same places without the Pattern's
+  // push. The sharp corners under and over the Pattern's range, and Rib's last row leaving at 105 mm.
+  const both = byName('Square planter');
+  both.form.plan.cornerRounding = 0;
+  assert.equal(fine(tap(both, 'lib:rib-1x1@1')), 'Pattern too fine for the bead at 105 mm · Curves too tight for the bead at 5–10 and 105–110 mm');
+  // The beads it colours are the same either way.
+  const r = computePreview(both, { library });
+  assert.deepEqual([...new Set(flaggedHeights(r, ISSUE.finePattern).map((z) => Math.ceil(z / 5) * 5))].sort((a, b) => a - b), [5, 10, 105, 110]);
 });
 
 test('the tightest curve is a design setting (rules.curveRatio)', () => {
@@ -358,7 +384,7 @@ test('a bridge is a length: beads that hang free warn past three bead widths alo
         const want = runs.filter((x) => x.length > 3 * w).flatMap((x) => x.beads).sort((a, b) => a - b);
         assert.deepEqual(supportBeads(tp), want, name);
         assert.equal(want.length, 3 * 7, `${name}: two free nodes and the one after, seven times round`);
-        assert.deepEqual(warning(r, 'support'), { id: 'support', severity: 'warning', bit: ISSUE.support, message: `Pattern bridges at ${(tp.model.pattern.first + 1) * d.layers.layerHeightMm} mm` }, name);
+        assert.deepEqual(warning(r, 'support'), { id: 'support', severity: 'warning', bit: ISSUE.support, message: `Pattern bridges too far at ${(tp.model.pattern.first + 1) * d.layers.layerHeightMm} mm` }, name);
       } else {
         assert.deepEqual(supportBeads(tp), [], name);
         assert.equal(warning(r, 'support'), undefined, name);
@@ -498,7 +524,7 @@ test('a free run that reaches the end of its lap goes on over the seam: one run,
   const want = [...Array.from({ length: 7 }, (_, k) => tp.layerStarts[F] + N - 7 + k), tp.layerStarts[F + 1]];
   assert.deepEqual(runs[0].beads, want);
   assert.deepEqual(supportBeads(tp), want);
-  assert.equal(warning(computePreview(n, { library }), 'support').message, `Pattern bridges between ${(F + 1) * h} and ${(F + 2) * h} mm`);
+  assert.equal(warning(computePreview(n, { library }), 'support').message, `Pattern bridges too far between ${(F + 1) * h} and ${(F + 2) * h} mm`);
 });
 
 test('a point that lays no clay ends a free run (D115, review round 2 of #26)', () => {
@@ -607,7 +633,7 @@ test('with two walls a free run goes on along the path as laid: through the conn
     assert.equal(run.length.toFixed(2), '30.67', innerWall);
     assert.deepEqual(supportBeads(tp), runs.flatMap((x) => x.beads).sort((a, b) => a - b), innerWall);
     assert.ok(supportBeads(tp).includes(last), innerWall);
-    assert.equal(warning(computePreview(n, { library }), 'support')?.message, 'Pattern bridges between 25 and 35 mm', innerWall);
+    assert.equal(warning(computePreview(n, { library }), 'support')?.message, 'Pattern bridges too far between 25 and 35 mm', innerWall);
   }
 });
 
@@ -693,7 +719,7 @@ test('with two walls the preview reads the inner loop the print lays on the base
     const want = freeRuns(tp, n).filter((x) => x.length > 3 * n.layers.beadWidthMm).flatMap((x) => x.beads).sort((a, b) => a - b);
     assert.deepEqual(supportBeads(tp), want, innerWall);
     assert.ok(want.length > 0 && want.every((p) => tp.layerOf[p] === nb + 1), innerWall);
-    assert.equal(warning(computePreview(n, { library }), 'support')?.message, 'Pattern bridges at 20 mm', innerWall);
+    assert.equal(warning(computePreview(n, { library }), 'support')?.message, 'Pattern bridges too far at 20 mm', innerWall);
   }
 });
 
@@ -819,7 +845,7 @@ test('with two walls on the bed the preview reads no clay where the print lays n
       height: 86, interp: 'linear', radii: [51.6, 35.4, 29.2, 17.2, 35.6, 17.4],
       w: 8, h: 4, seam: { rampPoints: 40, position: 'followTwist', angleDeg: 355 }, base: 0, walls: 2, innerWall: 'smooth',
       pattern: { drawing: 'lib:herringbone@1', depthMm: 5.33, density: { by: 'spacing', spacingMm: 21.4, points: 96 }, fromLayer: 1, toLayer: 19 },
-    }), 'Pattern bridges between 60 and 72 mm'],
+    }), 'Pattern bridges too far between 60 and 72 mm'],
   ]) {
     // As found, with Spiral ends (D113); with Planar (D129) the two agree too.
     assert.equal(warning(computePrint(spiralEnds(n), { library }), 'support')?.message, want, `${name}, the print`);
@@ -846,7 +872,7 @@ test('with two walls the preview names the heights the print does where a run en
   const tp = buildToolpath(n, library, { walls: 2 });
   const layers = new Set(supportBeads(tp).map((p) => tp.layerOf[p]));
   assert.ok(layers.has(34) && layers.has(35), [...layers].join(', '));
-  const want = 'Pattern bridges between 263 and 270 mm';
+  const want = 'Pattern bridges too far between 263 and 270 mm';
   assert.equal(warning(computePrint(n, { library }), 'support')?.message, want, 'the print');
   assert.equal(warning(computePreview(n, { library }), 'support')?.message, want, 'the preview');
   assert.equal(warning(computePrint(pot, { library }), 'support'), undefined, 'Planar, the print');
@@ -871,7 +897,7 @@ test('warnings and refills give layer tops, (i + 1)·h, however the bead climbs 
   assert.equal(warning(computePreview(knit, { library }), 'support'), undefined);
   const herringbone = shapeOnly(normaliseDesign(classic));
   setLayerPattern(herringbone, library.layerPatterns.find((e) => e.name === 'Herringbone'));
-  assert.equal(warning(computePreview(herringbone, { library }), 'support').message, 'Pattern bridges at 35 and 75–80 mm');
+  assert.equal(warning(computePreview(herringbone, { library }), 'support').message, 'Pattern bridges too far at 35 and 75–80 mm');
   // Every height in every warning on the Classic vase with each starter is a
   // layer top: a whole number of 5 mm layers, at most the pot's height.
   for (const entry of library.layerPatterns) {

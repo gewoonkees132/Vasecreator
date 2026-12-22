@@ -263,7 +263,7 @@ test('a note marks its beads in pale blue, more lightly than a warning, with its
 
 test('the notes and the warnings take their colours from the preview\'s own checks', () => {
   const p = { warnings: [
-    { id: 'support', severity: 'info', bit: 16, message: 'Pattern bridges at 20 mm' },
+    { id: 'support', severity: 'info', bit: 16, message: 'Pattern bridges too far at 20 mm' },
     { id: 'bed', severity: 'error', bit: 8, message: 'Off the bed' },
     { id: 'overhang', severity: 'warning', bit: 1, message: 'Leans' },
     { id: 'layerRatio', severity: 'warning', bit: 0, message: 'No beads' },
