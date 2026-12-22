@@ -138,7 +138,7 @@ export function usesImage(design) {
  * The undo notice's rows: one per part that changed, in the journey's order,
  * merged over every step of the burst (C70: a person's step in the middle
  * splits a burst, the notice still covers all of it).
- * @param {{ id: number, parts: string[], lines: { part: string, lines: string[] }[], corrections: { path: string, text: string }[] }[]} closedSteps
+ * @param {{ id: number, parts: string[], lines: { part: string | null, lines: string[] }[], corrections: { path: string, text: string }[] }[]} closedSteps
  * @returns {{ part: string, name: string, lines: string[], corrections: string[], steps: number[] }[]}
  */
 export function noticeRows(closedSteps) {
