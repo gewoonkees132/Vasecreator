@@ -336,6 +336,8 @@ function holdBack(m) {
   };
   // How far in layer i's own row reaches at u, unheld.
   const reachAt = (i, u) => (lp.inRange(i) ? Math.max(0, -lp.at(i, u)) : 0);
+  // `share`, or less where a row that reaches `r` in at its full depth needs less to fit in `room`.
+  const fitted = (share, room, r) => (room >= 0 && r > 0 ? Math.min(share, room / r) : share);
   const n2 = 2 * lp.pointsPerLayer;
   const gridU = (i, g) => g / n2 + lp.turn(i);
   // Each layer's furthest reach, and a quick look at whether its heights leave room for it.
@@ -387,10 +389,9 @@ function holdBack(m) {
       for (let k = 0; k < n; k++) {
         const u = seams[j] + k / n;
         const room = roomAt(u, z, innerLess);
-        const r = reachAt(i, u);
-        if (room >= 0 && r > 0) shares[i] = Math.min(shares[i], room / r);
+        shares[i] = fitted(shares[i], room, reachAt(i, u));
         // On an oval the loop can lack room beside a place the row reaches in: the layer is out all round.
-        else if (room === 0 && innerLess > 0 && reach[i] > 0) shares[i] = 0;
+        if (room === 0 && innerLess > 0 && reach[i] > 0) shares[i] = 0;
       }
     };
     for (let i = lp.first; i <= lp.last; i++) {
@@ -406,8 +407,8 @@ function holdBack(m) {
   if (smooth) {
     let most = 0;
     for (let i = lp.first; i <= lp.last; i++) most = Math.max(most, reach[i], -rowLeast(lp, i));
+    // Infinity where there is room to spare.
     const loopRoom = new Float64Array(L).fill(Infinity);
-    let any = false;
     for (let j = nb; j <= top; j++) {
       if (!hasLoop(j)) continue;
       const z = layerTop(m, j);
@@ -415,37 +416,24 @@ function holdBack(m) {
       const { n } = pointsAround(m, j * h, (j + 1) * h, cap);
       for (let k = 0; k < n; k++) {
         const room = roomAt(seams[j] + k / n, z, innerLess);
-        if (room >= 0 && room < loopRoom[j]) loopRoom[j] = room;
+        if (room >= 0) loopRoom[j] = Math.min(loopRoom[j], room);
       }
-      any = true;
     }
-    const value = new Float64Array(L);
-    const source = new Int32Array(L);
-    const need = new Float64Array(L);
-    for (let pass = 0; any && pass < 64; pass++) {
+    const tight = loopRoom.some((room) => room < Infinity);
+    for (let pass = 0; tight && pass < 64; pass++) {
       lp.setHold(shares);
-      const { depths, from } = innerWallRows(m, cap);
-      // innerWallDepths' up and down passes, keeping the layer each value comes from.
-      for (let i = nb; i < L; i++) [value[i], source[i]] = [depths[i], i];
-      for (let i = nb + 1; i < L; i++) if (value[i - 1] + m.stepLimit < value[i]) [value[i], source[i]] = [value[i - 1] + m.stepLimit, source[i - 1]];
-      for (let i = L - 2; i >= nb; i--) if (value[i + 1] + m.stepLimit < value[i]) [value[i], source[i]] = [value[i + 1] + m.stepLimit, source[i + 1]];
+      const { least, rows } = innerWallRows(m, cap);
+      const { depths, from } = withinStep(m, least);
       // Each row once a pass, by the most any loop it sets needs.
-      need.fill(1);
+      const need = new Float64Array(L).fill(1);
       for (let j = nb; j <= top; j++) {
-        if (!(loopRoom[j] < Infinity) || value[j] >= -loopRoom[j] - 1e-9) continue;
-        const k = source[j];
-        const f = Math.max((loopRoom[j] + Math.abs(j - k) * m.stepLimit) / -depths[k], 0);
-        const rows = from[k] === INNER_FROM.own ? [k] : from[k] === INNER_FROM.below ? [k - 1] : from[k] === INNER_FROM.ramp ? [k - 1, k] : from[k] === INNER_FROM.rampAbove ? [k, k + 1] : [k + 1];
-        for (const r of rows) if (lp.inRange(r)) need[r] = Math.min(need[r], f);
+        if (depths[j] >= -loopRoom[j] - 1e-9) continue;
+        const k = from[j];
+        const f = Math.max((loopRoom[j] + Math.abs(j - k) * m.stepLimit) / -least[k], 0);
+        for (const r of rows[k]) if (lp.inRange(r)) need[r] = Math.min(need[r], f);
       }
-      let changed = false;
-      for (let i = lp.first; i <= lp.last; i++) {
-        if (need[i] < 1 && shares[i] > 0) {
-          shares[i] *= need[i];
-          changed = true;
-        }
-      }
-      if (!changed) break;
+      if (need.every((f, i) => f === 1 || shares[i] === 0)) break;
+      for (let i = 0; i < L; i++) shares[i] *= need[i];
     }
     // The outer wall reads the rows unheld again.
     lp.setHold(new Float64Array(L).fill(1));
@@ -462,66 +450,32 @@ function holdBack(m) {
   const pRoom = new Float64Array(most);
   const pOwn = new Float64Array(most);
   const pBelow = new Float64Array(most);
-  const rampPoints = design.layers.seam.rampPoints;
   for (let i = Math.min(lp.last + 1, top); i >= Math.max(lp.first, 1); i--) {
-    const z0 = layerTop(m, i - 1);
-    if (roomy(z0, layerTop(m, i), Math.max(reach[i], reach[i - 1]))) continue;
-    // Laid out as buildToolpath lays the layer: from where the layer below
-    // ended (stepOnto, all on the row below) round to its seam.
-    let ahead = seams[i] - seams[i - 1];
-    ahead -= Math.round(ahead);
-    const u0 = ahead < 0 ? seams[i] - ahead : seams[i];
-    const u1 = seams[i] + 1;
-    const span = u1 - u0;
-    const off = lp.turn(i);
+    if (roomy(layerTop(m, i - 1), layerTop(m, i), Math.max(reach[i], reach[i - 1]))) continue;
     let c = 0;
-    const visit = (u, z, share) => {
-      // A ramp's last point is on its own row, whatever the rounding says.
-      const below = share < 1e-9 ? 0 : share > 1 - 1e-9 ? 1 : share;
-      pRoom[c] = roomAt(u, z);
-      pOwn[c] = (1 - below) * reachAt(i, u);
-      pBelow[c] = below * reachAt(i - 1, u);
-      c++;
-    };
     for (const layerCap of caps) {
-      const { n } = pointsAround(m, i * h, (i + 1) * h, layerCap);
-      const onGrid = lp.inRange(i) && n <= MAX_POINTS_PER_LAYER;
-      const rampCells = onGrid ? patternRampCells(m) : 0;
-      const rampSteps = Math.max(1, Math.min(rampPoints, Math.floor(n / 2)));
-      const gFirst = Math.floor((u0 - off) * n + 1e-7) + 1;
-      const gEnd = (u1 - off) * n - 1e-7;
-      const count = onGrid ? Math.max(0, Math.ceil(gEnd) - gFirst) + 1 : Math.max(1, Math.round(n * span));
-      visit(u0, z0, 1);
-      for (let j = 0; j <= count; j++) {
-        const u = onGrid ? (j === 0 ? u0 : j === count ? u1 : (gFirst + j - 1) / n + off) : j === count ? u1 : u0 + (span * j) / count;
-        let ramp = 1;
-        if (j === 0) ramp = 0;
-        else if (rampCells > 0) ramp = Math.min(((u - u0) * lp.nodes) / rampCells, 1);
-        else ramp = Math.min(j / rampSteps, 1);
-        const z = i < top || m.planar ? wallHeight(m, i, j === count ? 1 : (u - u0) / span, ramp) : (i + 1) * h;
-        visit(u, z, 1 - ramp);
-      }
+      walkOuterWall(m, i, seams, layerCap, (u, z, ramp) => {
+        // A ramp's last point is on its own row, whatever the rounding says.
+        const share = 1 - ramp;
+        const below = share < 1e-9 ? 0 : share > 1 - 1e-9 ? 1 : share;
+        pRoom[c] = roomAt(u, z);
+        pOwn[c] = (1 - below) * reachAt(i, u);
+        pBelow[c] = below * reachAt(i - 1, u);
+        c++;
+      });
     }
     // The layer's own share first, as if the row below took no room; then
     // the row below's, from what is left.
-    let own = shares[i];
-    for (let k = 0; k < c; k++) if (pRoom[k] >= 0 && pOwn[k] > 0) own = Math.min(own, pRoom[k] / pOwn[k]);
-    own = Math.max(own, 0);
-    if (lp.inRange(i)) shares[i] = own;
-    let below = shares[i - 1];
+    for (let k = 0; k < c; k++) shares[i] = fitted(shares[i], pRoom[k], pOwn[k]);
     for (let k = 0; k < c; k++) {
-      if (pRoom[k] < 0 || pBelow[k] <= 0) continue;
-      below = Math.min(below, Math.max(pRoom[k] - own * pOwn[k], 0) / pBelow[k]);
+      if (pRoom[k] >= 0) shares[i - 1] = fitted(shares[i - 1], Math.max(pRoom[k] - shares[i] * pOwn[k], 0), pBelow[k]);
     }
-    if (lp.inRange(i - 1)) shares[i - 1] = below;
   }
   // The first wall layer on the bed has no layer below to start on.
   if (lp.first === 0 && !roomy(h, h, reach[0])) {
     for (let g = 0; g < n2; g++) {
       const u = gridU(0, g);
-      const room = roomAt(u, h);
-      const r = reachAt(0, u);
-      if (room >= 0 && r > 0) shares[0] = Math.min(shares[0], room / r);
+      shares[0] = fitted(shares[0], roomAt(u, h), reachAt(0, u));
     }
   }
   lp.setHold(shares);
@@ -927,111 +881,129 @@ export function topHasInnerLoop(m) {
  * @returns {Float64Array} per layer, at most the deepest push of the layer
  */
 export function innerWallDepths(m, cap = MAX_POINTS_PER_LAYER) {
-  const { layerCount: L, baseLayers: nb, pattern: lp, stepLimit } = m;
-  const { depths } = innerWallRows(m, cap);
-  if (!lp) return depths;
-  // Up, then down: never further out than stepLimit from the next layer.
-  for (let i = nb + 1; i < L; i++) depths[i] = Math.min(depths[i], depths[i - 1] + stepLimit);
-  for (let i = L - 2; i >= nb; i--) depths[i] = Math.min(depths[i], depths[i + 1] + stepLimit);
+  const { layerCount: L, baseLayers: nb } = m;
+  const { depths } = withinStep(m, innerWallRows(m, cap).least);
   if (L - 2 >= nb && !topHasInnerLoop(m)) depths[L - 1] = depths[L - 2];
   return depths;
 }
 
-/** Which rows set a layer's smooth inner loop (innerWallRows). */
-const INNER_FROM = Object.freeze({ own: 0, below: 1, ramp: 2, above: 3, rampAbove: 4 });
+/**
+ * One depth a layer, up and then down, never further out than stepLimit from
+ * the next layer's, and the layer each depth comes from.
+ * @param {ReturnType<typeof createWallModel>} m
+ * @param {Float64Array} least innerWallRows' depths
+ * @returns {{ depths: Float64Array, from: Int32Array }}
+ */
+function withinStep(m, least) {
+  const depths = Float64Array.from(least);
+  const from = Int32Array.from(least, (_, i) => i);
+  const follow = (i, next) => {
+    const furthest = depths[next] + m.stepLimit;
+    if (furthest < depths[i]) [depths[i], from[i]] = [furthest, from[next]];
+  };
+  for (let i = m.baseLayers + 1; i < m.layerCount; i++) follow(i, i - 1);
+  for (let i = m.layerCount - 2; i >= m.baseLayers; i--) follow(i, i + 1);
+  return { depths, from };
+}
 
 /**
- * Where each layer's smooth inner loop stands for the rows beside it alone,
- * before innerWallDepths keeps it within stepLimit of the next layer's, and
- * which rows set that (INNER_FROM): its own row, the row below, the seam
- * ramp's blend of the two, or the row above. The hold-back (D114) reads
- * which, to hold those rows where the loop has no room.
+ * Where each layer's smooth inner loop stands for the rows beside it alone
+ * (`least`), before withinStep, and which rows set that: its own row, the row
+ * below, the two the seam ramp blends, or the row above. The hold-back (D114)
+ * reads which, to hold those rows where the loop has no room.
  * @param {ReturnType<typeof createWallModel>} m
  * @param {number} cap
- * @returns {{ depths: Float64Array, from: Uint8Array }}
+ * @returns {{ least: Float64Array, rows: number[][] }}
  */
 function innerWallRows(m, cap) {
   const { layerCount: L, baseLayers: nb, pattern: lp } = m;
-  const depths = new Float64Array(L);
-  const from = new Uint8Array(L);
-  if (!lp) return { depths, from };
+  const least = new Float64Array(L);
+  const rows = Array.from(least, (_, i) => [i]);
+  if (!lp) return { least, rows };
+  const deeper = (i, depth, ...from) => { if (depth < least[i]) [least[i], rows[i]] = [depth, from]; };
   const seams = seamPositions(m);
   // Off the Pattern's range a row is 0, so the layer below a base's top or
   // the range's first layer counts as plain.
   let below = 0;
   for (let i = nb; i < L; i++) {
     const own = rowLeast(lp, i);
+    least[i] = own;
     // Every layer but layer 0 starts on the row below (outerLoop, D60): off
     // the body where its ramp rises beside the inner loop, on it all of it.
-    depths[i] = own;
-    if (i > 0 && below < own) {
-      const ramp = onBody(m, i) ? below : rampBeside(m, i, seams, cap);
-      if (ramp < own) [depths[i], from[i]] = [ramp, onBody(m, i) ? INNER_FROM.below : INNER_FROM.ramp];
-    }
-    if (besideAbove(m, i)) {
-      const above = rowLeast(lp, i + 1);
-      if (above < depths[i]) [depths[i], from[i]] = [above, INNER_FROM.above];
-    } else if (m.planar && i >= Math.max(nb, 1) && i + 1 < L) {
-      // With Planar the ramp of the layer above comes down beside it (D129).
-      const ramp = rampBeside(m, i + 1, seams, cap, true);
-      if (ramp < depths[i]) [depths[i], from[i]] = [ramp, INNER_FROM.rampAbove];
-    }
+    if (i > 0 && onBody(m, i)) deeper(i, below, i - 1);
+    else if (i > 0 && below < own) deeper(i, rampBeside(m, i, seams, cap), i - 1, i);
+    if (besideAbove(m, i)) deeper(i, rowLeast(lp, i + 1), i + 1);
+    // With Planar the ramp of the layer above comes down beside it (D129).
+    else if (m.planar && i >= Math.max(nb, 1) && i + 1 < L) deeper(i, rampBeside(m, i + 1, seams, cap, true), i, i + 1);
     below = own;
   }
-  return { depths, from };
+  return { least, rows };
+}
+
+/**
+ * The points of wall layer i's outer wall in order, as buildToolpath lays
+ * them (stepOnto, outerLoop), for what reads the path before it is laid. The
+ * layer starts at its seam, or where the layer below ended if the seam moved
+ * back from there, and runs round to its seam. `visit(u, z, ramp)` gets each
+ * point's place on the outline, its height and how far up the seam ramp it is
+ * (D67), 0 to 1; returning true ends the walk. The start comes twice: at the
+ * height the layer below ended, and at the layer's own.
+ * @param {ReturnType<typeof createWallModel>} m
+ * @param {Float64Array} seams seamPositions(m)
+ * @param {number} cap the toolpath's cap on points a layer
+ */
+export function walkOuterWall(m, i, seams, cap, visit) {
+  const { h, pattern: lp } = m;
+  let ahead = seams[i] - seams[i - 1];
+  ahead -= Math.round(ahead);
+  const u0 = ahead < 0 ? seams[i] - ahead : seams[i];
+  const u1 = seams[i] + 1;
+  const span = u1 - u0;
+  const { n } = pointsAround(m, i * h, (i + 1) * h, cap);
+  // On the Pattern's layers its grid, turned with the slant, and a ramp of whole cells.
+  const onGrid = lp.inRange(i);
+  const off = lp.turn(i);
+  const g0 = Math.floor((u0 - off) * n + 1e-7);
+  const count = Math.max(1, onGrid ? Math.ceil((u1 - off) * n - 1e-7) - g0 : Math.round(n * span));
+  const cells = patternRampCells(m);
+  const steps = Math.max(1, Math.min(m.design.layers.seam.rampPoints, Math.floor(n / 2)));
+  if (visit(u0, layerTop(m, i - 1), 0)) return;
+  for (let j = 0; j <= count; j++) {
+    const u = j === 0 ? u0 : j === count ? u1 : onGrid ? (g0 + j) / n + off : u0 + (span * j) / count;
+    const ramp = Math.min(onGrid ? ((u - u0) * lp.nodes) / cells : j / steps, 1);
+    const z = i < m.layerCount - 1 || m.planar ? wallHeight(m, i, j === count ? 1 : (u - u0) / span, ramp) : (i + 1) * h;
+    if (visit(u, z, ramp)) return;
+  }
 }
 
 /**
  * The deepest push of wall layer i's seam ramp beside its own inner loop
  * (innerWallDepths), Infinity where none is. The ramp starts on the row
  * below and changes to the layer's own over its points (outerLoop, D60), at
- * the start of the layer: the points are laid out here as buildToolpath lays
- * them. A ramp point counts where its bead rises more than BESIDE_SHARE of a
- * layer into the inner loop's height, which runs from where the layer below
- * ended up to where this one ends (D113); below that it lies beside the
- * layer below's inner loop. On the laps that catch up with the ramp it
- * climbs a layer over its points, so all but its start count. Under the rim
- * a layer climbs its whole lap, so its first points have hardly risen there:
- * with the presets' 4-point ramp none of those still on the row below has
- * (up to 0.05 h, at pushes down to 8 mm on a Rib 2×2), with 12 or 40 points
- * the later ones have. With `down`, the push of the ramp's points whose
- * bead comes down more than that beside the inner loop of the layer below
- * instead: with Planar (D129), on the body, all but its end.
+ * the start of the layer. A ramp point counts where its bead rises more than
+ * BESIDE_SHARE of a layer into the inner loop's height, which runs from where
+ * the layer below ended up to where this one ends (D113); below that it lies
+ * beside the layer below's inner loop. On the laps that catch up with the
+ * ramp it climbs a layer over its points, so all but its start count. Under
+ * the rim a layer climbs its whole lap, so its first points have hardly risen
+ * there: with the presets' 4-point ramp none of those still on the row below
+ * has (up to 0.05 h, at pushes down to 8 mm on a Rib 2×2), with 12 or 40
+ * points the later ones have. With `down`, the push of the ramp's points
+ * whose bead comes down more than that beside the inner loop of the layer
+ * below instead: with Planar (D129), on the body, all but its end.
  * @param {ReturnType<typeof createWallModel>} m
  * @param {Float64Array} seams seamPositions(m)
  * @param {number} cap the toolpath's cap on points a layer
  * @param {boolean} [down]
  */
 function rampBeside(m, i, seams, cap, down = false) {
-  const { h, layerCount: L, pattern: lp } = m;
-  const top = L - 1;
-  // Where the layer starts: its seam, or where the layer below ended where the seam moved back.
-  let ahead = seams[i] - seams[i - 1];
-  ahead -= Math.round(ahead);
-  const u0 = ahead < 0 ? seams[i] - ahead : seams[i];
-  const span = seams[i] + 1 - u0;
-  const { n } = pointsAround(m, i * h, (i + 1) * h, cap);
+  const { h, pattern: lp } = m;
   const bottom = layerTop(m, i - 1);
   let least = Infinity;
-  const look = (u, theta, ramp) => {
-    const z = i < top || m.planar ? wallHeight(m, i, theta, ramp) : (i + 1) * h;
-    if ((down ? bottom - z + h : z - bottom) > BESIDE_SHARE * h) least = Math.min(least, lp.at(i, u, 1 - ramp));
-  };
-  if (lp.inRange(i) && n <= MAX_POINTS_PER_LAYER) {
-    // On the Pattern's grid, turned with the slant (outerLoop's gridPoints): whole cells.
-    const cells = patternRampCells(m);
-    const off = lp.turn(i);
-    for (let g = Math.floor((u0 - off) * n + 1e-7) + 1; g < (u0 + span - off) * n - 1e-7; g++) {
-      const u = g / n + off;
-      const ramp = ((u - u0) * lp.nodes) / cells;
-      if (ramp >= 1) break;
-      look(u, (u - u0) / span, ramp);
-    }
-  } else {
-    const count = Math.max(1, Math.round(n * span));
-    const steps = Math.max(1, Math.min(m.design.layers.seam.rampPoints, Math.floor(n / 2)));
-    for (let j = 1; j < Math.min(steps, count); j++) look(u0 + (span * j) / count, j / count, j / steps);
-  }
+  walkOuterWall(m, i, seams, cap, (u, z, ramp) => {
+    if (ramp > 0 && ramp < 1 && (down ? bottom - z + h : z - bottom) > BESIDE_SHARE * h) least = Math.min(least, lp.at(i, u, 1 - ramp));
+    return ramp >= 1;
+  });
   return least;
 }
 
