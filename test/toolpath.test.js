@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SEAM_STYLES, leanLimitMm, normaliseDesign } from '../core/design.js';
-import { CLIMB_LAYERS, HOLD_SLACK_MM, KIND, TOP_STOP_BEADS, buildToolpath, innerWallDepths, onBody } from '../core/toolpath.js';
+import { CLIMB_LAYERS, HOLD_SLACK_MM, KIND, MAX_POINTS_PER_LAYER, TOP_STOP_BEADS, buildToolpath, innerWallDepths, onBody, walkOuterWall } from '../core/toolpath.js';
 import { ISSUE } from '../core/checks.js';
 import { computePreview } from '../core/engine.js';
 import { newPattern } from '../core/layer-pattern.js';
@@ -1080,6 +1080,37 @@ const holdEdges = {
     return d;
   },
 };
+// The hold-back (D114) and a smooth inner wall (D123) read a layer's outer wall before it is laid,
+// so what they walk must be the points the toolpath lays: also where the seam moves back or on with
+// a twist, off the Pattern's grid, on a slanted one, and off the wall's body.
+test('the walk along a layer\'s outer wall reads the very points the toolpath lays', () => {
+  for (const preset of presets) for (const style of SEAM_STYLES) for (const [position, twist] of [['hidden', 0], ['fixed', 300], ['fixed', -300], ['followTwist', 90]]) {
+    const d = structuredClone(preset);
+    d.form.twist.degrees = twist;
+    d.layers.seam = { rampPoints: twist > 0 ? 12 : 4, position, angleDeg: 40, style };
+    d.base.layers = twist < 0 ? 2 : 0;
+    d.pattern = newPattern(normaliseDesign(d), 'lib:knit@1');
+    Object.assign(d.pattern, { fromLayer: 6, toLayer: 14, softenCells: twist ? 0.5 : 0, slant: { degrees: twist / 200, perFacet: false, toDegrees: 0 } });
+    const tp = buildToolpath(normaliseDesign(d), library);
+    const { model: m, layerStarts, path, seams, stopTail } = tp;
+    // Planar's top layer stops before its seam (D129): the points it leaves out come after the path.
+    const at = (p) => (p < tp.pointCount ? path.subarray(3 * p, 3 * p + 3) : stopTail.subarray(3 * (p - tp.pointCount), 3 * (p - tp.pointCount) + 3));
+    for (let i = Math.max(m.baseLayers, 1); i < m.layerCount; i++) {
+      const name = `${preset.meta.name}, ${style}, ${position} at ${twist}°, layer ${i}`;
+      const end = i === m.layerCount - 1 ? tp.pointCount + stopTail.length / 3 : layerStarts[i + 1];
+      // A step to where the path already is lays nothing.
+      let p = layerStarts[i] - 1;
+      const off = (q, x, y, z) => Math.max(Math.abs(at(q)[0] - x), Math.abs(at(q)[1] - y), Math.abs(at(q)[2] - z));
+      walkOuterWall(m, i, seams, MAX_POINTS_PER_LAYER, (u, z, ramp) => {
+        const { x, y } = m.centrePoint(u, z, i, 1 - ramp);
+        if (off(p, x, y, z) < 1e-9) return;
+        p++;
+        assert.ok(p < end && off(p, x, y, z) < 1e-9, `${name}: point ${p - layerStarts[i]} of the walk is not the path's`);
+      });
+      assert.equal(p, end - 1, `${name}: the walk ends with the path`);
+    }
+  }
+});
 test('the hold-back keeps every bead two bead widths from the axis on the edge cases of #26, in the preview and the print, with either seam style (D114)', () => {
   for (const [edge, make] of Object.entries(holdEdges)) {
     for (const id of ['lib:knit@1', 'lib:seed@1']) for (const style of SEAM_STYLES) {
