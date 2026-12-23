@@ -6,7 +6,7 @@
 // Per-point control (sharp points, one corner's radius) is in Profile points.
 
 import { slider, numberField, segmented, h } from '../controls.js';
-import { limit } from './shape.js';
+import { LIMITS } from '../../core/design.js';
 
 const TYPES = [
   { value: 'smooth', interp: 'catmullRomCentripetal', label: 'Smooth', note: 'Flows through the points. Tension sets how round it is.' },
@@ -59,7 +59,7 @@ const section = {
     });
     // "All corners": a corner set on one point in Profile points gives way.
     const corner = numberField({
-      label: 'Corner radius', unit: 'mm', ...limit(['cornerMm', 'form.profile.cornerMm'], { min: 0, max: 100, step: 0.5 }), decimals: 1,
+      label: 'Corner radius', unit: 'mm', ...LIMITS.cornerMm, decimals: 1,
       value: p0.cornerMm ?? 0, info: '',
       onInput: (v) => store.change('Corner radius', (d) => {
         d.form.profile.cornerMm = v;

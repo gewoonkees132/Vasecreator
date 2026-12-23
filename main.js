@@ -7,7 +7,7 @@ import { createStore } from './store/store.js';
 import { openDb } from './store/db.js';
 import { useDb, loadImage, imageHashes, onImageSaved } from './store/assets.js';
 import { normaliseDesign, moveKnot, insertKnot, deleteKnot } from './core/design.js';
-import * as printerModule from './core/printer.js';
+import { defaultPrinter, normalisePrinter } from './core/printer.js';
 import { createEngine } from './worker/client.js';
 import { BeadRenderer } from './render/beads.js';
 import { createProfileHandles } from './render/handles.js';
@@ -47,26 +47,13 @@ function safeNormalise(design) {
   try { return normaliseDesign(design); } catch { return null; }
 }
 
-// The printer profile module owns its normaliser; tolerate either name.
+// The saved printer, or the default one when there is none or it can't be read.
 function loadPrinter(saved) {
-  const base = printerModule.defaultPrinter();
-  if (!saved) return base;
-  const normalise = printerModule.normalisePrinter || printerModule.normalise;
-  try {
-    return typeof normalise === 'function' ? normalise(saved) : { ...base, ...saved };
-  } catch {
-    return base;
-  }
+  try { return normalisePrinter(saved); } catch { return defaultPrinter(); }
 }
 
-// The bed the renderer outlines, read from whichever shape the profile uses.
-function bedOf(printer) {
-  const m = printer?.machine;
-  const bed = printer?.bed;
-  const width = m?.bedWidthMm ?? bed?.widthMm;
-  const depth = m?.bedDepthMm ?? bed?.depthMm;
-  return Number.isFinite(width) && Number.isFinite(depth) ? { widthMm: width, depthMm: depth } : null;
-}
+// The bed the renderer outlines. The store's printer is always a normalised one.
+const bedOf = ({ machine }) => ({ widthMm: machine.bedWidthMm, depthMm: machine.bedDepthMm });
 
 // Same comparison as the store: meta (name, id) is not part of the design.
 function designKey(design) {

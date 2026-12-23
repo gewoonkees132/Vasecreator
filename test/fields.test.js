@@ -1,9 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import { FIELDS, fieldAt, leafPaths, partOf } from '../core/fields.js';
 import { DESIGN_VERSION, INTERPS, LIMITS, SEAM_POSITIONS, SEAM_STYLES, normaliseDesign } from '../core/design.js';
 import { newPattern } from '../core/layer-pattern.js';
 import { FACETS_MAP } from '../core/morph.js';
+import { PRINTER_LIMITS } from '../core/printer.js';
+import { SIZE_AXES } from '../ui/size-fit.js';
 import { presets } from './support/fixtures.js';
 
 const full = () => {
@@ -25,6 +28,23 @@ test('limits and option lists are the core\'s own', () => {
   assert.equal(fieldAt('layers.seam.style').options, SEAM_STYLES);
   for (const f of FIELDS) if (f.type === 'option') assert.deepEqual(Object.keys(f.optionLabels), [...f.options], f.path);
   assert.ok(fieldAt('version').about.includes(`version, ${DESIGN_VERSION} for`), 'the version field names the design version of now');
+});
+// A name the core doesn't have would leave its control without a range, and no error to say so.
+test('every limit the controls read is one the core has', () => {
+  let read = 0;
+  const has = (limits, key, file) => {
+    for (const k of ['min', 'max', 'step']) assert.ok(Number.isFinite(limits[key]?.[k]), `${file} reads ${key}.${k}`);
+    read += 1;
+  };
+  const ui = new URL('../ui/', import.meta.url);
+  for (const file of readdirSync(ui, { recursive: true }).filter((name) => name.endsWith('.js'))) {
+    const code = readFileSync(new URL(file, ui), 'utf8');
+    for (const [, key] of code.matchAll(/\bLIMITS\.(\w+)/g)) has(LIMITS, key, file);
+    // The print panel's name for PRINTER_LIMITS.
+    if (file === 'print.js') for (const [, key] of code.matchAll(/\bL\.(\w+)/g)) has(PRINTER_LIMITS, key, file);
+  }
+  for (const axis of Object.keys(SIZE_AXES)) has(LIMITS, axis, 'chips.js');
+  assert.ok(read > 50, `only ${read} limits found`);
 });
 test('parts', () => {
   assert.equal(partOf('form.profile.knots'), 'shape');

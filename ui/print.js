@@ -51,7 +51,7 @@ const PRINTER_GROUPS = [
     { label: 'Lift after prime', unit: 'mm', path: 'prime.liftMm', lim: L.liftMm, decimals: 1 },
     { label: 'Skirt offset', unit: 'mm', path: 'skirt.offsetMm', lim: L.offsetMm, decimals: 1 },
     { label: 'Skirt loops', path: 'skirt.loops', lim: L.loops, decimals: 0, info: '0 = no skirt' },
-    { label: 'End lift', unit: 'mm', path: 'end.liftMm', lim: L.endLiftMm ?? L.liftMm, decimals: 1 },
+    { label: 'End lift', unit: 'mm', path: 'end.liftMm', lim: L.endLiftMm, decimals: 1 },
     { label: 'End wipe', unit: 'mm', path: 'end.wipeMm', lim: L.wipeMm, decimals: 1 },
   ] },
   { title: 'Speeds', fields: [

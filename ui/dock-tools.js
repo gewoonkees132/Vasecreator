@@ -33,7 +33,6 @@ const fmt = (v, decimals = 1) => {
   const f = 10 ** decimals;
   return String(Math.round(v * f) / f + 0);
 };
-const L = (key, fallback) => ({ ...fallback, ...(LIMITS[key] || {}) });
 
 // Twist turns corners, the morph and the patterns; on a plain round pot there
 // is nothing to turn (C30).
@@ -251,7 +250,7 @@ const PATTERN_TOOLS = [
     applies: hasPattern,
     value: (s) => (pat(s).softenCells > 0 ? fmt(pat(s).softenCells, 2) : 'Crisp'),
     dial: (s, env) => ({
-      label: 'Soften', unit: 'cells', ...L('softenCells', {}), step: 0.05, decimals: 2, value: pat(s).softenCells,
+      label: 'Soften', unit: 'cells', ...LIMITS.softenCells, step: 0.05, decimals: 2, value: pat(s).softenCells,
       note: softenText(pat(s).softenCells, readoutOf(s.design, env?.library), { compact: true }),
     }),
     set: (d, v) => { if (d.pattern) d.pattern.softenCells = Math.min(LIMITS.softenCells.max, Math.max(0, v)); },
@@ -261,7 +260,7 @@ const PATTERN_TOOLS = [
     applies: hasPattern,
     value: (s) => (eachFacet(s) ? `${fmt(pat(s).slant.degrees, 1)}° to ${fmt(pat(s).slant.toDegrees, 1)}°` : pat(s).slant.degrees ? `${fmt(pat(s).slant.degrees, 1)}°` : 'None'),
     dial: (s, env) => ({
-      label: eachFacet(s) ? 'Slant from' : 'Slant', unit: '°', ...L('slantDeg', {}), step: 0.5, decimals: 1, value: pat(s).slant.degrees,
+      label: eachFacet(s) ? 'Slant from' : 'Slant', unit: '°', ...LIMITS.slantDeg, step: 0.5, decimals: 1, value: pat(s).slant.degrees,
       note: slantText(s.design, readoutOf(s.design, env?.library), { perFacet: eachFacet(s), compact: true }),
     }),
     set: (d, v) => { if (d.pattern) d.pattern.slant.degrees = slantDeg(v); },
@@ -281,7 +280,7 @@ const PATTERN_TOOLS = [
     applies: (s) => hasPattern(s) && eachFacet(s),
     value: (s) => `${fmt(pat(s).slant.toDegrees, 1)}°`,
     dial: (s, env) => ({
-      label: 'Slant to', unit: '°', ...L('slantDeg', {}), step: 0.5, decimals: 1, value: pat(s).slant.toDegrees,
+      label: 'Slant to', unit: '°', ...LIMITS.slantDeg, step: 0.5, decimals: 1, value: pat(s).slant.toDegrees,
       note: slantText(s.design, readoutOf(s.design, env?.library), { perFacet: true, compact: true }),
     }),
     set: (d, v) => { if (d.pattern) d.pattern.slant.toDegrees = slantDeg(v); },
@@ -300,13 +299,13 @@ export const DOCK_TOOLS = {
     {
       id: 'height', name: 'Height', kind: 'dial',
       value: (s) => `${fmt(s.design.form.height, 0)} mm`,
-      dial: (s) => ({ label: 'Height', unit: 'mm', ...L('height', {}), step: 1, decimals: 1, value: s.design.form.height }),
+      dial: (s) => ({ label: 'Height', unit: 'mm', ...LIMITS.height, step: 1, decimals: 1, value: s.design.form.height }),
       set: (d, v) => setHeight(d, v),
     },
     {
       id: 'width', name: 'Width', kind: 'dial',
       value: (s) => `${fmt(footprintAt(s.design).widthMm, 0)} mm`,
-      dial: (s) => ({ label: 'Width', unit: 'mm', ...L('width', {}), step: 1, decimals: 1, value: round1(footprintAt(s.design).widthMm) }),
+      dial: (s) => ({ label: 'Width', unit: 'mm', ...LIMITS.width, step: 1, decimals: 1, value: round1(footprintAt(s.design).widthMm) }),
       set: (d, v) => setWidth(d, v),
     },
     {
@@ -314,7 +313,7 @@ export const DOCK_TOOLS = {
       value: (s) => `${fmt(footprintAt(s.design).depthMm, 0)} mm`,
       dial: (s) => {
         const fp = footprintAt(s.design);
-        const ratio = L('depthRatio', { min: 0.25, max: 4 });
+        const ratio = LIMITS.depthRatio;
         const locked = depthLocked(s);
         return {
           label: 'Depth', unit: 'mm', step: 1, decimals: 1, value: round1(fp.depthMm),
@@ -396,7 +395,7 @@ export const DOCK_TOOLS = {
       id: 'ramp', name: 'Ramp', kind: 'dial',
       value: (s) => `${s.design.layers.seam.rampPoints} pts`,
       dial: (s) => ({
-        label: 'Seam ramp', unit: 'pts', ...L('rampPoints', {}), step: 1, decimals: 0, value: s.design.layers.seam.rampPoints,
+        label: 'Seam ramp', unit: 'pts', ...LIMITS.rampPoints, step: 1, decimals: 0, value: s.design.layers.seam.rampPoints,
         note: 'The climb to the next layer; in a Pattern a point is a cell',
       }),
       set: (d, v) => { d.layers.seam.rampPoints = Math.round(v); },
@@ -413,14 +412,14 @@ export const DOCK_TOOLS = {
     {
       id: 'bead', name: 'Bead', kind: 'dial',
       value: (s) => `${fmt(s.design.layers.beadWidthMm)} mm`,
-      dial: (s) => ({ label: 'Bead width', unit: 'mm', ...L('beadWidthMm', {}), step: 0.1, decimals: 2, value: s.design.layers.beadWidthMm }),
+      dial: (s) => ({ label: 'Bead width', unit: 'mm', ...LIMITS.beadWidthMm, step: 0.1, decimals: 2, value: s.design.layers.beadWidthMm }),
       set: (d, v) => { d.layers.beadWidthMm = v; },
     },
     {
       id: 'layer', name: 'Layer', kind: 'dial',
       value: (s) => `${fmt(s.design.layers.layerHeightMm, 2)} mm`,
       dial: (s) => ({
-        label: 'Layer height', unit: 'mm', ...L('layerHeightMm', {}), step: 0.05, decimals: 2, value: s.design.layers.layerHeightMm,
+        label: 'Layer height', unit: 'mm', ...LIMITS.layerHeightMm, step: 0.05, decimals: 2, value: s.design.layers.layerHeightMm,
         note: layerNote(s.design.layers),
       }),
       set: (d, v, s) => changeLayerHeight(d, v, s.design),
@@ -443,7 +442,7 @@ export const DOCK_TOOLS = {
       applies: hasBase,
       value: (s) => `${s.design.base.layers} layers`,
       dial: (s) => ({
-        label: 'Base layers', unit: 'layers', ...L('baseLayers', {}), min: BASE_START_LAYERS, step: 2, decimals: 0, value: s.design.base.layers,
+        label: 'Base layers', unit: 'layers', ...LIMITS.baseLayers, min: BASE_START_LAYERS, step: 2, decimals: 0, value: s.design.base.layers,
         note: 'A solid floor, in pairs: one layer in, one back out',
       }),
       set: (d, v) => { d.base.layers = Math.max(BASE_START_LAYERS, 2 * Math.round(v / 2)); },

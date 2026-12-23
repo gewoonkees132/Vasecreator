@@ -1,34 +1,11 @@
 // Shape section (design §9.1, C6): height, width, depth with a lock,
 // footprint, corner rounding and twist. Three parts of the Shape step
-// (ui/steps.js): Size, Footprint and Twist. Also exports the small helpers
-// the other sections share (field limits, footprint size and perimeter).
+// (ui/steps.js): Size, Footprint and Twist. Also exports what the phone dock
+// shares with them (the footprint's size, Twist's range, the depth lock).
 
 import { numberField, slider, segmented, h } from '../controls.js';
 import { LIMITS, setHeight, setWidth, setDepth, controlSize } from '../../core/design.js';
 import { labelIcon } from '../press-label.js';
-
-/**
- * Field limits from core LIMITS (the first key found), falling back to the
- * given values for anything LIMITS doesn't set.
- * @param {string[]} keys
- * @param {{ min?: number, max?: number, step?: number }} fallback
- * @returns {{ min: number, max: number, step: number }}
- */
-export function limit(keys, fallback) {
-  for (const k of keys) {
-    const direct = LIMITS?.[k];
-    const nested = k.split('.').reduce((o, part) => (o == null ? undefined : o[part]), LIMITS);
-    const found = [direct, nested].find((x) => x && typeof x === 'object' && ('min' in x || 'max' in x));
-    if (found) return { ...fallback, ...pick(found) };
-  }
-  return { step: 1, ...fallback };
-}
-
-function pick(o) {
-  const out = {};
-  for (const k of ['min', 'max', 'step']) if (Number.isFinite(o[k])) out[k] = o[k];
-  return out;
-}
 
 const round1 = (v) => Math.round(v * 10) / 10;
 
@@ -137,12 +114,11 @@ const section = {
     const { store } = ctx;
     const d0 = store.state.design;
     const commit = () => store.commit();
-    const ratioLimits = limit(['depthRatio'], { min: 0.25, max: 4 });
 
     const height = numberField({
       label: 'Height',
       unit: 'mm',
-      ...limit(['height', 'form.height'], { min: 20, max: 600, step: 1 }),
+      ...LIMITS.height,
       decimals: 1,
       value: d0.form.height,
       onInput: (v) => store.change('Height', (d) => setHeight(d, v)),
@@ -151,7 +127,7 @@ const section = {
     const width = numberField({
       label: 'Width',
       unit: 'mm',
-      ...limit(['width', 'form.width'], { min: 20, max: 600, step: 1 }),
+      ...LIMITS.width,
       decimals: 1,
       value: round1(footprintAt(d0).widthMm),
       onInput: (v) => store.change('Width', (d) => setWidth(d, v)),
@@ -211,7 +187,7 @@ const section = {
       height.set(d.form.height);
       width.set(round1(size.widthMm));
       depth.set(round1(size.depthMm));
-      depth.setLimits({ min: round1(size.widthMm * ratioLimits.min), max: round1(size.widthMm * ratioLimits.max) });
+      depth.setLimits({ min: round1(size.widthMm * LIMITS.depthRatio.min), max: round1(size.widthMm * LIMITS.depthRatio.max) });
       const locked = isLocked(state);
       depth.setDisabled(locked);
       if (lock.getAttribute('aria-pressed') !== String(locked)) {
