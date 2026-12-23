@@ -97,6 +97,7 @@ const NO_PATTERN_NOTE = 'This pot has no Pattern yet.';
 // What goes back through its control's own function when the Pattern stays, so it keeps its place (C45, #44).
 const REFITS = new Map([['form.height', setHeight], ['layers.layerHeightMm', setLayerHeight]]);
 const RANGE_ENDS = ['fromLayer', 'toLayer'];
+const RANGE_PATHS = ['pattern', 'pattern.fromLayer', 'pattern.toLayer'];
 // The parents that are null when off have no field of their own in the catalogue.
 const PARENT_LABELS = { pattern: 'Pattern', 'form.morph': 'Morph' };
 
@@ -545,6 +546,7 @@ function takeBack(current, target, wants, refit) {
   if (target.refit && made.pattern) Object.assign(made.pattern, target.refit);
   // The re-fit can have moved an end that the step itself left alone.
   const paths = new Map([...leafDiff(target.before, target.after), ...leafDiff(target.before, made)].map(({ path, was }) => [path, was]));
+  const relaid = [...REFITS.keys()].some((path) => !same(valueAt(target.before, path), valueAt(target.after, path)));
   const kept = [];
   const going = [];
   for (const [path, was] of paths) {
@@ -554,7 +556,10 @@ function takeBack(current, target, wants, refit) {
       going.push({ path, was });
       continue;
     }
-    if (!same(now, was) && !kept.includes(labelOf(path))) kept.push(labelOf(path));
+    // Named when the step set it, unless it is already back at what it was. After a step that moved
+    // the layers, a range on its old numbers is not: they are another place while the layers differ.
+    const isSame = same(now, was) && !(relaid && RANGE_PATHS.includes(path) && now !== null);
+    if (!isSame && !same(was, valueAt(target.after, path)) && !kept.includes(labelOf(path))) kept.push(labelOf(path));
   }
   const refits = refit ? going.filter((entry) => REFITS.has(entry.path) && finite(entry.was)) : [];
   for (const { path, was } of refits) REFITS.get(path)(back, was);

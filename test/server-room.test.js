@@ -490,6 +490,35 @@ test('undo of the layer height and the Pattern, in either order, leaves an end t
   s = set(s, ME, [{ path: 'pattern.fromLayer', value: 21 }, { path: 'pattern.toLayer', value: 60 }], 1_003_000).state;
   assert.deepEqual(ends(undo(s, 'layers', 1_004_000)), [11, 30, []]);
 });
+test('undo names the ends of the Pattern that a hand moved, the same in every order, and only those the step set (C69)', () => {
+  const step = (fromLayer, layerHeightMm) => {
+    const begin = change(start(), AI, { form: { height: 170 }, layers: { layerHeightMm: 5 }, pattern: { drawing: 'lib:knit@1', fromLayer, toLayer: 25 } }, 1_001_000, { done: true }).state;
+    return change(begin, AI, { layers: { layerHeightMm } }, 1_002_000, { done: true }).state;
+  };
+  const move = (s, end, value, now) => set(s, ME, [{ path: `pattern.${end}`, value }], now).state;
+  const undo = (s, part, now) => runOp(s, 'undoStep', { ...ME, step: 3, parts: [part] }, env(now));
+  // What each of the two undos names, with `between` done to the pot after the first.
+  const named = (s, order, between = (x) => x) => {
+    const first = undo(s, order[0], 1_004_000);
+    return [first.answer.kept, undo(between(first.state), order[1], 1_006_000).answer.kept];
+  };
+  const LP = ['layers', 'pattern'];
+  const PL = ['pattern', 'layers'];
+  // 10 mm layers leave a From on layer 1 there: the step set only To, so a From moved by hand is not named.
+  const foot = move(step(1, 10), 'fromLayer', 3, 1_003_000);
+  assert.deepEqual([named(foot, LP), named(foot, PL)], [[[], []], [[], []]]);
+  const later = (s) => move(s, 'fromLayer', 3, 1_005_000);
+  assert.deepEqual([named(step(1, 10), LP, later), named(step(1, 10), PL, later)], [[[], []], [[], []]]);
+  // A From and a To that the step did set: the one a hand moves between the undos is named, the other goes back.
+  const top = (s) => move(s, 'toLayer', 30, 1_005_000);
+  assert.deepEqual(named(step(10, 10), LP, top), [[], ['To']]);
+  // On exactly its old number, 10, in other layers: another place on the pot, so it is named too.
+  const same = move(step(10, 2.5), 'fromLayer', 10, 1_003_000);
+  assert.deepEqual([named(same, LP), named(same, PL)], [[[], ['From']], [['From'], []]]);
+  // After a step that left the layers alone its old number is its old place: it is back, and not named.
+  const range = move(change(step(10, 5.5), AI, { pattern: { fromLayer: 3 } }, 1_002_500, { done: true }).state, 'fromLayer', step(10, 5.5).design.pattern.fromLayer, 1_003_000);
+  assert.deepEqual(runOp(range, 'undoStep', { ...ME, step: 4, parts: ['pattern'] }, env(1_004_000)).answer.kept, []);
+});
 test('undo of a whole step, without parts, takes every part back and names them', () => {
   let s = start();
   const before = s.design;
