@@ -278,8 +278,9 @@ export function gridSampler(grid, width, height, wrapY) {
 }
 
 // Bumps along one line of a grid (as a closed loop when wrap): sign changes
-// around the line's middle, with a band so noise doesn't count.
-function bumpsAlong(grid, n, stride, base, wrap) {
+// around the line's middle, with a band so noise doesn't count. `share` is
+// how much of the line's depth there is.
+function bumpsAlong(grid, n, stride, base, wrap, share = 1) {
   let lo = Infinity;
   let hi = -Infinity;
   for (let i = 0; i < n; i++) {
@@ -287,7 +288,7 @@ function bumpsAlong(grid, n, stride, base, wrap) {
     if (v < lo) lo = v;
     if (v > hi) hi = v;
   }
-  if (hi - lo < 0.1) return 0;
+  if ((hi - lo) * share < 0.1) return 0;
   const mid = (hi + lo) / 2;
   const band = (hi - lo) / 4;
   const stateOf = (v) => (v > mid + band ? 1 : v < mid - band ? -1 : 0);
@@ -326,13 +327,18 @@ export function gridFeatures(grid, width, height) {
 }
 
 /**
- * Bumps per tile around in the rows gridSampler reads (without wrapY) from
- * height a up to height b, 0 at the bottom row and 1 at the top: the most in any.
+ * Bumps per tile around from height a up to height b, 0 at the bottom row and
+ * 1 at the top: the most in any row gridSampler reads there (without wrapY),
+ * each with the share of its depth it gives.
  */
 export function bumpsBetween(grid, width, height, a, b) {
   const rowAt = (y) => Math.min(Math.max((1 - y) * height - 0.5, 0), height - 1);
+  const top = rowAt(b);
+  const bottom = rowAt(a);
   let most = 0;
-  for (let r = Math.floor(rowAt(b)); r <= Math.ceil(rowAt(a)); r++) most = Math.max(most, bumpsAlong(grid, width, 1, r * width, true));
+  for (let r = Math.floor(top); r <= Math.ceil(bottom); r++) {
+    most = Math.max(most, bumpsAlong(grid, width, 1, r * width, true, 1 - Math.max(top - r, r - bottom, 0)));
+  }
   return most;
 }
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ISSUE, describeHeights, designChecks, heightRanges } from '../core/checks.js';
+import { ISSUE, describeHeights, heightRanges } from '../core/checks.js';
 import { defaultDesign, leanLimitDeg, normaliseDesign } from '../core/design.js';
 import { computePreview, computePrint } from '../core/engine.js';
 import { applyPatch } from '../core/patch.js';
@@ -175,9 +175,9 @@ function standardPot(knots) {
   return d;
 }
 
-/** A 100 mm pot of 30 mm radius with a zigzag of `points` nodes round it from 40 to 70 mm. */
-const zigzagPot = (patch, points) => withPattern(standardPot([[0, 30], [100, 30]]), TILES.zigzag,
-  { fromMm: 40, toMm: 70, density: { by: 'points', spacingMm: 8, points }, ...patch });
+/** A pot `r` mm in radius and 100 mm tall, with a zigzag of `points` nodes round it from 40 mm up. */
+const zigzagPot = (r, points, patch) => withPattern(standardPot([[0, r], [100, r]]), TILES.zigzag,
+  { fromMm: 40, toMm: 70, depthMm: 4, sits: 'inset', density: { by: 'points', spacingMm: 8, points }, ...patch });
 
 test('the end of the seam\'s ramp does not warn when a layer has more points (#59)', () => {
   // As found: the map is plain but for its lowest row, whose 16 bumps give every layer 128 points, not 64.
@@ -220,11 +220,20 @@ test('a Morph that needs many points at every height does not make the seam warn
     d.form.morph = { map: 'lib:lobes@1', strengthMm: 0.1, softnessMm: 0, repeats: 24, blend: 1 };
     assert.equal(warning(computePreview(d, { library }), 'finePattern'), undefined, preset.meta.name);
   }
-  // Blobs that pass at the 216 points they need would not at the plain outline's 214, which read the ramp alone.
-  const blobs = linearDesign([[0, 60], [100, 60]]);
-  Object.assign(blobs.layers, { beadWidthMm: 4, layerHeightMm: 2.5 });
-  blobs.form.morph = { map: 'lib:blobs@1', strengthMm: 8, softnessMm: 0, repeats: 9, blend: 1 };
-  assert.equal(warning(computePreview(blobs, { library }), 'finePattern'), undefined, 'blobs');
+  // Nor do deep lobes under a long ramp: they pass at the points they need, and the plain outline's would misread them.
+  const deep = linearDesign([[0, 50], [30, 62], [60, 49]]);
+  Object.assign(deep.layers, { beadWidthMm: 6, layerHeightMm: 4 });
+  Object.assign(deep.layers.seam, { rampPoints: 30, angleDeg: 81 });
+  deep.form.morph = { map: 'lib:lobes@1', strengthMm: 14, softnessMm: 0, repeats: 22, blend: 1 };
+  deep.base.layers = 0;
+  assert.equal(warning(computePreview(deep, { library }), 'finePattern'), undefined, 'deep lobes');
+  // Nor where a strong twist folds the ramp back once the lobes make it shorter: without them the pot passes.
+  const twisted = byName('Classic vase');
+  twisted.form.twist.degrees = -400;
+  for (const repeats of [4, 24]) {
+    twisted.form.morph = { map: 'lib:lobes@1', strengthMm: 0.1, softnessMm: 0, repeats, blend: 1 };
+    assert.equal(warning(computePreview(twisted, { library }), 'finePattern'), undefined, `twisted, ${repeats} lobes`);
+  }
   // Nor on top of a Pattern, where the ramp also leaves its last row.
   const pot = byName('Classic vase');
   setLayerPattern(pot, library.layerPatterns.find((entry) => entry.name === 'Knit'));
@@ -233,6 +242,17 @@ test('a Morph that needs many points at every height does not make the seam warn
     pot.form.morph = { map: 'lib:lobes@1', strengthMm: 0.5, softnessMm: 0, repeats, blend: 1 };
     assert.equal(warning(computePreview(pot, { library }), 'finePattern'), undefined, `Knit under ${repeats} lobes`);
   }
+});
+
+test('a busy row of a map counts at another height only as deep as it is there (#59)', () => {
+  // The layer at 55 mm lies on the middle of the plain top row. The row below has 16 bumps, and nothing to say there.
+  const pot = standardPot([[0, 40], [60, 40]]);
+  pot.form.plan = { footprint: 'rectangle', depthRatio: 1, cornerRounding: 0.1 };
+  assert.equal(warning(computePreview(pot, { library }), 'finePattern'), undefined);
+  const plain = '4'.repeat(32);
+  pot.assets = { ...pot.assets, 'map:row': { kind: 'levels', name: 'Row', rows: [plain, '90'.repeat(16), plain, plain, plain, plain] } };
+  pot.form.morph = { map: 'map:row', strengthMm: 0.5, softnessMm: 0, repeats: 1, blend: 1 };
+  assert.equal(warning(computePreview(pot, { library }), 'finePattern'), undefined);
 });
 
 test('a fold gets one answer at any number of points a layer, shallow or sharp (#59)', () => {
@@ -259,22 +279,24 @@ test('the seam, the rim and the last row of a Pattern get one answer at any numb
   const plain = () => 0;
   const folds = (count) => (across) => 4 * Math.abs(((count * across) % 1) - 0.5) - 1;
   const oneFold = (at) => (across) => 2 * Math.max(0, 1 - 50 * Math.abs(across - at)) - 1;
-  const pot = (r, degrees = 0, position = 'fixed') => {
-    const d = standardPot([[0, r], [100, r]]);
+  const cylinder24 = standardPot([[0, 24], [100, 24]]);
+  const twisted = (d, degrees, seam = {}) => {
     d.form.twist.degrees = degrees;
-    d.layers.seam.position = position;
+    Object.assign(d.layers.seam, seam);
     return d;
   };
-  const knobbly = { fromMm: 40, toMm: 90, depthMm: 4, sits: 'inset', density: { by: 'points', spacingMm: 8, points: 40 } };
-  const planter = byName('Square planter');
-  planter.form.twist.degrees = -360;
+  const twoWalls = zigzagPot(40, 24, { depthMm: 5 });
+  Object.assign(twoWalls.finish, { walls: 2, innerWall: 'smooth', wallSpacingMm: 7.2 });
   for (const [name, warns, d, strengthMm, wall, spiral] of [
-    ['a twist that folds the path back at the seam', true, planter, 0.5, plain, false],
-    ['a seam that moves on, so its step is part of the wall', true, pot(24, -270), 0.5, folds(8), false],
-    ['a fold where the last loop stops before its seam', true, pot(24), 2, oneFold(0.93), false],
-    ['a fold where the thinning bead has ended', true, pot(24, -360), 2, oneFold(0.98), true],
-    ['the last row of a Pattern', true, withPattern(pot(24), TILES.zigzag, knobbly), 1, plain, false],
-    ['the last row of a Pattern under a level rim', false, withPattern(pot(40, -180, 'hidden'), TILES.zigzag, knobbly), 0.5, folds(12), true],
+    ['a twist that folds the path back at the seam', true, twisted(byName('Square planter'), -360), 0.5, plain, false],
+    ['a ramp that runs back over itself, a line and no circle', false, twisted(standardPot([[0, 30], [100, 30]]), -270, { rampPoints: 2 }), 0.5, plain, true],
+    ['a seam that moves on, so its step is part of the wall', true, twisted(structuredClone(cylinder24), -270), 0.5, folds(8), false],
+    ['a fold where the last loop stops before its seam', true, cylinder24, 2, oneFold(0.93), false],
+    ['a fold where the thinning bead has ended', true, twisted(structuredClone(cylinder24), -360), 2, oneFold(0.98), true],
+    ['the last row of a Pattern', true, zigzagPot(24, 40, { toMm: 90 }), 1, plain, false],
+    ['the last row of a Pattern, tight only right after the seam', false, zigzagPot(30, 40), 0.5, plain, false],
+    ['the last row of a Pattern under a level rim', false, twisted(zigzagPot(40, 40, { toMm: 90 }), -180, { position: 'hidden' }), 0.5, folds(12), true],
+    ['an inner wall that a Pattern moves in', true, twoWalls, 2, folds(8), false],
   ]) {
     const [own, ...more] = [0, 32, 100].map((bumps) => fineLayers(drawnMorph(d, strengthMm, bumpyFoot(bumps, wall), spiral)));
     assert.equal(own.length > 0, warns, name);
@@ -282,59 +304,38 @@ test('the seam, the rim and the last row of a Pattern get one answer at any numb
   }
 });
 
-test('a wall with a Pattern on part of it gets one answer at any number of points a layer, and so does an inner wall (#59)', () => {
-  const pots = library.layerPatterns.map((entry) => {
-    const pot = byName('Classic vase');
-    setLayerPattern(pot, entry);
-    Object.assign(pot.pattern, { fromLayer: 10, toLayer: 22 });
-    return pot;
-  });
-  // Here the layer on top of the Pattern leaves its last row in a tight curve right after the seam.
-  pots.push(zigzagPot({ depthMm: 4, sits: 'inset' }, 40));
-  for (const [k, pot] of pots.entries()) {
-    for (const [walls, innerWall, spiral] of [[1, 'smooth', false], [2, 'smooth', false], [2, 'followPattern', true]]) {
-      Object.assign(pot.finish, { walls, innerWall });
-      const [own, ...more] = [0, 32, 100].map((bumps) => fineLayers(drawnMorph(pot, 0.5, bumpyFoot(bumps), spiral)));
-      const name = `${library.layerPatterns[k]?.name ?? 'Zigzag'}, ${walls} walls, ${innerWall}`;
-      for (const answer of more) assert.deepEqual(answer, own, name);
+test('the beads at a tight fold are flagged, and no others, at any number of points a layer (#59)', () => {
+  // One fold halfway round, tight at its crest. A layer of its own has a bead every 5.6°.
+  const fold = (across) => 2 * Math.max(0, 1 - 50 * Math.abs(across - 0.5)) - 1;
+  for (const bumps of [0, 32, 100]) {
+    const r = drawnMorph(standardPot([[0, 24], [100, 24]]), 2, bumpyFoot(bumps, fold));
+    let flagged = 0;
+    for (let p = r.layerStarts[Math.ceil((r.layerStarts.length - 1) / 4)]; p < r.pointCount; p++) {
+      if (!(r.issues[p] & ISSUE.finePattern)) continue;
+      flagged++;
+      const degrees = (Math.atan2(r.positions[3 * p + 1], -r.positions[3 * p]) * 180) / Math.PI;
+      assert.ok(Math.abs(degrees) < 4, `${bumps} bumps: a bead ${degrees.toFixed(1)}° from the crest`);
     }
+    assert.ok(flagged > 0, `${bumps} bumps`);
   }
 });
 
 test('an inner wall that follows the Pattern is read as the Pattern is (#59)', () => {
-  // Soften rounds the nodes, and the points between them are not corners.
+  // Soften rounds the nodes and lays more points between them than the plain wall needs: those are not corners.
   for (const spiral of [false, true]) {
-    const pot = zigzagPot({ depthMm: 4, sits: 'offset', softenCells: 0.25 }, 20);
+    const pot = zigzagPot(30, 36, { sits: 'offset', softenCells: 0.5 });
     Object.assign(pot.finish, { walls: 2, innerWall: 'followPattern' });
     assert.equal(warning(computePrint(spiral ? spiralEnds(pot) : pot, { library }), 'finePattern'), undefined);
   }
 });
 
-test('a layer that climbs the whole lap is read at the heights its path has (#59)', () => {
-  // Blobs change from height to height: read only where the layer ends, the wall would miss some tight curves.
-  const pot = spiralEnds(standardPot([[0, 40], [110, 40]]));
-  pot.form.morph = { map: 'lib:blobs@1', strengthMm: 8, softnessMm: 0, repeats: 15, blend: 1 };
-  const tp = buildToolpath(pot, library);
-  designChecks(tp, pot, defaultPrinter());
-  let tight = 0;
-  for (let p = 1; p < tp.pointCount - 1; p++) {
-    const three = [p - 1, p, p + 1];
-    if (tp.layerOf[p - 1] !== tp.layerOf[p + 1] || three.some((q) => tp.kinds[q] !== KIND.outer)) continue;
-    const [a, b, c] = three.map((q) => tp.path.subarray(3 * q, 3 * q + 3));
-    if (Math.abs(a[2] - b[2]) > 1e-9 || Math.abs(b[2] - c[2]) > 1e-9) continue;
-    const cross = Math.abs((a[0] - b[0]) * (c[1] - b[1]) - (a[1] - b[1]) * (c[0] - b[0]));
-    const radius = (Math.hypot(a[0] - b[0], a[1] - b[1]) * Math.hypot(c[0] - b[0], c[1] - b[1]) * Math.hypot(c[0] - a[0], c[1] - a[1])) / (2 * cross);
-    if (radius > 3.99) continue;
-    tight++;
-    assert.ok(tp.issues[p] & ISSUE.finePattern, `layer ${tp.layerOf[p]}, a circle of ${radius.toFixed(2)} mm`);
-  }
-  assert.ok(tight > 500, `${tight} tight curves`);
+test('a layer that climbs the whole lap is read at the heights it passes (#59)', () => {
   // One row of bumps, between 11 and 17 mm: the lap from 10 to 20 mm meets them, though the wall is plain at both.
-  const thick = standardPot([[0, 40], [100, 40]]);
-  Object.assign(thick.layers, { beadWidthMm: 16, layerHeightMm: 10 });
-  thick.base.layers = 0;
-  const band = drawnMorph(thick, 0.5, (across, up) => (up > 0.13 && up < 0.15 ? Math.sign(Math.sin(2 * Math.PI * 64 * across)) : 0), true);
-  assert.match(warning(band, 'finePattern').message, / at 20 mm$/);
+  const pot = standardPot([[0, 40], [100, 40]]);
+  Object.assign(pot.layers, { beadWidthMm: 16, layerHeightMm: 10 });
+  pot.base.layers = 0;
+  const band = (across, up) => (up > 0.13 && up < 0.15 ? Math.sign(Math.sin(2 * Math.PI * 64 * across)) : 0);
+  assert.match(warning(drawnMorph(pot, 0.5, band, true), 'finePattern').message, / at 20 mm$/);
 });
 
 test('ripples finer than a quarter bead still warn (#59)', () => {

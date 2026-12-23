@@ -1644,9 +1644,10 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   // they make any corner a smaller circle, and the seam's ramp, some points
   // long, a sharper corner where the wall leans. So such a loop is read as the
   // path would be without them, and the same wall gets the same answer at any
-  // number of points a layer: with the plain outline's points, its ramp
-  // included. Where the Morph needs more at the heights the lap passes, those
-  // read the ramp alone, and the lap is read level with the points it needs.
+  // number of points a layer:
+  //   - with the plain outline's points, as outerLoop would lay them;
+  //   - where the Morph needs more at the heights the lap passes, level with
+  //     those, and the ramp alone on the plain outline, without the Morph.
   function readLoop(loop) {
     const { i, kind, n, climb } = loop;
     const zTop = (i + 1) * h;
@@ -1654,49 +1655,42 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     const [from, to] = climb ? [climb(0, 1), climb(1, 1)] : [layerZ[i], layerZ[i]];
     const plain = Math.min(pointsNeeded(m, zTop, 0), n);
     const own = Math.min(pointsNeeded(m, zTop, m.morph?.bumpsAt?.(from, to)), n);
-    // With no point to spare markCurvature (core/checks.js) reads the path.
+    // With no point to spare markCurvature (core/checks.js) reads the path. An inner loop has no ramp.
     if (n === (kind === KIND.outer ? plain : own)) return;
     curvesRead[i] |= kind;
     if (kind === KIND.outer) readCurves(loop, plain, { ramped: true, lap: own === plain });
-    // An inner loop has no ramp.
     if (kind === KIND.inner || own > plain) readCurves(loop, own, { ramped: false, lap: true });
   }
 
   // Flags where a loop laid with `points` a turn curves tighter than
   // rules.curveRatio of a bead width in radius: the circle through three of
-  // its points next to each other. It has the seam's ramp (`ramped`) or is
-  // level, and is read all the way round (`lap`) or only where the ramp is in
-  // the circle. A tight circle flags the points of the path nearest to its
-  // middle.
+  // its points next to each other. `ramped` or level, all the way round (`lap`)
+  // or, without the Morph, only where the ramp is in the circle. A tight circle
+  // flags the points of the path nearest to its middle.
   function readCurves({ i, kind, start, u0, span, n, climb, blend, layerMinD, above }, points, { ramped, lap }) {
-    const count = Math.max(1, Math.round(n * span));
     const places = Math.max(1, Math.round(points * span));
+    const count = Math.max(1, Math.round(n * span));
     const step = count / places;
     const rampSteps = rampStepsOf(points);
-    const pathRamp = rampStepsOf(n);
-    // What Planar's last loop leaves out before its seam (stopShort).
-    let short = start + count < buf.n ? 0 : TOP_STOP_BEADS * w;
     // The loop's start counts, as for markCurvature, when a bead of this wall
     // and layer leads to it (stepOnto); else it is where the layer below ends.
     const first = ramped && buf.kinds[start] === kind && buf.layer[start] === i ? 0 : 1;
+    // What Planar's last loop leaves out before its seam (stopShort).
+    let short = start + count < buf.n ? 0 : TOP_STOP_BEADS * w;
     let laid = 0;
     let ax = 0, ay = 0, bx = 0, by = 0;
     for (let j = places; j >= first; j--) {
       const u = u0 + (span * j) / places;
       const ramp = ramped ? Math.min(j / rampSteps, 1) : 1;
       const z = climb ? climb(j / places, ramp) : layerZ[i];
-      const q = start + j * step;
-      let x, y;
-      if (ramp === 1 && j * step >= pathRamp && q < buf.n && Number.isInteger(q) && Math.abs(buf.xyz[3 * q + 2] - z) < 1e-9) {
-        // The path has a point there, past its own ramp.
-        x = buf.xyz[3 * q];
-        y = buf.xyz[3 * q + 1];
-      } else if (kind === KIND.inner) {
-        innerPoint(i, u, layerMinD, z, above);
-        [x, y] = [ix, iy];
-      } else {
-        wallPoint(u, z, false, i, blend ? 1 - ramp : 0);
-        [x, y] = [wx, wy];
+      if (kind === KIND.outer) wallPoint(u, z, false, i, blend ? 1 - ramp : 0);
+      else innerPoint(i, u, layerMinD, z, above);
+      let [x, y] = kind === KIND.outer ? [wx, wy] : [ix, iy];
+      if (!lap) {
+        // The Morph pushes along the radius, by the outline's share of it at u.
+        plan.unitPoint(u, unit);
+        const outline = 1 - (m.morphAt(z, u) * Math.sqrt(unit[0] * unit[0] + unit[1] * unit[1])) / Math.sqrt(x * x + y * y);
+        [x, y] = [x * outline, y * outline];
       }
       if (short > 0 && j < places) short -= Math.sqrt((x - bx) * (x - bx) + (y - by) * (y - by));
       if (short <= 0) laid++;
@@ -1706,10 +1700,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
         cappedLayers[i] = 1;
         for (let p = Math.ceil((j + 0.5) * step); p < (j + 1.5) * step; p++) buf.issues[start + p] |= ISSUE.finePattern;
       }
-      ax = bx;
-      ay = by;
-      bx = x;
-      by = y;
+      [ax, ay, bx, by] = [bx, by, x, y];
     }
   }
 

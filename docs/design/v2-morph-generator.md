@@ -4,7 +4,7 @@
 - **Status:** Decided with the owner in a brainstorm on 2026-12-21, on GitHub issue #22: D141–D153 in [`v2-design-brainstorm.md`](v2-design-brainstorm.md) §3. Not built. This is the input for a build.
 - **Builds on:** the Morph (D23, [`v2-design-brainstorm.md`](v2-design-brainstorm.md) §9.6), Facets (D69, [`v2-recreate-vases.md`](v2-recreate-vases.md) §3), a map of your own (D116), the phone dock ([`v2-mobile-stage.md`](v2-mobile-stage.md), M3–M6), co-design (D88–D100, C79) and the AI's limits (D110).
 - **Research:** [Morph forms for 3D-printed clay pots](../research/morph-forms.md). It covers the starting points, what prints on an 8 mm bead, and the forms that need a map of your own. Its numbers come from the app's own checks run on a stand-in for §4.5.
-- **Issues:** #59 was a bug: the end of the seam's ramp warned when a layer has more points. It was fixed before this build, on 2026-12-23 (§9). #60 is the levels editor (D151).
+- **Issues:** #59 is a bug on `main`: the end of the seam's ramp warns when a layer has more points. It is fixed before this build or with it (§9). #60 is the levels editor (D151).
 - **My calls:** MG1–MG5 (§13), for the owner to check.
 - **Code:** paths are relative to the repository root.
 
@@ -327,7 +327,7 @@ An example change, spiral pumpkin lobes that stop short of a round rim:
 - **Too fine for the layers** (D153). A Morph also warns as the Morph where a wave up is shorter than four layers, or a bump spans less than two layers up the pot. This is V5's two layers a bump, which went with the Detailed morph (D63). The warning shows at the first layer where it happens. Before this, no check caught it: Up 12 over the Petal bowl makes a wave every 7.5 mm, a layer and a half.
 - **The lean check** already reads the wall with the Morph, before the Pattern (D101), so a Morph that changes too fast from one layer to the next warns "Leans past 50°". The generator changes nothing there.
 - **A tap on a starting point** raises no warning on the Classic vase at its own Strength (§6). The builder measures it on the eight presets, lists those that warn, and compares the list with §6's table.
-- **The seam (#59).** The end of the seam's ramp warned once a layer had more points: a small corner, read on points closer together, makes a circle under half a bead. The generator raises the points far more often (Round up to 48). Fixed on 2026-12-23, before this build: a layer with points to spare is read as the path would be without them (`readLoop` in `core/toolpath.js`). A Morph whose bumps differ from height to height says how many there are at each (`bumpsAt` in `core/morph.js`).
+- **The seam (#59).** On `main` today, the end of the seam's ramp warns once a layer has more points: a small corner, read on points closer together, makes a circle under half a bead. The generator raises the points far more often (Round up to 48), so #59 is fixed before this build or with it.
 
 ## 10. Left out, and later
 
@@ -377,7 +377,7 @@ An example change, spiral pumpkin lobes that stop short of a round rim:
 - `core/numbers.js`: `numbers.morph`, and `numbers.morphMap` over the range.
 - `core/guide.js`: the Morphs section, the starts, `GUIDE_VERSION`.
 - `core/checks.js`: the curvature warning's three causes, and a Morph too fine for the layers.
-- `core/toolpath.js`: `pointsNeeded`.
+- `core/toolpath.js`: `pointsNeeded`, and #59's seam.
 - `ui/sections/morph.js`: the list and the kinds' numbers.
 - `ui/dock-tools.js`, `ui/dock.js`: the Morph row.
 - `render/gizmos.js`: the bracket.
