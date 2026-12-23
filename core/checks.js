@@ -105,20 +105,20 @@ function flaggedLayers(tp, bit, alsoLayers = null) {
   return any ? flagged : null;
 }
 
-/** Whether the circle through a, b and c, places in plan, has a radius under `limit`. */
+/** Whether the circle through a, b and c, places in plan, has a radius under `limit`. None goes through three on a line. */
 export function curvesTight(ax, ay, bx, by, cx, cy, limit) {
   const cross = (ax - bx) * (cy - by) - (ay - by) * (cx - bx);
   const ab = (ax - bx) * (ax - bx) + (ay - by) * (ay - by);
   const bc = (cx - bx) * (cx - bx) + (cy - by) * (cy - by);
   const ac = (cx - ax) * (cx - ax) + (cy - ay) * (cy - ay);
-  return ab * bc * ac < 4 * limit * limit * cross * cross;
+  return Math.abs(cross) >= 1e-12 && ab * bc * ac < 4 * limit * limit * cross * cross;
 }
 
 // Bead-scale curvature (V6): the circle through each wall point and its two
 // neighbours must have a radius of at least rules.curveRatio of a bead width
-// (half a bead by default). Off the Pattern's layers readCurves
-// (core/toolpath.js) has read the loops while the path was laid (#59), so
-// they are skipped here. At a node of the Pattern the neighbours are the
+// (half a bead by default). A loop with points to spare is read while the
+// path is laid instead (readLoop in core/toolpath.js, #59).
+// At a node of the Pattern the neighbours are the
 // nodes either side: the wall runs straight from node to node by design
 // (D37), and the points the engine adds in between would otherwise turn every
 // node into a corner, by an amount that depends only on how many points there
@@ -135,14 +135,14 @@ function markCurvature(tp, limit) {
   };
   for (let p = 1; p < pointCount - 1; p++) {
     const k = kinds[p];
-    if (k !== OUTER && k !== INNER) continue;
+    if ((k !== OUTER && k !== INNER) || (tp.curvesRead[layerOf[p]] & k)) continue;
     let a = p - 1;
     let b = p + 1;
     if (nodes?.[p]) {
       a = nodeFrom(p, -1);
       b = nodeFrom(p, 1);
       if (a < 0 || b < 0) continue;
-    } else if (tp.curvesRead[layerOf[p]] & k) continue;
+    }
     if (kinds[a] !== k || kinds[b] !== k) continue;
     if (layerOf[a] !== layerOf[p] || layerOf[b] !== layerOf[p]) continue;
     const ax = path[3 * a] - path[3 * p];

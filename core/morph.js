@@ -29,7 +29,7 @@
 // any size.
 
 import { PI, TAU, dcos, derf, dexp, dsin, smoothstep } from './math.js';
-import { bumpsAlong, gridFeatures, gridSampler, preparedRaster } from './raster.js';
+import { bumpsBetween, gridFeatures, gridSampler, preparedRaster } from './raster.js';
 import { createProfile } from './profile.js';
 import { createPlan } from './plan.js';
 import { MAX_BITMAP_CELLS } from './patterns.js';
@@ -581,19 +581,15 @@ export function evaluateMorphMap(id, x, v) {
   return shape(x - Math.floor(x), vv);
 }
 
-// The bumps round the pot at a height, of a map `columns` wide and its push `at` (in mm: one under 0.1 mm is none).
-const bumpsOf = (at, columns, repeats) => (z) => repeats
-  * bumpsAlong(Float64Array.from({ length: columns }, (_, c) => at(z, (c + 0.5) / (columns * repeats))), columns, 1, 0, true);
-
 /**
  * The morph of a design, ready to evaluate, or null when it has none.
  * @param {object} design a normalised design
  * @param {{ images?: Map<string, object>, perimeterMm: number }} options perimeterMm at the widest radius
  * @returns {null | { amplitude: number, repeats: number, featuresAround: number, missingImage: boolean,
- *   at(z: number, u: number): number, facetAt?(z: number, u: number): number, bumpsAt?(z: number): number }}
- *   at() is the radial push in mm; Facets add facetAt(), the face at (z, u) (D71). A drawn map and an
- *   image, whose bumps differ from height to height, add bumpsAt(), those round the pot at z; repeats ×
- *   featuresAround is the most at any
+ *   at(z: number, u: number): number, facetAt?(z: number, u: number): number, bumpsAt?(a: number, b: number): number }}
+ *   at() is the radial push in mm; Facets add facetAt(), the face at (z, u) (D71). repeats × featuresAround
+ *   is the most bumps round the pot at any height; a drawn map and an image, whose heights differ, add
+ *   bumpsAt(), the most from height a up to height b
  */
 export function createMorph(design, { images, perimeterMm }) {
   const morph = design.form.morph;
@@ -650,11 +646,11 @@ export function createMorph(design, { images, perimeterMm }) {
       ? softenedLevels(asset.rows, grid, sigmaMm / Math.max(widestRoundMm(design), 1e-6), sigmaMm / H)
       : { values: grid.values, width: grid.columns, height: grid.rows };
     const sample = gridSampler(values, width, height, false);
-    // Once round from u = 0, up from the foot (v 0) to the rim (v 1, the top row).
-    const at = (z, u) => amplitude * sample(u, z / H);
     return {
       amplitude, repeats: 1, featuresAround: Math.max(1, gridFeatures(values, width, height).around), missingImage: false,
-      at, bumpsAt: bumpsOf(at, width, 1),
+      // Once round from u = 0, up from the foot (v 0) to the rim (v 1, the top row).
+      at: (z, u) => amplitude * sample(u, z / H),
+      bumpsAt: (a, b) => bumpsBetween(values, width, height, a / H, b / H),
     };
   }
   const hash = asset?.kind === 'image' ? asset.hash : String(morph.map).slice(4);
@@ -663,9 +659,9 @@ export function createMorph(design, { images, perimeterMm }) {
   const sigmaMm = morph.softnessMm / 2;
   const tileWidthMm = Math.max(perimeterMm / repeats, 1e-6);
   const image = preparedRaster(raster, (sigmaMm * raster.width) / tileWidthMm, (sigmaMm * raster.height) / H, false);
-  const at = (z, u) => amplitude * image.sample(repeats * u, z / H);
   return {
     amplitude, repeats, featuresAround: Math.max(1, image.features.around), missingImage: false,
-    at, bumpsAt: bumpsOf(at, raster.width, repeats),
+    at: (z, u) => amplitude * image.sample(repeats * u, z / H),
+    bumpsAt: (a, b) => repeats * bumpsBetween(image.grid, image.width, image.height, a / H, b / H),
   };
 }

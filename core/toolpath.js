@@ -713,9 +713,8 @@ function groove(m, i, centre, w) {
 
 // Points the outline and the Morph need on the layer up to zTop (lead
 // decision 5): a bead spacing of w/2 and at least 8 points per bump round,
-// before any clamp. The most bumps the Morph has at any height set every
-// layer's; with `bumps`, those at its own height, it is what the layer needs
-// itself (#59).
+// before any clamp. A layer gets them for the most bumps the Morph has at any
+// height; `bumps` gives another number, such as those at its own (#59).
 function pointsNeeded(m, zTop, bumps = m.morph ? m.morph.repeats * m.morph.featuresAround : 0) {
   const perimeter = (m.profile.at(zTop) + m.morphAmp) * m.plan.unitPerimeter;
   return Math.max(Math.ceil(perimeter / (m.w / 2)), MIN_POINTS_PER_LAYER, 8 * bumps);
@@ -725,19 +724,19 @@ function pointsNeeded(m, zTop, bumps = m.morph ? m.morph.repeats * m.morph.featu
  * Points around for the layer from zStart to zTop: pointsNeeded, then the
  * 64–1600 clamp, or the lower `cap` the point budget allows. In the
  * Pattern's range it is the same N·(k + 1) on every layer
- * (m.patternPoints), with fewer extra points k under a lower cap.
+ * (m.patternPoints), with fewer extra points k under a lower cap. `capped`
+ * is a layer whose own height needs more than it may have.
  * @returns {{ n: number, capped: boolean, simplified: boolean }}
  */
 export function pointsAround(m, zStart, zTop, cap = MAX_POINTS_PER_LAYER) {
-  const need = pointsNeeded(m, zTop);
-  const capped = need > MAX_POINTS_PER_LAYER;
+  const capped = pointsNeeded(m, zTop, m.morph?.bumpsAt?.(zTop, zTop)) > MAX_POINTS_PER_LAYER;
   if (m.pattern?.inRange(Math.round(zTop / m.h) - 1)) {
     const N = m.pattern.nodes;
     let n = m.patternPoints;
     if (n > cap) n = N <= cap ? N * Math.floor(cap / N) : cap;
     return { n, capped, simplified: n < m.patternPoints };
   }
-  const n = Math.min(need, MAX_POINTS_PER_LAYER);
+  const n = Math.min(pointsNeeded(m, zTop), MAX_POINTS_PER_LAYER);
   return { n: Math.min(n, cap), capped, simplified: n > cap };
 }
 
@@ -1099,7 +1098,8 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   const { h, w, layerCount: L, baseLayers: nb, profile, plan, rMin, stepLimit, supportLimit, pattern: lp } = m;
   const spacing = design.finish.wallSpacingMm;
   const innerWall = design.finish.innerWall;
-  const rampPoints = design.layers.seam.rampPoints;
+  // The points of the seam's ramp on a layer of n: at most half a lap (D67).
+  const rampStepsOf = (n) => Math.max(1, Math.min(design.layers.seam.rampPoints, Math.floor(n / 2)));
   const seams = seamPositions(m);
 
   // The point budget (MAX_TOOLPATH_POINTS): a cap on points per wall layer,
@@ -1127,12 +1127,11 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   const layerStarts = new Uint32Array(L + 1);
   const layerZ = new Float64Array(L);
   // 1 on a layer flagged finePattern while the path is laid: it would need
-  // more points than a layer may have, or its wall curves too tightly (readCurves).
+  // more points than a layer may have, or its wall curves too tightly (readLoop).
   const cappedLayers = new Uint8Array(L);
-  // For readCurves: the points each layer's own wall needs, the loops to
-  // read, and which it has read (KIND.outer, KIND.inner or both, as bits).
-  const ownPoints = Uint32Array.from({ length: L }, (_, i) => pointsNeeded(m, (i + 1) * h, m.morph?.bumpsAt?.((i + 1) * h)));
-  const wallLoops = [];
+  // The loops off the Pattern's layers, for readLoop, and which it has read
+  // on each layer (KIND.outer, KIND.inner or both, as bits).
+  const loops = [];
   const curvesRead = new Uint8Array(L);
   // 1 on a layer where the preview flags a run on beads of the print's it
   // does not lay (two walls' inner loop and connectors): see markBridges.
@@ -1204,7 +1203,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     // Pattern's range whole cells, so the climb ends on a node and Soften's
     // points between them come along; elsewhere the layer's own points.
     const rampCells = onGrid ? patternRampCells(m) : 0;
-    const rampSteps = Math.max(1, Math.min(rampPoints, Math.floor(n / 2)));
+    const rampSteps = rampStepsOf(n);
     const blend = changeRow && !!lp && (lp.inRange(i) || lp.inRange(i - 1));
     if (record) record.count = count + 1;
     let before = h;
@@ -1234,9 +1233,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
         buf.push(wx, wy, z, mean > 1e-9 ? kind : KIND.none, wIssue, i, wNode, mean);
       }
     }
-    // The layer on top of the Pattern leaves its last row over the ramp: with
-    // no more points than it needs, its path is read as the Pattern's is.
-    if (!onGrid && (!blend || ownPoints[i] < n)) wallLoops.push({ i, kind: KIND.outer, start: loopStart, u0, span, count, blend });
+    if (!lp?.inRange(i)) loops.push({ i, kind: KIND.outer, start: loopStart, u0, span, n, climb, blend });
   }
 
   // Bead support (D115): a bead of the Pattern's layers, or of the layer on
@@ -1642,48 +1639,72 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     if (run >= 0) flag();
   }
 
-  // Flags where a loop of the wall curves tighter than rules.curveRatio of a
-  // bead width in radius (V6), by the circle through three places next to each
-  // other. The Pattern's layers are left to markCurvature (core/checks.js):
-  // their points are the Pattern's own, whatever the Morph needs.
-  // The places are the points the layer's own wall needs, all at the height
-  // where the loop ends, so the same wall gets the same answer at any number
-  // of points a layer (#59). The path's own points would not do: a layer gets
-  // as many as the Morph needs at its busiest height. Closer together, they
-  // make a corner a smaller circle, and the seam's ramp, some points long, a
-  // sharper corner where the wall leans. On top of the Pattern, where the ramp
-  // leaves its last row (`blend`), the places are the points that ramp would
-  // have. A tight place flags the points of the path nearest to it.
-  function readCurves({ i, kind, start, u0, span, count, blend = false, layerMinD, above }) {
+  // The curve check of a loop with points to spare (V6, #59). A layer gets as
+  // many points as the Morph needs at its busiest height. Closer together,
+  // they make any corner a smaller circle, and the seam's ramp, some points
+  // long, a sharper corner where the wall leans. So such a loop is read as the
+  // path would be without them, and the same wall gets the same answer at any
+  // number of points a layer: with the plain outline's points, its ramp
+  // included. Where the Morph needs more at the heights the lap passes, those
+  // read the ramp alone, and the lap is read level with the points it needs.
+  function readLoop(loop) {
+    const { i, kind, n, climb } = loop;
+    const zTop = (i + 1) * h;
+    // Without its ramp the lap runs from here up to there: level, or climbing all the way (wallHeight).
+    const [from, to] = climb ? [climb(0, 1), climb(1, 1)] : [layerZ[i], layerZ[i]];
+    const plain = Math.min(pointsNeeded(m, zTop, 0), n);
+    const own = Math.min(pointsNeeded(m, zTop, m.morph?.bumpsAt?.(from, to)), n);
+    // With no point to spare markCurvature (core/checks.js) reads the path.
+    if (n === (kind === KIND.outer ? plain : own)) return;
     curvesRead[i] |= kind;
-    const own = Math.min(Math.max(Math.round(ownPoints[i] * span), 1), count);
-    const rampEnd = blend ? Math.max(1, Math.min(rampPoints, Math.floor(ownPoints[i] / 2))) : 0;
-    const zEnd = layerZ[i];
-    // Planar's last loop stops short of its seam (stopShort).
-    const laid = Math.min(count, buf.n - 1 - start) + 1e-9;
+    if (kind === KIND.outer) readCurves(loop, plain, { ramped: true, lap: own === plain });
+    // An inner loop has no ramp.
+    if (kind === KIND.inner || own > plain) readCurves(loop, own, { ramped: false, lap: true });
+  }
+
+  // Flags where a loop laid with `points` a turn curves tighter than
+  // rules.curveRatio of a bead width in radius: the circle through three of
+  // its points next to each other. It has the seam's ramp (`ramped`) or is
+  // level, and is read all the way round (`lap`) or only where the ramp is in
+  // the circle. A tight circle flags the points of the path nearest to its
+  // middle.
+  function readCurves({ i, kind, start, u0, span, n, climb, blend, layerMinD, above }, points, { ramped, lap }) {
+    const count = Math.max(1, Math.round(n * span));
+    const places = Math.max(1, Math.round(points * span));
+    const step = count / places;
+    const rampSteps = rampStepsOf(points);
+    const pathRamp = rampStepsOf(n);
+    // What Planar's last loop leaves out before its seam (stopShort).
+    let short = start + count < buf.n ? 0 : TOP_STOP_BEADS * w;
+    // The loop's start counts, as for markCurvature, when a bead of this wall
+    // and layer leads to it (stepOnto); else it is where the layer below ends.
+    const first = ramped && buf.kinds[start] === kind && buf.layer[start] === i ? 0 : 1;
+    let laid = 0;
     let ax = 0, ay = 0, bx = 0, by = 0;
-    for (let j = 0; (j * count) / own <= laid; j++) {
-      const q = start + (j * count) / own;
+    for (let j = places; j >= first; j--) {
+      const u = u0 + (span * j) / places;
+      const ramp = ramped ? Math.min(j / rampSteps, 1) : 1;
+      const z = climb ? climb(j / places, ramp) : layerZ[i];
+      const q = start + j * step;
       let x, y;
-      if (j >= rampEnd && Number.isInteger(q) && Math.abs(buf.xyz[3 * q + 2] - zEnd) < 1e-9) {
+      if (ramp === 1 && j * step >= pathRamp && q < buf.n && Number.isInteger(q) && Math.abs(buf.xyz[3 * q + 2] - z) < 1e-9) {
+        // The path has a point there, past its own ramp.
         x = buf.xyz[3 * q];
         y = buf.xyz[3 * q + 1];
+      } else if (kind === KIND.inner) {
+        innerPoint(i, u, layerMinD, z, above);
+        [x, y] = [ix, iy];
       } else {
-        // Between two points of the path, or on the ramp.
-        const u = u0 + (span * j) / own;
-        if (kind === KIND.inner) {
-          innerPoint(i, u, layerMinD, zEnd, above);
-          [x, y] = [ix, iy];
-        } else {
-          const ramp = j < rampEnd ? j / rampEnd : 1;
-          const climbs = ramp < 1 && (i < top || m.planar);
-          wallPoint(u, climbs ? wallHeight(m, i, j / own, ramp) : zEnd, false, i, 1 - ramp);
-          [x, y] = [wx, wy];
-        }
+        wallPoint(u, z, false, i, blend ? 1 - ramp : 0);
+        [x, y] = [wx, wy];
       }
-      if (j >= 2 && curvesTight(ax, ay, bx, by, x, y, design.rules.curveRatio * w)) {
+      if (short > 0 && j < places) short -= Math.sqrt((x - bx) * (x - bx) + (y - by) * (y - by));
+      if (short <= 0) laid++;
+      // Three beads, of which a thinning one (D113) may lack the last.
+      const beads = laid > 2 && buf.kinds[start + Math.floor((j + 1) * step) + 1] === kind;
+      if (beads && (lap || j < rampSteps) && curvesTight(ax, ay, bx, by, x, y, design.rules.curveRatio * w)) {
         cappedLayers[i] = 1;
-        for (let p = Math.ceil(((j - 1.5) * count) / own); p < ((j - 0.5) * count) / own; p++) buf.issues[start + p] |= ISSUE.finePattern;
+        for (let p = Math.ceil((j + 0.5) * step); p < (j + 1.5) * step; p++) buf.issues[start + p] |= ISSUE.finePattern;
       }
       ax = bx;
       ay = by;
@@ -1734,9 +1755,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   // Its bead is `height` high: the climb from the inner loop below (D113).
   function innerLoop(i, uS, n, layerMinD, firstKind, zTop, height = h) {
     const above = besideAbove(m, i);
-    // Beside the Pattern's layers too a loop may stand where the Pattern puts it.
-    const plain = !lp || (layerMinD === 0 && !above);
-    if (plain || (!lp.inRange(i) && ownPoints[i] < n)) wallLoops.push({ i, kind: KIND.inner, start: buf.n, u0: uS, span: 1, count: n, layerMinD, above });
+    if (!lp?.inRange(i)) loops.push({ i, kind: KIND.inner, start: buf.n, u0: uS, span: 1, n, layerMinD, above });
     for (let j = 0; j <= n; j++) {
       const u = uS + j / n;
       innerPoint(i, u, layerMinD, zTop, above);
@@ -2025,7 +2044,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   layerStarts[L] = buf.n;
   // Bead support on the Pattern's layers and the layer on top of them (D115).
   if (lp) markBridges();
-  wallLoops.forEach(readCurves);
+  loops.forEach(readLoop);
 
   const count = buf.n;
   return {
@@ -2045,7 +2064,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     /** Each layer's own top, (i + 1)·h: the height of every message, the G-code's ;Z: and {layer_z}. */
     layerTops: Float64Array.from(layerZ, (_, i) => (i + 1) * h),
     cappedLayers,
-    /** The loops readCurves has read on each layer: KIND.outer, KIND.inner or both, as bits. */
+    /** The loops readLoop has read on each layer: KIND.outer, KIND.inner or both, as bits. */
     curvesRead,
     /** 1 on a layer where the preview reads a flagged run over the print's inner loop or connectors, which it does not lay (D115). */
     unlaidSupport,

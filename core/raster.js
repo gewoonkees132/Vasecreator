@@ -277,12 +277,9 @@ export function gridSampler(grid, width, height, wrapY) {
   };
 }
 
-/**
- * Bumps along one line of a grid (as a closed loop when wrap): sign changes
- * around the line's middle, with a band so noise doesn't count. None when its
- * highest is within 0.1 of its lowest.
- */
-export function bumpsAlong(grid, n, stride, base, wrap) {
+// Bumps along one line of a grid (as a closed loop when wrap): sign changes
+// around the line's middle, with a band so noise doesn't count.
+function bumpsAlong(grid, n, stride, base, wrap) {
   let lo = Infinity;
   let hi = -Infinity;
   for (let i = 0; i < n; i++) {
@@ -328,12 +325,23 @@ export function gridFeatures(grid, width, height) {
   return { around, up };
 }
 
+/**
+ * Bumps per tile around in the rows gridSampler reads (without wrapY) from
+ * height a up to height b, 0 at the bottom row and 1 at the top: the most in any.
+ */
+export function bumpsBetween(grid, width, height, a, b) {
+  const rowAt = (y) => Math.min(Math.max((1 - y) * height - 0.5, 0), height - 1);
+  let most = 0;
+  for (let r = Math.floor(rowAt(b)); r <= Math.ceil(rowAt(a)); r++) most = Math.max(most, bumpsAlong(grid, width, 1, r * width, true));
+  return most;
+}
+
 // Prepared copies per raster and blur, so a drag reuses them.
 const prepared = new WeakMap();
 
 /**
  * A raster as −1…1 values blurred by (sigmaX, sigmaY) texels, cached per
- * raster object and blur. Returns { sample(x, y), features, width, height }.
+ * raster object and blur. Returns { sample(x, y), features, grid, width, height }.
  * @param {{ width: number, height: number, data: Uint8Array }} raster
  * @param {number} sigmaX
  * @param {number} sigmaY
