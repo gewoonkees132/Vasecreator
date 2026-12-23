@@ -152,7 +152,7 @@ export function normaliseDesignReport(json) {
       // A map of your own lives in assets (D116): without it there, the Morph has nothing to draw. When
       // it was there and refused, its own correction says why (review round 1), as a drawing's does (#52).
       const reason = parent === 'form.morph' && isOwnMap(whole?.map) ? ownMapMissing(json, whole.map)
-        : parent === 'pattern' && drawingRefused(json) ? `its drawing was refused; the correction at assets.${whole.drawing} says why`
+        : parent === 'pattern' && drawingRefused(json) ? 'its drawing was refused, so the Pattern went with it; the correction for Drawings, maps and images says why'
         : NULLABLE[parent];
       if (whole !== null) corrections.push({ path: parent, asked: whole, made: null, reason });
       continue;

@@ -644,7 +644,7 @@ test('a refused drawing under the Pattern\'s own id removes the Pattern through 
   assert.deepEqual(own.s.corrections, []);
   const b = await call(c, 'change_design', { room: a.s.room, changes: { assets: { 'user:tile': tile(['+-0', '0+']) } }, summary: 'Tile, wrong' });
   assert.equal(b.s.corrections.length, 2, JSON.stringify(b.s.corrections));
-  assert.ok(b.s.corrections.some((t) => /^Asked Pattern \{"drawing":"user:tile",.*\}, made nothing: its drawing was refused; the correction at assets\.user:tile says why$/.test(t)),
+  assert.ok(b.s.corrections.some((t) => /^Asked Pattern \{"drawing":"user:tile",.*\}, made nothing: its drawing was refused, so the Pattern went with it; the correction for Drawings, maps and images says why$/.test(t)),
     JSON.stringify(b.s.corrections));
   assert.deepEqual(b.s.applied, [{ part: 'pattern', lines: ['Pattern removed'] }]);
   assert.ok(!b.s.warnings.some((w) => w.id === 'missingPattern'), JSON.stringify(b.s.warnings));

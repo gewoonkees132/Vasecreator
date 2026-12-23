@@ -167,7 +167,7 @@ export const TOOLS = Object.freeze([
   {
     name: 'get_picture',
     title: 'See the pot',
-    description: 'Pictures of the pot, drawn by Vasecreator, so they need no browser: front, side (a quarter turn), top and three-quarter are the pot shaded, with rulers in mm to the outside of the clay; wall is the wall rolled out flat, dark in and light out, with the seam, so the whole Pattern and Morph show at once; pattern is the Pattern\'s drawing. Places that warn are in a strong colour and notes in a pale one, with a key; a pot with no warning and no note has no colour. pot is the person\'s own 3D view while they have the pot open (else the three-quarter view, and the answer says so). Ask for several at once with kinds.',
+    description: 'Pictures of the pot, drawn by Vasecreator, so they need no browser: front, side (a quarter turn), top and three-quarter are the pot shaded, with rulers in mm to the outside of the clay; wall is the wall rolled out flat, dark in and light out, with the seam, so the whole Pattern and Morph show at once; pattern is the Pattern\'s drawing. Places that warn are coloured, red for an error and orange for a warning, with a key that names them; a pot with no warning has no colour. pot is the person\'s own 3D view while they have the pot open (else the three-quarter view, and the answer says so). Ask for several at once with kinds.',
     inputSchema: {
       type: 'object',
       properties: {
