@@ -254,11 +254,6 @@ const stateIcon = (v) => {
 
 let session = null;
 
-/** The open session's handle (undo, redo, close, …), or null. Also ctx.editorHistory while open. */
-export function editorSession() {
-  return session;
-}
-
 /**
  * Opens the editor on a target (ui/pattern-actions.js openEditor).
  * @param {object} ctx  main.js's ctx
@@ -1091,7 +1086,6 @@ function createSession(ctx, target, mode, returnFocus) {
     canvas.setAttribute('aria-label', `${title.textContent} grid, ${C} by ${R}. Arrow keys move, Space ${tool() === 'paint' ? 'draws' : 'selects'}.`);
 
     for (const [v, b] of stateBtns) b.setAttribute('aria-checked', String(v === paintState));
-    const t = tool();
     for (const [k, b] of kindBtns) {
       const on = ph ? k === selectKind : k === deskKind;
       b.setAttribute('aria-checked', String(on));

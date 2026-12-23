@@ -4,7 +4,7 @@
 // itself only carries the reference { kind: 'image', name, hash, width, height }.
 
 import { rasterFromRGBA, hashRaster } from '../core/raster.js';
-import { saveImage, loadImage, cachedImage } from '../store/assets.js';
+import { saveImage, cachedImage } from '../store/assets.js';
 
 export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -13,15 +13,6 @@ export const MAX_SIDE = 512;
 /** The raster for a hash if this tab already has it, else null. */
 export function cachedRaster(hash) {
   return cachedImage(hash);
-}
-
-/**
- * The raster for a hash, from browser storage. Resolves null when the browser
- * doesn't have it (a design from another device, opened without its file).
- * @param {string} hash
- */
-export function getRaster(hash) {
-  return loadImage(hash).catch(() => null);
 }
 
 /** A plain-language reason the file can't be used, or '' when it can. */

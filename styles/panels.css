@@ -326,52 +326,7 @@
 .lock-btn { color: var(--c-text-2); }
 .lock-btn[aria-pressed="true"] { color: var(--c-primary-dark); }
 
-/* ---------- Surface: slots and swatches ---------- */
-
-.slot-row { display: flex; align-items: center; gap: var(--space-1); }
-.slot-card {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 6px 6px 6px;
-  border: 1px solid var(--c-input-border);
-  border-radius: var(--radius-ctl);
-  background: var(--c-input-bg);
-  text-align: left;
-  cursor: pointer;
-}
-.slot-card:hover { border-color: var(--c-primary-light); }
-.slot-card[aria-pressed="true"] { border-color: var(--c-accent); box-shadow: 0 0 0 1px var(--c-accent); }
-.slot-thumb { position: relative; flex: none; display: block; width: 34px; height: 34px; border-radius: 4px; background: var(--c-border); }
-.slot-letter {
-  position: absolute;
-  left: -4px;
-  top: -4px;
-  display: grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--c-primary-dark);
-  color: var(--c-surface);
-  font-size: 10px;
-  font-weight: 700;
-}
-.slot-card.is-none .slot-thumb {
-  background:
-    linear-gradient(to top right, transparent calc(50% - 1px), var(--c-input-border) calc(50% - 1px), var(--c-input-border) calc(50% + 1px), transparent calc(50% + 1px)),
-    var(--c-input-bg);
-  box-shadow: 0 0 0 1px var(--c-border);
-}
-.slot-swatch { display: block; border-radius: 4px; box-shadow: 0 0 0 1px var(--c-border); }
-.slot-text { display: flex; flex-direction: column; min-width: 0; }
-.slot-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.slot-sub { font-size: 11px; color: var(--c-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Narrow on desktop so "main pattern" fits the slot card; 44 px on touch below. */
-.swap-btn { width: 26px; }
-.swap-btn svg { width: 18px; height: 18px; }
+/* ---------- Swatches ---------- */
 
 .grid-label { margin-bottom: calc(var(--space-2) * -1); font-size: 12px; color: var(--c-text-2); }
 .swatch-grid {
@@ -594,7 +549,6 @@
   .tg-btn { width: 52px; height: 32px; border-radius: 16px; }
   .tg-knob { width: 26px; height: 26px; }
   .tg-btn[aria-checked="true"] .tg-knob { transform: translateX(20px); }
-  .slot-card { min-height: 52px; }
   .swatch-grid { grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); }
   .template-input { font-size: 16px; }
 }
@@ -696,11 +650,8 @@
 .steps--phone .sl > .nf-info { grid-column: 1 / -1; }
 
 /* Swatches on a phone: one row that scrolls sideways, the library, then My
-   patterns, then + Image (C35), under slot cards of 44 px, so the slot cards
-   and the swatches show together. Room on top for the delete dots. */
+   patterns, then + Image (C35). Room on top for the delete dots. */
 .swatch-strip { display: flex; flex-direction: column; gap: var(--space-3); }
-.steps--phone .slot-card { min-height: 44px; padding: 3px 6px; }
-.steps--phone .slot-thumb, .steps--phone .slot-swatch { width: 32px; height: 32px; }
 .steps--phone .swatch-strip {
   flex-direction: row;
   gap: var(--space-2);
@@ -795,7 +746,6 @@
 .mine-confirm-text { font-size: 13px; color: var(--c-text); }
 .mine-confirm-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .image-msg { color: var(--c-text); }
-.res-note { margin-top: calc(var(--space-1) * -1); }
 
 /* Save to My patterns (pattern studio D48): the name form opens in place,
    under the swatches (here), in the dock's adjuster or under the 2D
