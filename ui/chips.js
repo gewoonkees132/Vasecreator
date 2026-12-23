@@ -13,23 +13,11 @@ import { SIZE_AXES, fitOuterSize } from './size-fit.js';
 import { RULES, cardLayout, counted, ruleInfo, ruleLimits, setRule, shownRule } from './rules.js';
 import { attachPressLabel, labelIcon } from './press-label.js';
 import { cardClosed, cardOpened, onOtherCard } from './cards.js';
+import { el } from './el.js';
 
 const PHONE = '(max-width: 760px)';
 // A preview that never comes (a broken engine) mustn't keep a size edit open.
 const RESULT_WAIT_MS = 8000;
-
-function el(tag, props = {}, children = []) {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (k === 'class') node.className = v;
-    else if (k === 'text') node.textContent = v;
-    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
-    else if (v === true) node.setAttribute(k, '');
-    else if (v !== false && v != null) node.setAttribute(k, v);
-  }
-  for (const c of children) node.append(c);
-  return node;
-}
 
 /**
  * Findings worth listing: everything a check flagged, not the passes. Notes

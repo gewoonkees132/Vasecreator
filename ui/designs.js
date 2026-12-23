@@ -15,24 +15,12 @@ import { designLink } from '../store/link.js';
 import { shapeOnly } from './steps.js';
 import { labelIcon } from './press-label.js';
 import { createAsker } from './ask.js';
+import { el } from './el.js';
 
 const LS_NOTE = 'vc2.storageNoteDismissed';
 const FILE_SUFFIX = '.vasecreator.json';
 const NAME_MAX = 80;
 // A design file is a few KB plus its images (ui/design-file.js caps those at 8 MB).
-
-function el(tag, props = {}, children = []) {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (k === 'class') node.className = v;
-    else if (k === 'text') node.textContent = v;
-    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
-    else if (v === true) node.setAttribute(k, '');
-    else if (v !== false && v != null) node.setAttribute(k, v);
-  }
-  for (const c of children) node.append(c);
-  return node;
-}
 
 // Designs compare without meta, like the store does.
 function sameDesign(a, b) {
