@@ -20,10 +20,11 @@ import { PROTOCOL_VERSION, QUIET_MS, applyFields, cleanFields, fieldsBetween } f
 /** @typedef {import('../core/fields.js').Part} Part */
 /** @typedef {import('../core/corrections.js').Correction} Correction */
 /** @typedef {{ kind: 'ai' | 'person' | 'guest', name?: string }} By */
+/** The ends of a Pattern's range that are still the step's, null for one another hand moved. @typedef {{ fromLayer: number | null, toLayer: number | null }} Ends */
 /**
  * @typedef {{ id: number, hand: string, by: By, kind: 'start' | 'burst' | 'undo', summary: string,
  *   firstSeq: number, lastSeq: number, startedAt: number, lastAt: number, open: boolean, undone: boolean,
- *   undoneParts?: Part[], refit?: { fromLayer: number | null, toLayer: number | null }, putBack?: { fromLayer: number, toLayer: number } | null, parts: Part[], lines: { part: Part | null, lines: string[] }[], corrections: KeptCorrection[],
+ *   undoneParts?: Part[], refit?: Ends | null, putBack?: Ends | null, parts: Part[], lines: { part: Part | null, lines: string[] }[], corrections: KeptCorrection[],
  *   before?: object, after?: object }} Step
  */
 /**
@@ -95,8 +96,7 @@ const POT_NOTE_OPEN = 'The 3D picture could not be made just now, so this is the
 const NO_PATTERN_NOTE = 'This pot has no Pattern yet.';
 // What goes back through its control's own function when the Pattern stays, so it keeps its place (C45, #44).
 const REFITS = new Map([['form.height', setHeight], ['layers.layerHeightMm', setLayerHeight]]);
-// Where a Pattern's range changes: with the whole Pattern, or an end of its own.
-const RANGE_PATHS = ['pattern', 'pattern.fromLayer', 'pattern.toLayer'];
+const RANGE_ENDS = ['fromLayer', 'toLayer'];
 // The parents that are null when off have no field of their own in the catalogue.
 const PARENT_LABELS = { pattern: 'Pattern', 'form.morph': 'Morph' };
 
@@ -534,10 +534,10 @@ function labelOf(path) {
 // hand set it since; that one stays and is named in `kept`. `wants` picks the paths. With
 // `refit`, a height or a layer height that goes back goes through setHeight or setLayerHeight
 // first, so a Pattern that stays keeps its place on the pot (C45, #44). The step remembers the
-// range that leaves as its own (null for an end another hand moved), so undoing the Pattern after
-// it finds it. A range already back at its layers from before the step stays on them, whether an
-// earlier undo of this step put it back or the step never changed its numbers (#76): no re-fit
-// moves it. One that another hand moved is that hand's, whatever its numbers.
+// ends that leaves as its own, so undoing the Pattern after it finds them. An end already back at
+// its layer from before the step goes to that layer, whether an earlier undo of this step put it
+// back or the step never changed the range's numbers (#76): no re-fit moves it. An end that
+// another hand moved is that hand's, whatever its number, and the other end is still the step's.
 function takeBack(current, target, wants, refit) {
   const back = cloneDesign(current);
   // The step's pot, with the range the undos of its other parts re-fitted.
@@ -547,7 +547,6 @@ function takeBack(current, target, wants, refit) {
   const paths = new Map([...leafDiff(target.before, target.after), ...leafDiff(target.before, made)].map(({ path, was }) => [path, was]));
   const kept = [];
   const going = [];
-  let moved = false;
   for (const [path, was] of paths) {
     if (!wants(path)) continue;
     const now = valueAt(current, path);
@@ -555,27 +554,30 @@ function takeBack(current, target, wants, refit) {
       going.push({ path, was });
       continue;
     }
-    if (RANGE_PATHS.includes(path)) moved = true;
     if (!same(now, was) && !kept.includes(labelOf(path))) kept.push(labelOf(path));
   }
   const refits = refit ? going.filter((entry) => REFITS.has(entry.path) && finite(entry.was)) : [];
   for (const { path, was } of refits) REFITS.get(path)(back, was);
   for (const { path, was } of going) setAt(back, path, structuredClone(was));
   const before = rangeOf(target.before.pattern);
-  const now = rangeOf(current.pattern);
   const after = rangeOf(target.after.pattern);
+  const now = rangeOf(current.pattern);
   const putBack = target.putBack === undefined && same(before, after) ? after : target.putBack;
-  const stands = putBack && back.pattern && same(now, putBack);
-  if (stands) Object.assign(back.pattern, before);
-  const isBack = stands || (wants('pattern') && !moved && before && same(rangeOf(back.pattern), before));
+  const own = (end) => same(now?.[end], made.pattern?.[end]);
+  const isBack = (end) => Boolean(before) && ((wants('pattern') && own(end)) || (finite(now?.[end]) && same(now[end], putBack?.[end])));
+  const range = back.pattern;
+  const crossed = () => range && range.fromLayer > range.toLayer;
+  const refitted = rangeOf(range);
+  for (const end of RANGE_ENDS) if (range && isBack(end)) range[end] = before[end];
+  // An end that would pass the one another hand moved stays where the re-fit put it, or stops at the hand's.
+  if (crossed()) Object.assign(range, refitted);
+  if (crossed()) range[isBack('fromLayer') ? 'fromLayer' : 'toLayer'] = range[isBack('fromLayer') ? 'toLayer' : 'fromLayer'];
   const design = normaliseDesign(back);
   // As it landed: a pot with fewer layers than before the step cuts it short.
   const landed = rangeOf(design.pattern);
-  target.putBack = isBack ? landed : null;
-  if (refits.length && landed) {
-    const own = (end) => (same(now?.[end], made.pattern?.[end]) ? landed[end] : null);
-    target.refit = { fromLayer: own('fromLayer'), toLayer: own('toLayer') };
-  }
+  const keep = (is) => landed && { fromLayer: is('fromLayer') ? landed.fromLayer : null, toLayer: is('toLayer') ? landed.toLayer : null };
+  target.putBack = keep(isBack);
+  if (refits.length) target.refit = keep(own);
   return { design, kept };
 }
 
