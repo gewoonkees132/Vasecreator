@@ -4,9 +4,9 @@
 // are one field, and so is each drawing. Both ends normalise what arrives;
 // neither trusts the other.
 
-import { cloneDesign, normaliseDesign } from './design.js';
+import { cloneDesign, isObject, normaliseDesign } from './design.js';
 import { fieldAt } from './fields.js';
-import { leafDiff, setAt } from './patch.js';
+import { SKIPPED_KEYS, keysOf, leafDiff, setAt } from './patch.js';
 
 /**
  * One field of a change. Without a `value` key the leaf is removed.
@@ -25,12 +25,9 @@ export const MAX_FIELDS = 400;
 const PATH_MAX = 120;
 /** No design lies deeper than five levels; a value past this is no part of one. */
 export const MAX_VALUE_DEPTH = 16;
-const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 // The parents that are null when off travel whole (leafDiff), and of meta only what a link keeps.
 const WHOLE = new Set(['pattern', 'form.morph', 'meta.name', 'meta.description']);
 const IMAGE = 'assets.img:';
-
-const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 // An uploaded image does not travel (C57), and meta's dates are each browser's own.
 function travels(path) {
@@ -47,11 +44,6 @@ export function fieldsBetween(before, after) {
   return leafDiff(before, after)
     .filter(({ path }) => travels(path))
     .map(({ path, made }) => (made === undefined ? { path } : { path, value: made }));
-}
-
-// An asset id may hold a dot, so what follows `assets.` is one key (as core/patch.js reads it).
-function keysOf(path) {
-  return path.startsWith('assets.') ? ['assets', path.slice('assets.'.length)] : path.split('.');
 }
 
 // Whether a path names something a change may set: a field of a part, by its
@@ -88,7 +80,7 @@ export function cleanFields(fields) {
   for (const field of fields) {
     if (!isObject(field) || typeof field.path !== 'string' || field.path.length > PATH_MAX) return null;
     const { path } = field;
-    if (keysOf(path).some((k) => BAD_KEYS.has(k)) || !known(path)) return null;
+    if (keysOf(path).some((k) => SKIPPED_KEYS.has(k)) || !known(path)) return null;
     if (!Object.hasOwn(field, 'value') || field.value === undefined) out.push({ path });
     else if (deeperThan(field.value, MAX_VALUE_DEPTH)) return null;
     else out.push({ path, value: field.value });

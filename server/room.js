@@ -6,11 +6,11 @@
 // it was. Every op also says what happened as events, which the room object
 // passes on to the browsers that have the pot open.
 
-import { cloneDesign, compactDesign, controlSize, normaliseDesign, setHeight, setLayerHeight } from '../core/design.js';
+import { cloneDesign, compactDesign, controlSize, isObject, normaliseDesign, setHeight, setLayerHeight } from '../core/design.js';
 import { correctionText, normaliseDesignReport } from '../core/corrections.js';
 import { changedParts, describeChange } from '../core/changes.js';
 import { computePreview } from '../core/engine.js';
-import { PARTS, PART_NAMES, fieldAt, partOf } from '../core/fields.js';
+import { PARTS, PART_NAMES, fieldAt, partOf, same } from '../core/fields.js';
 import { findDrawing } from '../core/layer-pattern.js';
 import { applyPatch, leafDiff, setAt, valueAt } from '../core/patch.js';
 import { potNumbers } from '../core/numbers.js';
@@ -100,16 +100,7 @@ const RANGE_PATHS = ['pattern', 'pattern.fromLayer', 'pattern.toLayer'];
 // The parents that are null when off have no field of their own in the catalogue.
 const PARENT_LABELS = { pattern: 'Pattern', 'form.morph': 'Morph' };
 
-const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
-
-// Equal, with numbers within 1e-9, as leafDiff compares: the clamps do arithmetic.
-function same(a, b) {
-  if (a === b || (finite(a) && finite(b) && Math.abs(a - b) <= 1e-9)) return true;
-  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every((k) => Object.hasOwn(b, k) && same(a[k], b[k]));
-}
 
 /**
  * Words an AI sends, as one plain line: line breaks become spaces, control and

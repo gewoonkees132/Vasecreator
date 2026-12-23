@@ -161,3 +161,23 @@ export function leafPaths(value, prefix = '') {
   walk(value, prefix, 0);
   return out;
 }
+
+/**
+ * Whether two values are equal, with numbers within 1e-9: the clamps and the rescaling of the points
+ * do arithmetic. Iterative, because what comes from outside can nest as deep as it likes.
+ */
+export function same(a, b) {
+  const todo = [[a, b]];
+  while (todo.length) {
+    const [x, y] = todo.pop();
+    if (x === y || (Number.isFinite(x) && Number.isFinite(y) && Math.abs(x - y) <= 1e-9)) continue;
+    if (Array.isArray(x) !== Array.isArray(y) || x === null || y === null || typeof x !== 'object' || typeof y !== 'object') return false;
+    const kx = Object.keys(x);
+    if (kx.length !== Object.keys(y).length) return false;
+    for (const k of kx) {
+      if (!Object.hasOwn(y, k)) return false;
+      todo.push([x[k], y[k]]);
+    }
+  }
+  return true;
+}

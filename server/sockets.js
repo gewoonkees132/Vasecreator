@@ -4,7 +4,7 @@
 // room stays as it was and answers nothing. Pure, so it runs under node --test;
 // the room object only passes texts through.
 
-import { DESIGN_VERSION } from '../core/design.js';
+import { DESIGN_VERSION, isObject } from '../core/design.js';
 import { PARTS } from '../core/fields.js';
 import { MAX_VALUE_DEPTH, cleanFields, deeperThan } from '../core/wire.js';
 import { PROTOCOL_VERSION } from './room.js';
@@ -53,7 +53,6 @@ const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 // The first twelve characters of any PNG's base64: its eight-byte signature and the start of IHDR's length.
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const count = (v) => Number.isInteger(v) && v >= 0;
 
 function isPng(base64) {

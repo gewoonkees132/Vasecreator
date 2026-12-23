@@ -155,17 +155,19 @@ export function cloneDesign(d) {
   return structuredClone(d);
 }
 
-const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+/** Whether a value is an object with fields: not null and not a list. */
+export const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-function num(value, fallback, limit, integer = false) {
-  let v = typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+/** A number from outside, else `fallback`: whole when `integer`, held in `limit` when there is one. */
+export function num(value, fallback, limit, integer = false) {
+  let v = Number.isFinite(value) ? value : fallback;
   if (integer) v = Math.round(v);
   if (limit) v = Math.min(Math.max(v, limit.min), limit.max);
   return v;
 }
 
-const finite = (v) => typeof v === 'number' && Number.isFinite(v);
-const pick = (value, options, fallback) => (options.includes(value) ? value : fallback);
+/** One of `options`, else `fallback`. */
+export const pick = (value, options, fallback) => (options.includes(value) ? value : fallback);
 
 /**
  * How far a layer may move sideways from the one below before it leans too
@@ -333,7 +335,7 @@ function normaliseMorph(input, assets) {
 function normaliseSlant(input, d, pattern) {
   const s = isObject(input) ? input : {};
   const of = (deg, cells) => {
-    if (finite(deg) || !finite(cells)) return num(deg, 0, LIMITS.slantDeg);
+    if (Number.isFinite(deg) || !Number.isFinite(cells)) return num(deg, 0, LIMITS.slantDeg);
     return slantDegreesOfCells({ ...d, pattern: { ...pattern, slant: { ...NO_SLANT } } }, cells);
   };
   return { degrees: of(s.degrees, s.cells), perFacet: s.perFacet === true, toDegrees: of(s.toDegrees, s.toCells) };
@@ -345,8 +347,8 @@ function normaliseSlant(input, d, pattern) {
 // change that names one layer keeps the other end as it was.
 function normaliseRange(input, d, fallback, old) {
   const { wall } = layerCounts(d);
-  const was = old && (finite(input.fromMm) || finite(input.toMm))
-    ? layersOfRange(d, finite(input.fromMm) ? input.fromMm : 0, finite(input.toMm) ? input.toMm : d.form.height)
+  const was = old && (Number.isFinite(input.fromMm) || Number.isFinite(input.toMm))
+    ? layersOfRange(d, Number.isFinite(input.fromMm) ? input.fromMm : 0, Number.isFinite(input.toMm) ? input.toMm : d.form.height)
     : fallback;
   const top = Math.max(wall, 1);
   let fromLayer = Math.min(num(input.fromLayer, was.fromLayer, LIMITS.fromLayer, true), top);

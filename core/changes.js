@@ -3,9 +3,9 @@
 // history step can say what an AI or a person did. Both compare leaf by leaf, so
 // they also work on a design that was never normalised.
 
-import { controlSize } from './design.js';
+import { controlSize, isObject } from './design.js';
 import { MORPH_MAPS } from './morph.js';
-import { FIELDS, PARTS, fieldAt, formatNumber, leafPaths, partOf, withUnit } from './fields.js';
+import { FIELDS, PARTS, fieldAt, formatNumber, leafPaths, partOf, same, withUnit } from './fields.js';
 
 export const MAX_LINES = 3;
 
@@ -16,17 +16,7 @@ const OPTIONAL = [
   { prefix: 'form.morph', part: 'shape', label: 'Morph' },
 ];
 
-const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 const lies = (path, prefix) => path === prefix || path.startsWith(`${prefix}.`);
-
-// Equal, with numbers within 1e-9: the clamps and the rescaling of the points do arithmetic.
-function same(a, b) {
-  if (a === b || (finite(a) && finite(b) && Math.abs(a - b) <= 1e-9)) return true;
-  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every((k) => Object.hasOwn(b, k) && same(a[k], b[k]));
-}
 
 // An asset id may hold a dot, so assets are read by key rather than by splitting the path.
 const valueAt = (design, path) => (path.startsWith('assets.')
@@ -69,7 +59,7 @@ function followsHeight(before, after) {
   const ha = valueAt(after, 'form.height');
   const kb = valueAt(before, KNOTS);
   const ka = valueAt(after, KNOTS);
-  if (!finite(hb) || !finite(ha) || hb === 0 || same(hb, ha) || !Array.isArray(kb) || !Array.isArray(ka) || kb.length !== ka.length) return false;
+  if (!Number.isFinite(hb) || !Number.isFinite(ha) || hb === 0 || same(hb, ha) || !Array.isArray(kb) || !Array.isArray(ka) || kb.length !== ka.length) return false;
   const ratio = ha / hb;
   return kb.every((k, i) => Math.abs(k?.r - ka[i]?.r) <= 1e-6 && Math.abs(k?.z * ratio - ka[i]?.z) <= 1e-6);
 }
@@ -92,10 +82,10 @@ function fieldLine(field, was, now) {
     return was === undefined ? `${label} ${show(now)}` : `${label} ${show(was)} → ${show(now)}`;
   }
   if (type === 'number' || type === 'integer') {
-    if (!finite(now)) return null; // gone on one side only: nothing to say about a number no longer there
+    if (!Number.isFinite(now)) return null; // gone on one side only: nothing to say about a number no longer there
     // A share the panel shows in % reads in % (W27): 0.3 is "30 %".
     const [scale, unit] = field.percent ? [100, '%'] : [1, field.unit];
-    return finite(was) ? `${label} ${formatNumber(was * scale)} → ${withUnit(now * scale, unit)}` : `${label} ${withUnit(now * scale, unit)}`;
+    return Number.isFinite(was) ? `${label} ${formatNumber(was * scale)} → ${withUnit(now * scale, unit)}` : `${label} ${withUnit(now * scale, unit)}`;
   }
   return null;
 }
