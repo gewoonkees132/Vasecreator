@@ -283,7 +283,7 @@ Warning = { id: string, severity: 'ok' | 'info' | 'warning' | 'error', bit: numb
 
 `designChecks` runs on every preview, and none of its checks blocks designing (design §11). `printChecks` runs in Print: its own checks come first, then the design warnings except `bed`. `canExport` is false while any check is an error. Messages give heights in mm, never layers: "Leans past 45° between 96 and 110 mm".
 
-More points a layer bring no `finePattern` by the seam or at a shallow corner (#59): a Morph with many bumps round puts the points closer together on every layer, also where the wall is plain. Where the circle through a point and its neighbours is too small, `curvesTight` in `core/checks.js` reads the wall there again, out to a quarter bead either way and without the seam's climb, which takes the path in or out where the wall leans.
+The same wall gets the same `finePattern` answer at any number of points a layer (#59). A layer gets as many as the Morph needs at its busiest height, so a plain one can have far more than it needs. Off the Pattern's layers `readCurves` in `core/toolpath.js` therefore reads the wall's curve while the path is laid, at the points the layer's own wall needs and without the seam's climb. On the Pattern's layers, whose points are the Pattern's own at any Morph, and on top of them where that layer has no more points than it needs, `markCurvature` in `core/checks.js` reads the path.
 
 ## Renderer
 

@@ -277,9 +277,12 @@ export function gridSampler(grid, width, height, wrapY) {
   };
 }
 
-// Bumps along one line of a grid (as a closed loop when wrap): sign changes
-// around the line's middle, with a band so noise doesn't count.
-function bumpsAlong(grid, n, stride, base, wrap) {
+/**
+ * Bumps along one line of a grid (as a closed loop when wrap): sign changes
+ * around the line's middle, with a band so noise doesn't count. None when its
+ * highest is within 0.1 of its lowest.
+ */
+export function bumpsAlong(grid, n, stride, base, wrap) {
   let lo = Infinity;
   let hi = -Infinity;
   for (let i = 0; i < n; i++) {

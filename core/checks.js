@@ -15,7 +15,6 @@
 export const ISSUE = Object.freeze({ overhang: 1, finePattern: 2, narrow: 4, bed: 8, support: 16, seam: 32 });
 
 import { leanLimitDeg } from './design.js';
-import { datan2 } from './math.js';
 
 // Layer kinds as numbers, to stay free of an import cycle with toolpath.js.
 const NONE = 0;
@@ -106,61 +105,20 @@ function flaggedLayers(tp, bit, alsoLayers = null) {
   return any ? flagged : null;
 }
 
-/**
- * Whether the wall itself curves tighter than a circle of radius `limit` at
- * path point p, where the circle through p and its neighbours does (#59). That
- * one also shrinks when a layer gets more points and the wall stays the same:
- * - At a corner it is as small as the points are near. So the path is read out
- *   to a quarter bead from p either way, however close its points are, and
- *   until there the limit shrinks with the distance, as the circle does. A
- *   ripple finer than the quarter bead still shows on the way out.
- * - On the seam's ramp the path climbs a layer over a few points, and where the
- *   wall leans that takes it in or out. So a point that is not at p's height is
- *   moved there, as far as the wall without its Pattern moves between the two.
- */
-function curvesTight(tp, p, limit) {
-  const { path, kinds, model: m } = tp;
-  const x = path[3 * p], y = path[3 * p + 1], z = path[3 * p + 2];
-  // Whether the circle through p and the places a and b, in plan from p, has a radius under r.
-  const under = ([ax, ay], [bx, by], r) => {
-    const cx = bx - ax, cy = by - ay, cross = ax * by - ay * bx;
-    return (ax * ax + ay * ay) * (bx * bx + by * by) * (cx * cx + cy * cy) < 4 * r * r * cross * cross;
-  };
-  const from = (q) => [path[3 * q] - x, path[3 * q + 1] - y];
-  if (!under(from(p - 1), from(p + 1), limit)) return false;
-  // Where the wall without its Pattern stands at p's place on the outline, at a height.
-  let u = null;
-  const wall = (height) => {
-    u ??= m.plan.uAtAngle(datan2(y, x) - m.twistPerMm * z);
-    const c = m.centrePoint(u, height);
-    return [(c.x * c.bare) / c.radius, (c.y * c.bare) / c.radius];
-  };
-  const level = (q) => {
-    const at = from(q);
-    if (path[3 * q + 2] === z) return at;
-    const here = wall(z), there = wall(path[3 * q + 2]);
-    return [at[0] + here[0] - there[0], at[1] + here[1] - there[1]];
-  };
-  const reach = m.w / 4;
-  const length = ([dx, dy]) => Math.sqrt(dx * dx + dy * dy);
-  let a = [0, 0], b = [0, 0], far = 0;
-  for (let j = 1; far < reach && kinds[p - j] === kinds[p] && kinds[p + j] === kinds[p]; j++) {
-    const nextA = level(p - j), nextB = level(p + j);
-    const next = (length(nextA) + length(nextB)) / 2;
-    // The last step stops at the quarter bead; neighbours further off than that are read where they are.
-    const share = j > 1 && next > reach ? (reach - far) / (next - far) : 1;
-    a = a.map((v, k) => v + share * (nextA[k] - v));
-    b = b.map((v, k) => v + share * (nextB[k] - v));
-    far = Math.min(next, reach);
-    if (under(a, b, (limit * far) / reach)) return true;
-  }
-  return false;
+/** Whether the circle through a, b and c, places in plan, has a radius under `limit`. */
+export function curvesTight(ax, ay, bx, by, cx, cy, limit) {
+  const cross = (ax - bx) * (cy - by) - (ay - by) * (cx - bx);
+  const ab = (ax - bx) * (ax - bx) + (ay - by) * (ay - by);
+  const bc = (cx - bx) * (cx - bx) + (cy - by) * (cy - by);
+  const ac = (cx - ax) * (cx - ax) + (cy - ay) * (cy - ay);
+  return ab * bc * ac < 4 * limit * limit * cross * cross;
 }
 
 // Bead-scale curvature (V6): the circle through each wall point and its two
 // neighbours must have a radius of at least rules.curveRatio of a bead width
-// (half a bead by default), and where it has not, the wall there must
-// (curvesTight). At a node of the Pattern the neighbours are the
+// (half a bead by default). Off the Pattern's layers readCurves
+// (core/toolpath.js) has read the loops while the path was laid (#59), so
+// they are skipped here. At a node of the Pattern the neighbours are the
 // nodes either side: the wall runs straight from node to node by design
 // (D37), and the points the engine adds in between would otherwise turn every
 // node into a corner, by an amount that depends only on how many points there
@@ -184,7 +142,7 @@ function markCurvature(tp, limit) {
       a = nodeFrom(p, -1);
       b = nodeFrom(p, 1);
       if (a < 0 || b < 0) continue;
-    } else if (!curvesTight(tp, p, limit)) continue;
+    } else if (tp.curvesRead[layerOf[p]] & k) continue;
     if (kinds[a] !== k || kinds[b] !== k) continue;
     if (layerOf[a] !== layerOf[p] || layerOf[b] !== layerOf[p]) continue;
     const ax = path[3 * a] - path[3 * p];

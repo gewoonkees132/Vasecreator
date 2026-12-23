@@ -143,7 +143,7 @@ const byName = (name) => normaliseDesign(presets.find((p) => p.meta.name === nam
 
 /**
  * The preview of a design with a Morph drawn as an image: `push(across, up)`, each 0 to 1, gives
- * −1 to 1. Its finest row sets the points of every layer: 8 a bump, 64 to 1600.
+ * −1 to 1. Its busiest height sets the points of every layer: 8 a bump, 64 to 1600.
  */
 function drawnMorph(design, strengthMm, push, spiral = false) {
   const width = 1000;
@@ -153,14 +153,27 @@ function drawnMorph(design, strengthMm, push, spiral = false) {
   const raster = { width, height, data };
   const hash = hashRaster(raster);
   const d = spiral ? spiralEnds(design) : structuredClone(design);
-  d.assets = { [`img:${hash}`]: { kind: 'image', name: 'Drawn', hash, width, height } };
+  d.assets = { ...(d.assets ?? {}), [`img:${hash}`]: { kind: 'image', name: 'Drawn', hash, width, height } };
   d.form.morph = { map: `img:${hash}`, strengthMm, softnessMm: 0, repeats: 1, blend: 1 };
   return computePreview(d, { library, images: new Map([[hash, raster]]) });
 }
 // Bumps round the foot alone, in the lowest eighth of the pot; `above` draws the wall over them.
 const bumpyFoot = (bumps, above = () => 0) => (across, up) => (up < 1 / 8 ? Math.sign(Math.sin(2 * Math.PI * bumps * across)) : above(across));
-// The heights over the foot that the fineness check flags.
-const fineAbove = (r) => flaggedHeights(r, ISSUE.finePattern).filter((z) => z > r.size.heightMm / 4);
+// The layers over the foot that the fineness check flags.
+function fineLayers(r) {
+  const layers = [];
+  for (let i = Math.ceil((r.layerStarts.length - 1) / 4); i + 1 < r.layerStarts.length; i++) {
+    if (r.issues.subarray(r.layerStarts[i], r.layerStarts[i + 1]).some((bits) => bits & ISSUE.finePattern)) layers.push(i);
+  }
+  return layers;
+}
+/** A straight pot with the standard 8 mm bead and 5 mm layer. */
+function standardPot(knots) {
+  const d = linearDesign(knots);
+  d.layers.beadWidthMm = 8;
+  d.layers.layerHeightMm = 5;
+  return d;
+}
 
 test('the end of the seam\'s ramp does not warn when a layer has more points (#59)', () => {
   // As found: the map is plain but for its lowest row, whose 16 bumps give every layer 128 points, not 64.
@@ -181,43 +194,61 @@ test('the end of the seam\'s ramp does not warn when a layer has more points (#5
   }
 });
 
-test('a wall that passes at its own points passes at 256 to 1600 a layer, with either seam (#59)', () => {
+test('a plain wall passes at 256 to 1600 points a layer, with either seam (#59)', () => {
   // Every preset, and a cone that leans 45°, where the climb takes the path out by half a bead a layer.
-  const cone = linearDesign([[0, 30], [60, 90]]);
-  assert.deepEqual(fineAbove(computePreview(cone, { library })), []);
-  for (const design of [...presets, cone]) {
+  for (const design of [...presets, linearDesign([[0, 30], [60, 90]])]) {
     for (const [bumps, points] of [[32, 256], [100, 800], [200, 1600]]) {
       for (const spiral of [false, true]) {
         const r = drawnMorph(design, 0.5, bumpyFoot(bumps), spiral);
         const name = `${design.meta.name}, ${points} points a layer${spiral ? ', Spiral ends' : ''}`;
         assert.equal(r.layerStarts[11] - r.layerStarts[10], points, name);
-        assert.deepEqual(fineAbove(r), [], name);
+        assert.deepEqual(fineLayers(r), [], name);
       }
     }
   }
 });
 
-test('a corner gets one answer at any number of points: a shallow one passes, a sharp one warns (#59)', () => {
-  // Eight folds round a cylinder, straight from crest to groove: they turn by about 15° at 1 mm and 75° at 6 mm.
-  const folds = (across) => 4 * Math.abs(((8 * across) % 1) - 0.5) - 1;
-  const pot = cylinder({ height: 60, radius: 40 });
-  pot.layers.beadWidthMm = 8;
-  pot.layers.layerHeightMm = 5;
-  for (const bumps of [0, 32, 100, 200]) {
-    assert.deepEqual(fineAbove(drawnMorph(pot, 1, bumpyFoot(bumps, folds))), [], `shallow, ${bumps} bumps at the foot`);
-    const sharp = fineAbove(drawnMorph(pot, 6, bumpyFoot(bumps, folds)));
-    assert.ok(new Set(sharp.map((z) => Math.round(z))).size >= 8, `sharp, ${bumps} bumps at the foot`);
+test('a Morph that needs many points at every height does not make the seam warn (#59)', () => {
+  // 24 lobes 0.1 mm in and out: 192 points a layer, and hardly a curve but the pot's own.
+  for (const preset of presets) {
+    const d = structuredClone(preset);
+    d.form.morph = { map: 'lib:lobes@1', strengthMm: 0.1, softnessMm: 0, repeats: 24, blend: 1 };
+    assert.equal(warning(computePreview(d, { library }), 'finePattern'), undefined, preset.meta.name);
   }
 });
 
-test('a ripple finer than a quarter bead still warns (#59)', () => {
-  // 190 ripples 2 mm long and 1 mm high: a quarter bead from a crest is the next crest.
-  const pot = cylinder({ height: 60, radius: 60 });
-  pot.layers.beadWidthMm = 8;
-  pot.layers.layerHeightMm = 5;
-  const r = drawnMorph(pot, 0.5, (across) => Math.sin(2 * Math.PI * 190 * across));
+test('a fold gets one answer at any number of points a layer, shallow or sharp (#59)', () => {
+  // Eight folds round a cylinder, straight from crest to groove: they turn by about 15° at 1 mm, 42° at 3 mm
+  // and 75° at 6 mm. A layer of its own has 64 points; the bumps at the foot make that 96 to 1600. The two
+  // seams put the points on the folds, and beside them.
+  const folds = (across) => 4 * Math.abs(((8 * across) % 1) - 0.5) - 1;
+  for (const angleDeg of [0, 10]) {
+    for (const strengthMm of [1, 2, 3, 4, 5, 6]) {
+      const pot = standardPot([[0, 40], [60, 40]]);
+      pot.layers.seam.angleDeg = angleDeg;
+      const [own, ...more] = [0, 12, 32, 100, 200].map((bumps) => fineLayers(drawnMorph(pot, strengthMm, bumpyFoot(bumps, folds))));
+      const name = `folds of ${strengthMm} mm, the seam at ${angleDeg}°`;
+      for (const answer of more) assert.deepEqual(answer, own, name);
+      assert.equal(own.length > 0, strengthMm >= 5, name);
+    }
+  }
+});
+
+test('a wall with a Pattern on part of it gets one answer at any number of points a layer, on top of the Pattern too (#59)', () => {
+  for (const entry of library.layerPatterns) {
+    const pot = byName('Classic vase');
+    setLayerPattern(pot, entry);
+    Object.assign(pot.pattern, { fromLayer: 10, toLayer: 22 });
+    const [own, ...more] = [0, 32, 100].map((bumps) => fineLayers(drawnMorph(pot, 0.5, bumpyFoot(bumps))));
+    for (const answer of more) assert.deepEqual(answer, own, entry.name);
+  }
+});
+
+test('ripples finer than a quarter bead still warn (#59)', () => {
+  // 190 round, 2 mm long and 1 mm high, on every layer.
+  const r = drawnMorph(standardPot([[0, 60], [60, 60]]), 0.5, (across) => Math.sin(2 * Math.PI * 190 * across));
   const flagged = flaggedHeights(r, ISSUE.finePattern);
-  assert.ok(flagged.length > r.pointCount / 3, `${flagged.length} of ${r.pointCount} points`);
+  assert.ok(flagged.length > r.pointCount / 2, `${flagged.length} of ${r.pointCount} points`);
 });
 
 // ---------- The seam (D121) ----------
