@@ -485,7 +485,7 @@ test('every answer with a pot carries the pot\'s own numbers, and its Pattern\'s
   assert.deepEqual(n.limits, { leanMm: 6, leanDeg: 50.2, radiusMinMm: 16, patternDepthMaxMm: 5.33, spacingMm: { min: 4, max: 24 } });
   assert.equal(n.grid.layers, 34);
   assert.ok(Math.abs(n.grid.cellMm.round - 8) < 0.2, String(n.grid.cellMm.round));
-  assert.match(n.grid.text, /^\d+ points round × 34 layers; one cell is [\d.]+ mm round × 5 mm high$/);
+  assert.match(n.grid.text, /^The whole wall at one point per bead width: \d+ points round × 34 wall layers; one cell is [\d.]+ mm round × 5 mm high$/);
   assert.equal(n.pattern, undefined);
   const b = await call(c, 'change_design', { room: a.s.room, changes: { pattern: { drawing: 'lib:knit@1' } }, summary: 'Knit' });
   const p = b.s.numbers.pattern;
@@ -495,7 +495,7 @@ test('every answer with a pot carries the pot\'s own numbers, and its Pattern\'s
   assert.deepEqual([p.pointsRound, p.layers, p.tilesRound, p.tileColumns, p.tileRows], [readout.nodes, readout.layers, readout.repeats, readout.columns, readout.rows]);
   assert.equal(p.cellMm.high, 5);
   assert.ok(p.cellMm.roundNarrowest <= p.cellMm.round && p.cellMm.round <= p.cellMm.roundWidest);
-  assert.match(p.text, /points round × \d+ layers; one cell is .* the tile \(\d+ × \d+ cells\) goes \d+ times round and [\d.]+ times up$/);
+  assert.match(p.text, /^Wall layers 3 to 32: \d+ points round × \d+ layers; one cell is .* the tile \(\d+ × \d+ cells\) goes \d+ times round and [\d.]+ times up, from its bottom row on layer 3, the last time cut short at layer 32$/);
   // Its range: wall layers 3 to 32, from where layer 3 starts to where layer 32 ends, as the app shows it (D125).
   assert.deepEqual([p.fromLayer, p.toLayer, p.fromMm, p.toMm], [3, 32, 10, 160]);
   // The numbers follow the bead: a 12 mm bead leans further and draws deeper.
@@ -505,12 +505,26 @@ test('every answer with a pot carries the pot\'s own numbers, and its Pattern\'s
   assert.equal(p.lessDeep, '');
 });
 
+// W45 and W46 of the words review: each grid says what it is, and the Pattern's where it lies and repeats.
+test('numbers.grid and numbers.pattern say what grid they are, and the last time up is cut short only when it is (W45, W46)', () => {
+  const d = normaliseDesign(presets.find((p) => p.meta.name === 'Classic vase'));
+  assert.equal(potNumbers(d, library).grid.text, 'The whole wall at one point per bead width: 36 points round × 34 wall layers; one cell is 8.03 mm round × 5 mm high');
+  d.pattern = normaliseDesign({ ...d, pattern: { drawing: 'lib:knit@1' } }).pattern;
+  assert.equal(potNumbers(d, library).pattern.text,
+    'Wall layers 3 to 32: 36 points round × 30 layers; one cell is 8.13 mm round on the average layer (5.31 to 10.83 mm) × 5 mm high; the tile (4 × 4 cells) goes 9 times round and 7.5 times up, from its bottom row on layer 3, the last time cut short at layer 32');
+  // Whole times up: nothing is cut short.
+  d.pattern.toLayer = 34;
+  const whole = potNumbers(d, library).pattern;
+  assert.equal(whole.tilesUp, 8);
+  assert.match(whole.text, /^Wall layers 3 to 34: 36 points round × 32 layers; one cell is [\d.]+ mm round on the average layer \([\d.]+ to [\d.]+ mm\) × 5 mm high; the tile \(4 × 4 cells\) goes 9 times round and 8 times up, from its bottom row on layer 3$/);
+});
+
 test('numbers.pattern says where a Pattern holds back on a slim wall, as the panel does (D114)', async () => {
   const c = ctx();
   const a = await call(c, 'start_design', { from: 'Bud vase' });
   const b = await call(c, 'change_design', { room: a.s.room, changes: { pattern: { drawing: 'lib:knit@1' } }, summary: 'Knit' });
   // Knit reaches 10.66 mm in; from 110 mm up the neck has less room than that above two bead widths.
-  assert.equal(b.s.numbers.pattern.lessDeep, 'Less deep at 110–200 mm');
+  assert.equal(b.s.numbers.pattern.lessDeep, 'Less deep at 110–200 mm, where the wall is too slim for this depth');
   const now = await call(c, 'get_design', { room: a.s.room });
   assert.equal(now.s.numbers.pattern.lessDeep, computePreview(normaliseDesign(now.s.design), { library }).pattern.lessDeep);
   // Nothing in the answer says the wall is too narrow: the Pattern held back instead.
@@ -586,9 +600,9 @@ test('a refused Morph map says why through change_design, and no Morph comes of 
     const changes = { assets: { 'map:m': { kind: 'levels', name: 'M', rows } }, form: { morph: { map: 'map:m' } } };
     const b = await call(c, 'change_design', { room: a.s.room, changes, summary: 'Mine' });
     assert.equal(b.s.corrections.length, 2, JSON.stringify(b.s.corrections));
-    const map = b.s.corrections.find((t) => t.startsWith('Asked Drawings, maps and images {"kind":"levels"'));
+    const map = b.s.corrections.find((t) => t.startsWith('Asked Drawings, maps and images map:m {"kind":"levels"'));
     assert.ok(map?.endsWith(`, made nothing: ${why}`), JSON.stringify(b.s.corrections));
-    assert.ok(b.s.corrections.some((t) => /^Asked Morph \{.*"map":"map:m".*\}, made nothing: its map was refused; the correction at assets\.map:m says why$/.test(t)),
+    assert.ok(b.s.corrections.some((t) => /^Asked Morph \{.*"map":"map:m".*\}, made nothing: its map was refused, so the Morph went with it; the correction for Drawings, maps and images says why$/.test(t)),
       JSON.stringify(b.s.corrections));
     assert.deepEqual(b.s.applied, []);
   }
@@ -612,7 +626,7 @@ test('a refused Morph map says why through change_design, and no Morph comes of 
   await call(c, 'change_design', { room: a.s.room, changes: { form: { morph: { map: 'map:band' } } }, summary: 'Band again' });
   const same = await call(c, 'change_design', { room: a.s.room, changes: { assets: { 'map:band': { ...band, rows: ['0123', '012'] } } }, summary: 'Band, wrong' });
   assert.equal(same.s.corrections.length, 2, JSON.stringify(same.s.corrections));
-  assert.ok(same.s.corrections.some((t) => /^Asked Morph \{.*"map":"map:band".*\}, made nothing: its map was refused; the correction at assets\.map:band says why$/.test(t)),
+  assert.ok(same.s.corrections.some((t) => /^Asked Morph \{.*"map":"map:band".*\}, made nothing: its map was refused, so the Morph went with it; the correction for Drawings, maps and images says why$/.test(t)),
     JSON.stringify(same.s.corrections));
   assert.deepEqual(same.s.applied, [{ part: 'shape', lines: ['Morph removed', 'Morph map removed'] }]);
   const gone = await call(c, 'get_design', { room: a.s.room });

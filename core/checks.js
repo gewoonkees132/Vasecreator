@@ -71,11 +71,11 @@ export function describeHeights(ranges, style = 'between') {
 
 /**
  * Where the hold-back keeps the Pattern less deep than it is set (D114), as
- * the panel and an AI read it: "Less deep at 120–160 mm", or '' where the
+ * heights: "at 120–160 mm" (the phone's Depth dial, W11), or '' where the
  * Pattern keeps its depth all the way.
  * @param {{ h: number, layerCount: number, pattern: object | null }} m the wall model (createWallModel)
  */
-export function lessDeepText(m) {
+export function lessDeepAt(m) {
   const lp = m.pattern;
   if (!lp) return '';
   const held = new Uint8Array(m.layerCount);
@@ -88,8 +88,11 @@ export function lessDeepText(m) {
   }
   if (!any) return '';
   const tops = Float64Array.from(held, (_, i) => (i + 1) * m.h);
-  return `Less deep ${describeHeights(heightRanges(held, tops), 'dash')}`;
+  return describeHeights(heightRanges(held, tops), 'dash');
 }
+
+/** The same as the panel and an AI read it (W4): "Less deep at 120–160 mm, where the wall is too slim for this depth", or ''. */
+export const lessDeepText = (at) => (at ? `Less deep ${at}, where the wall is too slim for this depth` : '');
 
 function flaggedLayers(tp, bit, alsoLayers = null) {
   const flagged = new Uint8Array(tp.layerZ.length);
@@ -111,9 +114,16 @@ function flaggedLayers(tp, bit, alsoLayers = null) {
 // nodes either side: the wall runs straight from node to node by design
 // (D37), and the points the engine adds in between would otherwise turn every
 // node into a corner, by an amount that depends only on how many points there
-// are.
+// are. Each place it flags is read again without the Pattern's push (W15,
+// W16): where that is wide enough the Pattern makes it too fine, else the
+// wall's own curve does (a Morph or a sharp corner), as on a layer with more
+// points than the most a layer has (capped). Returns the layers of each, or null.
 function markCurvature(tp, limit) {
-  const { path, kinds, layerOf, issues, pointCount, nodes } = tp;
+  const { path, kinds, layerOf, issues, pointCount, nodes, patternMm } = tp;
+  const pattern = new Uint8Array(tp.layerZ.length);
+  const curve = Uint8Array.from(tp.cappedLayers);
+  // Point q's x or y (k = 0, 1) without the Pattern, which pushes it along its radius.
+  const bare = (q, k) => path[3 * q + k] * (1 - patternMm[q] / Math.sqrt(path[3 * q] * path[3 * q] + path[3 * q + 1] * path[3 * q + 1]));
   // The next node from p in direction d on the same layer and wall, or −1.
   const nodeFrom = (p, d) => {
     for (let q = p + d; q >= 0 && q < pointCount; q += d) {
@@ -134,17 +144,22 @@ function markCurvature(tp, limit) {
     }
     if (kinds[a] !== k || kinds[b] !== k) continue;
     if (layerOf[a] !== layerOf[p] || layerOf[b] !== layerOf[p]) continue;
-    const ax = path[3 * a] - path[3 * p];
-    const ay = path[3 * a + 1] - path[3 * p + 1];
-    const bx = path[3 * b] - path[3 * p];
-    const by = path[3 * b + 1] - path[3 * p + 1];
-    const cross = Math.abs(ax * by - ay * bx);
-    if (cross < 1e-12) continue;
-    const cx = bx - ax;
-    const cy = by - ay;
-    const radius = Math.sqrt((ax * ax + ay * ay) * (bx * bx + by * by) * (cx * cx + cy * cy)) / (2 * cross);
-    if (radius < limit) issues[p] |= ISSUE.finePattern;
+    if (circleRadius(path[3 * a] - path[3 * p], path[3 * a + 1] - path[3 * p + 1], path[3 * b] - path[3 * p], path[3 * b + 1] - path[3 * p + 1]) >= limit) continue;
+    issues[p] |= ISSUE.finePattern;
+    const byPattern = patternMm && (patternMm[a] || patternMm[p] || patternMm[b])
+      && circleRadius(bare(a, 0) - bare(p, 0), bare(a, 1) - bare(p, 1), bare(b, 0) - bare(p, 0), bare(b, 1) - bare(p, 1)) >= limit;
+    (byPattern ? pattern : curve)[layerOf[p]] = 1;
   }
+  return { pattern: pattern.includes(1) ? pattern : null, curve: curve.includes(1) ? curve : null };
+}
+
+// The radius of the circle through a point and two more at (ax, ay) and (bx, by) from it; Infinity on a line.
+function circleRadius(ax, ay, bx, by) {
+  const cross = Math.abs(ax * by - ay * bx);
+  if (cross < 1e-12) return Infinity;
+  const cx = bx - ax;
+  const cy = by - ay;
+  return Math.sqrt((ax * ax + ay * ay) * (bx * bx + by * by) * (cx * cx + cy * cy)) / (2 * cross);
 }
 
 // The seam (D121): where each wall layer starts. A move without clay there
@@ -246,7 +261,7 @@ function markBed(tp, printer, w) {
 export function designChecks(tp, design, printer) {
   const { beadWidthMm: w, layerHeightMm: h } = design.layers;
   const { curveRatio } = design.rules;
-  markCurvature(tp, curveRatio * w);
+  const fine = markCurvature(tp, curveRatio * w);
   const offBed = markBed(tp, printer, w);
   const warnings = [];
 
@@ -270,16 +285,15 @@ export function designChecks(tp, design, printer) {
   if (support) {
     warnings.push({
       id: 'support', severity: 'warning', bit: ISSUE.support,
-      message: `Pattern bridges ${describeHeights(heightRanges(support, tp.layerTops))}`,
+      message: `Pattern bridges too far ${describeHeights(heightRanges(support, tp.layerTops))}`,
     });
   }
 
-  const fine = flaggedLayers(tp, ISSUE.finePattern);
-  if (fine) {
-    warnings.push({
-      id: 'finePattern', severity: 'warning', bit: ISSUE.finePattern,
-      message: `Pattern finer than the bead can print ${describeHeights(heightRanges(fine, tp.layerTops), 'dash')}`,
-    });
+  if (fine.pattern || fine.curve) {
+    const at = (layers) => describeHeights(heightRanges(layers, tp.layerTops), 'dash');
+    const pattern = fine.pattern && `Pattern too fine for the bead ${at(fine.pattern)}`;
+    const curve = fine.curve && `Curves too tight for the bead ${at(fine.curve)}`;
+    warnings.push({ id: 'finePattern', severity: 'warning', bit: ISSUE.finePattern, message: [pattern, curve].filter(Boolean).join(' · ') });
   }
 
   const narrow = flaggedLayers(tp, ISSUE.narrow);
@@ -310,10 +324,10 @@ export function designChecks(tp, design, printer) {
   }
 
   if (tp.model.missing.length) {
-    warnings.push({ id: 'missingPattern', severity: 'warning', bit: 0, message: "A pattern in this design isn't available, so it prints plain" });
+    warnings.push({ id: 'missingPattern', severity: 'warning', bit: 0, message: "The Pattern's drawing is missing, so the wall prints plain" });
   }
   if (tp.model.missingImages?.length) {
-    warnings.push({ id: 'missingImage', severity: 'warning', bit: 0, message: 'An image pattern is missing on this device' });
+    warnings.push({ id: 'missingImage', severity: 'warning', bit: 0, message: "The Morph's picture isn't on this device" });
   }
   return warnings;
 }

@@ -557,6 +557,7 @@ class PathBuffer {
     const layer = new Uint16Array(capacity);
     const height = new Float64Array(capacity);
     const node = this.withNodes ? new Uint8Array(capacity) : null;
+    const patternMm = this.withNodes ? new Float32Array(capacity) : null;
     if (this.xyz) {
       xyz.set(this.xyz.subarray(0, this.n * 3));
       kinds.set(this.kinds.subarray(0, this.n));
@@ -564,12 +565,14 @@ class PathBuffer {
       layer.set(this.layer.subarray(0, this.n));
       height.set(this.height.subarray(0, this.n));
       if (node) node.set(this.node.subarray(0, this.n));
+      if (patternMm) patternMm.set(this.patternMm.subarray(0, this.n));
     }
-    Object.assign(this, { xyz, kinds, issues, layer, height, node, capacity });
+    Object.assign(this, { xyz, kinds, issues, layer, height, node, patternMm, capacity });
   }
 
   // `height` is the bead's (D113): a full layer unless given, none without clay.
-  push(x, y, z, kind, issue, layer, node = 0, height = this.layerHeight) {
+  // `P` is the Pattern's push there, along the point's radius (W15, W16).
+  push(x, y, z, kind, issue, layer, node = 0, height = this.layerHeight, P = 0) {
     if (this.n === this.capacity) this.alloc(this.capacity * 2);
     const i = this.n++;
     this.xyz[3 * i] = x;
@@ -580,6 +583,7 @@ class PathBuffer {
     this.layer[i] = layer;
     this.height[i] = kind === KIND.none ? 0 : height;
     if (this.node) this.node[i] = node;
+    if (this.patternMm) this.patternMm[i] = P;
   }
 
   // True when (x, y, z) is where the path already is: no zero-length beads.
@@ -1140,7 +1144,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   // wx, wy, wIssue. The overhang check compares the walls without the
   // Pattern (#10); bead support is read on the printed path once a layer
   // is laid (markBridges, D115).
-  let wx = 0, wy = 0, wIssue = 0, wNode = 0;
+  let wx = 0, wy = 0, wIssue = 0, wNode = 0, wP = 0;
   const morphed = !!m.morph;
   function wallPoint(u, z, checkOverhang, i, below = 0) {
     const c = m.centrePoint(u, z, i, below);
@@ -1160,6 +1164,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     wy = c.y;
     wIssue = issue;
     wNode = isNode(i, u);
+    wP = c.P;
   }
 
   // Outline positions on the grid of n points per turn from u0 to u1, into
@@ -1220,11 +1225,11 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
         // Where the loop starts in the path: this point, or the one already there.
         loopStart = buf.at(wx, wy, z) ? buf.n - 1 : buf.n;
         if (loopStart < buf.n) continue;
-        buf.push(wx, wy, z, buf.n === 0 ? KIND.none : firstKind, wIssue, i, wNode);
+        buf.push(wx, wy, z, buf.n === 0 ? KIND.none : firstKind, wIssue, i, wNode, h, wP);
       } else {
         const mean = bead ? (before + here) / 2 : h;
         before = here;
-        buf.push(wx, wy, z, mean > 1e-9 ? kind : KIND.none, wIssue, i, wNode, mean);
+        buf.push(wx, wy, z, mean > 1e-9 ? kind : KIND.none, wIssue, i, wNode, mean, wP);
       }
     }
   }
@@ -1637,7 +1642,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   // connector out from the inner wall), nothing when it is already there.
   function stepOnto(i, u, z, kind, checkOverhang) {
     wallPoint(u, z, checkOverhang, i, 1);
-    if (buf.n > 0 && !buf.at(wx, wy, z)) buf.push(wx, wy, z, kind, wIssue, i, wNode);
+    if (buf.n > 0 && !buf.at(wx, wy, z)) buf.push(wx, wy, z, kind, wIssue, i, wNode, h, wP);
   }
 
   // Ends the path on its last point at least `length` mm along it before
@@ -1678,18 +1683,20 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
       const u = uS + j / n;
       innerPoint(i, u, layerMinD, zTop, above);
       const node = innerWall === 'smooth' ? 0 : isNode(i, u);
-      buf.push(ix, iy, zTop, j === 0 ? firstKind : KIND.inner, iIssue, i, node, j === 0 ? h : height);
+      buf.push(ix, iy, zTop, j === 0 ? firstKind : KIND.inner, iIssue, i, node, j === 0 ? h : height, iP);
     }
   }
   // One inner wall point of layer i at outline position u, into ix, iy,
   // iIssue: the inner loop's, and the one bead support reads under the
   // layer above in the preview (markBridges).
-  let ix = 0, iy = 0, iIssue = 0;
+  let ix = 0, iy = 0, iIssue = 0, iP = 0;
   function innerPoint(i, u, layerMinD, zTop, above) {
     plan.unitPoint(u, unit);
     const unitLength = Math.sqrt(unit[0] * unit[0] + unit[1] * unit[1]);
     let D = innerWall === 'smooth' ? layerMinD : m.displacement(zTop, u, i);
     if (above && innerWall !== 'smooth') D = Math.min(D, m.displacement(zTop, u, i + 1));
+    // The Pattern's push, a smooth wall's too: it pulls that in by its deepest groove (W15, W16).
+    iP = D;
     let base = profile.at(zTop);
     if (morphed) base = Math.max(base + m.morphAt(zTop, u), rMin);
     let radius = base * unitLength + D - spacing;
@@ -1973,6 +1980,8 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     layerOf: buf.layer.slice(0, count),
     /** 1 where a point is a node of the Pattern (D37), or null without one. */
     nodes: buf.node ? buf.node.slice(0, count) : null,
+    /** The Pattern's push at each point in mm, along its radius, or null without a Pattern: the fineness check reads the wall without it (W15, W16). */
+    patternMm: buf.patternMm ? buf.patternMm.slice(0, count) : null,
     /** The height of the bead ending at each point in mm (D113, D129): a layer, less on the growing and thinning bead or Planar's first ramp, 0 without clay. */
     heights: buf.height.slice(0, count),
     layerStarts,

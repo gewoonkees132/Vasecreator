@@ -13,7 +13,7 @@ import { LIMITS, leanLimitDeg } from '../core/design.js';
  * (the angle the rest share gives, #10).
  *
  * Bead support's finding is a warning since D115 (a note before, #11): its
- * line reads "Pattern bridges at …" where beads hang free for more than three
+ * line reads "Pattern bridges too far at …" where beads hang free for more than three
  * bead widths along the path, and it counts in the chip.
  */
 export const RULES = Object.freeze([
@@ -27,13 +27,13 @@ export const RULES = Object.freeze([
   },
   {
     id: 'support', warning: 'support', name: 'Bead support',
-    ok: 'The Pattern bridges nowhere',
-    fields: [{ key: 'supportRatio', label: 'Bridge from', unit: '%', scale: 100, decimals: 0, info: 'How far a bead of the Pattern may sit off the one below, of a bead width, before it hangs free; past three bead widths along the path it bridges' }],
+    ok: 'No bridge longer than three bead widths',
+    fields: [{ key: 'supportRatio', label: 'Hangs free from', unit: '%', scale: 100, decimals: 0, info: 'A bead of the Pattern this far off the one below, of a bead width, hangs free; hanging free for more than three bead widths along the path warns' }],
   },
   {
     id: 'fineness', warning: 'finePattern', name: 'Fineness',
-    ok: 'Nothing finer than the bead can print',
-    fields: [{ key: 'curveRatio', label: 'Tightest curve', unit: '%', scale: 100, decimals: 0, info: 'Its radius, of a bead width' }],
+    ok: 'No curve too tight for the bead',
+    fields: [{ key: 'curveRatio', label: 'Tightest curve', unit: '%', scale: 100, decimals: 0, info: 'The radius of the tightest curve the wall may have, of a bead width' }],
   },
 ]);
 

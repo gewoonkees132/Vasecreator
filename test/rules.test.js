@@ -51,7 +51,7 @@ test('a shown value writes back unscaled, clamped and whole where it must be', (
 });
 
 test('a note is listed but not counted as a warning', () => {
-  const found = [warn('overhang'), { id: 'support', severity: 'info', bit: 16, message: 'Pattern bridges at 8 mm' }, { id: 'bed', severity: 'error', bit: 8, message: 'x' }];
+  const found = [warn('overhang'), { id: 'support', severity: 'info', bit: 16, message: 'Pattern bridges too far at 8 mm' }, { id: 'bed', severity: 'error', bit: 8, message: 'x' }];
   assert.deepEqual(counted(found).map((w) => w.id), ['overhang', 'bed']);
   // It still sits under its rule in the card.
   assert.equal(cardLayout(found).list.find((e) => e.rule?.id === 'support').warning.severity, 'info');

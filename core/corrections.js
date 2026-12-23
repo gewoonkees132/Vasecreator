@@ -128,7 +128,7 @@ function knotCorrections(asked, made, d) {
 // Why a Morph naming a map of your own has none: the map was sent and refused, or never sent.
 function ownMapMissing(json, id) {
   return isObject(json.assets) && Object.hasOwn(json.assets, id)
-    ? `its map was refused; the correction at assets.${id} says why`
+    ? 'its map was refused, so the Morph went with it; the correction for Drawings, maps and images says why'
     : 'a map of your own needs its levels in assets under the same id';
 }
 
@@ -204,11 +204,13 @@ function say(value, field) {
 
 /**
  * One correction in words: 'Asked Height 2000 mm, made 1000 mm: at most 1000 mm'.
+ * An asset's names its id (W52): 'Asked Drawings, maps and images map:four-lobes {…}, made nothing: …'.
  * @param {Correction} c
  * @returns {string}
  */
 export function correctionText(c) {
   const field = fieldAt(c.path);
-  const label = NULLABLE_LABELS[c.path] ?? field?.label ?? c.path;
+  let label = NULLABLE_LABELS[c.path] ?? field?.label ?? c.path;
+  if (c.path.startsWith('assets.')) label += ` ${c.path.slice(7)}`;
   return `Asked ${label} ${say(c.asked, field)}, made ${say(c.made, field)}: ${c.reason}`;
 }

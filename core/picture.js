@@ -69,7 +69,7 @@ const MARK_WORDS = Object.freeze({
   narrow: 'too narrow',
   bed: 'off the printer',
   finePattern: 'too fine to print',
-  support: 'the Pattern bridges',
+  support: 'the Pattern bridges too far',
   seam: 'seam steps or shifts',
 });
 
@@ -347,7 +347,7 @@ export function wallView(look, { side = VIEW_SIDE } = {}) {
   };
 
   const relief = look.relief?.values ?? null;
-  const reach = reliefReach(look.relief);
+  const { reach, text: scaleText } = wallScale(look.relief);
   const tone = (v) => {
     if (reach === 0) return 160;
     const t = Math.max(-1, Math.min(1, v / reach));
@@ -453,9 +453,9 @@ export function wallView(look, { side = VIEW_SIDE } = {}) {
     for (let k = 0; k < SCALE_PX; k++) fillBox(img, x + k, second, 1, 16, gray(tone(reach * ((2 * k) / (SCALE_PX - 1) - 1))));
     line(img, x + SCALE_PX / 2, second - 2, x + SCALE_PX / 2, second + 17, INK);
     x += SCALE_PX + 8;
-    drawText(img, x, second, `out, ${mmText(reach)} mm at the ends; the plain wall in the middle`, INK, { scale: TEXT });
+    drawText(img, x, second, scaleText, INK, { scale: TEXT });
   } else {
-    drawText(img, PAD, second, 'No Pattern or Morph: the wall is plain', INK, { scale: TEXT });
+    drawText(img, PAD, second, scaleText, INK, { scale: TEXT });
   }
   drawKey(img, PAD + 2 * LINE_PX, key);
   return img;
@@ -648,6 +648,17 @@ function drawKey(img, y, key) {
   });
 }
 
+/**
+ * The wall picture's scale: the relief at which the wall is black or white,
+ * and its words, after the bar from In, or alone on a plain wall.
+ * @param {{ most: number } | null} relief reliefOf
+ * @returns {{ reach: number, text: string }}
+ */
+export function wallScale(relief) {
+  const reach = reliefReach(relief);
+  return { reach, text: reach > 0 ? `Out, ${mmText(reach)} mm each way; mid grey, at the tick, is the plain wall` : 'Plain: nothing goes in or out by half a mm or more' };
+}
+
 /** A number of mm as a label: whole, or to one decimal below 10. */
 function mmText(v) {
   const r = Math.round(v * 10) / 10;
@@ -656,10 +667,13 @@ function mmText(v) {
 
 /**
  * The relief at which the wall is black or white: the most there is, up to
- * the next half or whole mm. Less than half a millimetre is shown as plain.
+ * the next half or whole mm, less a hair (0.001 mm) so a float's noise is not
+ * a step up: the steps example's 3.0000019 mm is 3 (W64). Less than half a
+ * millimetre is shown as plain.
  */
 function reliefReach(relief) {
   const most = relief?.most ?? 0;
   if (!(most >= 0.5)) return 0;
-  return most <= 5 ? Math.ceil(most * 2) / 2 : Math.ceil(most);
+  const m = most - 1e-3;
+  return m <= 5 ? Math.ceil(m * 2) / 2 : Math.ceil(m);
 }

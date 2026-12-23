@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PICTURE_KINDS, PICTURE_SIDE, POT_VIEWS, VIEW_SIDE, drawingView, frameOf, keepMaskAlong, layersOf, lookOf, marksOf, potView, reliefOf, wallView } from '../core/picture.js';
+import { PICTURE_KINDS, PICTURE_SIDE, POT_VIEWS, VIEW_SIDE, drawingView, frameOf, keepMaskAlong, layersOf, lookOf, marksOf, potView, reliefOf, wallScale, wallView } from '../core/picture.js';
 import { drawText, isGray, newRgb, textWidth } from '../core/pixels.js';
 import { GLYPHS, GLYPH_WIDTH, glyphOf } from '../core/glyphs.js';
 import { computePreview } from '../core/engine.js';
@@ -10,6 +10,8 @@ import { newPattern } from '../core/layer-pattern.js';
 import { newMorph } from '../core/morph.js';
 import { gridOf, recipeOf } from '../core/bitmap.js';
 import { readRecipe } from '../core/patterns.js';
+import { EXAMPLES } from '../core/guide.js';
+import { applyPatch } from '../core/patch.js';
 import { library, presets, spiralEnds } from './support/fixtures.js';
 
 const VIEWS = Object.keys(POT_VIEWS);
@@ -130,6 +132,36 @@ function readLabel(img, x, r) {
   }
   return null;
 }
+
+// W64 and W65 of the words review: the wall's scale says how far each way, and what plain means.
+test('the wall picture\'s scale says how far it goes each way, and a wall plain to half a mm says so (W64, W65)', () => {
+  const scale = (pattern) => {
+    const d = defaultDesign();
+    if (pattern) d.pattern = { ...newPattern(d, 'lib:knit@1'), ...pattern };
+    const n = normaliseDesign(d);
+    return wallScale(reliefOf(n, computePreview(n, { library }))).text;
+  };
+  // Knit, inset at 5.33 mm: in up to 10.66 mm, so black and white are 11 mm each way.
+  assert.equal(scale({}), 'Out, 11 mm each way; mid grey, at the tick, is the plain wall');
+  // A Pattern 0.2 mm deep moves the wall less than half a mm: the picture shows it plain, and says why.
+  assert.equal(scale({ depthMm: 0.2 }), 'Plain: nothing goes in or out by half a mm or more');
+  assert.equal(scale(null), 'Plain: nothing goes in or out by half a mm or more');
+});
+
+// W64's code fix: the scale rounds up to the next half mm, but not a float's hair past a whole one.
+test('the steps example goes 3 mm in, and the wall\'s scale says 3 mm, not 3.5 (W64)', () => {
+  const ex = EXAMPLES.find((e) => e.ask === 'Diagonal steps I drew myself, all the way up');
+  const d = applyPatch(normaliseDesign(presets.find((p) => p.meta.name === ex.from)), ex.changes).design;
+  const relief = reliefOf(d, computePreview(d, { library }));
+  assert.ok(Math.abs(relief.most - 3) < 1e-4, String(relief.most));
+  assert.deepEqual(wallScale(relief), { reach: 3, text: 'Out, 3 mm each way; mid grey, at the tick, is the plain wall' });
+  // Past it by more than a hair, it is the next half mm still; and half a mm is shown, a hair less is plain.
+  assert.equal(wallScale({ most: 3.01 }).reach, 3.5);
+  assert.equal(wallScale({ most: 5.0000019 }).reach, 5);
+  assert.equal(wallScale({ most: 5.2 }).reach, 6);
+  assert.equal(wallScale({ most: 0.5 }).reach, 0.5);
+  assert.equal(wallScale({ most: 0.49 }).reach, 0);
+});
 
 // Issue #23: a height read off the ruler is within 2 mm of the design's.
 test('a height read off the ruler is within 2 mm of the design\'s', (t) => {
@@ -263,7 +295,7 @@ test('a note marks its beads in pale blue, more lightly than a warning, with its
 
 test('the notes and the warnings take their colours from the preview\'s own checks', () => {
   const p = { warnings: [
-    { id: 'support', severity: 'info', bit: 16, message: 'Pattern bridges at 20 mm' },
+    { id: 'support', severity: 'info', bit: 16, message: 'Pattern bridges too far at 20 mm' },
     { id: 'bed', severity: 'error', bit: 8, message: 'Off the bed' },
     { id: 'overhang', severity: 'warning', bit: 1, message: 'Leans' },
     { id: 'layerRatio', severity: 'warning', bit: 0, message: 'No beads' },

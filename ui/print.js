@@ -23,7 +23,7 @@ const CHECK_DELAY = 300;
  */
 export const CAD_HINT = 'Toolpath: the whole nozzle path as one continuous line in mm, in print order. Opens in Rhino, Grasshopper and most CAD programs. '
   + 'Solid: a closed mesh of the finished pot, for CAD and renders; with two walls it is solid between them. '
-  + 'It is not the print: a slicer would make its own path from it, and the G-code is the print.';
+  + 'The solid is not the print: a slicer would make its own path from it. The G-code is the print.';
 const ICONS = { ok: '✓', warning: '⚠', error: '✕', info: 'ℹ' };
 const SEVERITY_NAMES = { ok: 'OK', warning: 'Warning', error: 'Error', info: 'Note' };
 

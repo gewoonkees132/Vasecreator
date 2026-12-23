@@ -59,15 +59,31 @@ export const SITS_NOTES = {
 export const SEAM_STYLE_OPTIONS = [{ value: 'planar', label: 'Planar' }, { value: 'spiralEnds', label: 'Spiral ends' }];
 export const SEAM_STYLE_NOTES = {
   planar: 'Every layer level, with a ramp at the seam',
-  spiralEnds: 'The first and last layers climb the whole lap, as a slicer’s vase mode does',
+  spiralEnds: 'The first layer grows and the top one thins',
 };
 
-/** How far the Pattern goes in and out of the plain wall, for the Depth's note: centred both ways, inset or offset one way and twice as far. */
-export function depthReach(pattern, decimals = 2) {
-  const d = pattern.depthMm;
-  if (pattern.sits === 'inset') return `In up to −${fmt(2 * d, decimals)} mm from the plain wall`;
-  if (pattern.sits === 'offset') return `Out up to +${fmt(2 * d, decimals)} mm from the plain wall`;
-  return `Out +${fmt(d, decimals)} mm, in −${fmt(d, decimals)} mm`;
+const FLAT = 'Flat: the drawing doesn’t print';
+
+/**
+ * How far the Pattern goes in and out of the plain wall, for Depth's line and
+ * note (W3, W11): centred both ways, inset or offset one way and twice as far.
+ * With `held`, where it holds back ("at 110–200 mm"), short enough for the dial.
+ */
+export function depthReach(pattern, held = '') {
+  const d = fmt(pattern.depthMm, 2);
+  const two = fmt(2 * pattern.depthMm, 2);
+  if (held) {
+    const reach = { inset: `In up to ${two} mm`, offset: `Out up to ${two} mm` }[pattern.sits] ?? `Out and in up to ${d} mm`;
+    return `${reach} · less deep ${held}`;
+  }
+  if (pattern.sits === 'inset') return `In up to ${two} mm from the plain wall`;
+  if (pattern.sits === 'offset') return `Out up to ${two} mm from the plain wall`;
+  return `Out up to ${d} mm, in up to ${d} mm`;
+}
+
+/** Depth's line under the panel's slider (W3): the reach, then the most Depth goes to. */
+export function depthLine(pattern, deepestMm) {
+  return pattern.depthMm > 0 ? `${depthReach(pattern)} · Depth goes up to ${fmt(deepestMm, 2)} mm, ⅔ of a bead` : FLAT;
 }
 
 export const BLEND_OPTIONS = [
@@ -112,6 +128,18 @@ const facetsOn = (s) => s.design.form.morph?.map === FACETS_MAP;
 const eachFacet = (s) => facetsOn(s) && !!pat(s).slant?.perFacet;
 // A turn a layer (#19), to a tenth of a degree.
 const slantDeg = (v) => Math.round(Math.min(Math.max(v, LIMITS.slantDeg.min), LIMITS.slantDeg.max) * 10) / 10;
+// Where the Pattern holds back (D114), "at 110–200 mm", for Depth's note (W11), read as the panel
+// reads it: from the preview once it is of this design, not of its shape alone; else the last one
+// read, kept in env, so the note doesn't jump while a new preview is on its way.
+function heldBack(s, env) {
+  if (s.result && env?.resultDesign?.() === s.design && !env.resultIsPlain?.()) env.heldAt = s.result.pattern?.lessDeepAt;
+  return env?.heldAt ?? '';
+}
+
+/** Run by the dock on every state: with no Pattern, Depth's note forgets where the last one held back, as the panel forgets its line (W11). */
+export function forgetHeldBack(state, env) {
+  if (!state.design?.pattern) env.heldAt = undefined;
+}
 
 const PATTERN_TOOLS = [
   { id: 'drawing', name: 'Pattern', kind: 'drawings' },
@@ -119,11 +147,11 @@ const PATTERN_TOOLS = [
     id: 'depth', name: 'Depth', kind: 'dial',
     applies: hasPattern,
     value: (s) => `${fmt(pat(s).depthMm, 2)} mm`,
-    dial: (s) => {
+    dial: (s, env) => {
       const v = pat(s).depthMm;
       return {
         label: 'Pattern depth', unit: 'mm', min: 0, max: Math.max(deepest(s.design), v), step: 0.05, decimals: 2, value: v,
-        note: v > 0 ? `${depthReach(pat(s))} · up to ⅔ of a bead` : 'Flat: the drawing doesn’t print',
+        note: v > 0 ? depthReach(pat(s), heldBack(s, env)) : FLAT,
       };
     },
     set: (d, v) => { if (d.pattern) d.pattern.depthMm = Math.min(Math.max(0, v), deepest(d)); },
@@ -323,7 +351,8 @@ export const DOCK_TOOLS = {
       // twist past it from a saved pot or an AI shows as it is; the dial's first change lands inside.
       dial: (s) => ({
         label: 'Twist', unit: '°', min: -TWIST_TRACK, max: TWIST_TRACK, step: TWIST_SNAP, decimals: 0, value: s.design.form.twist.degrees,
-        note: twistHidden(s.design) ? 'Shows once there’s a pattern, a corner or a morph' : '',
+        note: twistHidden(s.design) ? 'Shows once there’s a pattern, a corner or a morph'
+          : Math.abs(s.design.form.twist.degrees) > TWIST_TRACK ? 'More than half a turn: you can set up to 180°' : '',
       }),
       set: (d, v) => { d.form.twist.degrees = Math.min(TWIST_TRACK, Math.max(-TWIST_TRACK, v)); },
     },

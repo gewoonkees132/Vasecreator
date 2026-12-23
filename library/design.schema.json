@@ -484,14 +484,14 @@
           "x-part": "shape"
         },
         "supportRatio": {
-          "title": "Bridge from",
+          "title": "Hangs free from",
           "description": "How far a bead of the Pattern may sit off the bead below, as a share of a bead width, before it hangs free. Where a run of beads hangs free for more than three bead widths along the path, the Pattern bridges, and that is a warning.",
           "type": "number",
           "x-part": "pattern"
         },
         "curveRatio": {
           "title": "Tightest curve",
-          "description": "The tightest curve the Pattern may have, as a share of a bead width.",
+          "description": "The tightest curve the wall may have, its radius as a share of a bead width; a Pattern, a Morph or a sharp corner can go past it.",
           "type": "number",
           "x-part": "pattern"
         }

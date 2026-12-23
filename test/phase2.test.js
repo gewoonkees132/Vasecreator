@@ -92,7 +92,7 @@ test('a missing image prints plain, warns, and blocks export', () => {
   const preview = computePreview(d, { library, images: new Map() });
   const warning = preview.warnings.find((w) => w.id === 'missingImage');
   assert.equal(warning?.severity, 'warning');
-  assert.equal(warning.message, 'An image pattern is missing on this device');
+  assert.equal(warning.message, "The Morph's picture isn't on this device");
   assert.deepEqual(preview.positions, computePreview(plain, { library }).positions);
   const print = computePrint(d, { library, images: new Map() });
   assert.equal(print.checks.find((c) => c.id === 'missingImage')?.severity, 'error');
