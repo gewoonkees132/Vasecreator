@@ -271,7 +271,7 @@ S·P·L  a linked step, in each list it is on
 
 This passes: the newest 50 steps stay, so old steps go as new ones are made.
 
-**The newest 50** stay (D128); the 50 is for the whole list. Each open tab's three steps are kept from the cap, as its pointer is today, in storage and in memory alike. So is, for each track, the step its next undo goes back to. Without that, the change you just made could be past undoing: Layers & base stands on an old layer height, you make 50 changes in Shape and Pattern, and then a new layer height. The track leaves the old step, the cap would drop it, and the new layer height would have nothing to go back to. Further back, a track whose `from` step went with the cap has nothing to undo.
+**The newest 50** stay (D128); the 50 is for the whole list. Each open tab's three steps are kept from the cap, as its pointer is today, in storage and in memory alike. So is, for each track, the step its next undo goes back to, and when that is a linked step, that step's own `from` on the track too. Without the first, the change you just made could be past undoing: Layers & base stands on an old layer height, you make 50 changes in Shape and Pattern, and then a new layer height. The track leaves the old step, the cap would drop it, and the new layer height would have nothing to go back to. Without the second, Knit, 50 steps in Shape, a preset on both tracks and then Knit deeper would drop Knit. Undo in Shape then splits the preset, so undo in Pattern has to step over it (§3.4), to the Knit that is gone. Further back, a track whose `from` step went with the cap has nothing to undo.
 
 **Clear** (D128) keeps the pot you see as the one step, on all three tracks, with no `from`. When a step holds that pot (nothing is undone), that step stays, as today. After an undo no step may hold it: the pot put together then becomes a new first step, with a new picture.
 
@@ -288,9 +288,9 @@ This passes: the newest 50 steps stay, so old steps go as new ones are made.
 - **The undo notice** (co-design §6.3) gets one row per track: Shape, Pattern and Layers & base. Until now it had one row per part. The Layers & base row's *Undo* sends the parts layers, base and print together to the room's existing undo (`undoStep`), which takes back what the AI set in them. The room's undo comes back as a step on the tracks it changed. This revises C45's rows; its refit stands.
 - **The top bar's undo in a room works per track,** as anywhere: it follows the track's line, whoever made the steps. This revises C50. The pot that results goes to the room as this person's change, as today, and the others hear "Undo in Shape" or "Redo in Pattern".
 - **The floor is per track.** Each track stops at the step it stood on when the room was joined (co-design §7.7: undo never walks back into a pot from before the room). Joining ends redo on all three tracks, as the joining step does today.
-- **The room's correction of this browser's own work** (`absorb`) is written into the step each corrected field's track stands on, **and into every step made on top of that step that still holds the value being corrected.** On top of it are the steps whose `from` on that track leads back to it. Each step holds a whole pot, so a value corrected in one step only would come back with the next. A step that set the field to something else keeps its own value.
+- **The room's correction of this browser's own work** (`absorb`) is written into the step that set the corrected value, **and into every step made on top of that step that still holds it.** That first step is found from where the field's track stands, going down by `from` on that track for as long as the steps hold the same value. On top of it are the steps whose `from` on that track leads back to it. Each step holds a whole pot, so a value corrected in one step only would come back with another. A step that set the field to something else keeps its own value.
 
-  For example: you set the height to 200 mm and put Knit on, and then the room corrects the height to 190 mm. Shape stands on the height's step, so that step now says 190. But Knit's step, made on top of it, still holds a pot of 200 mm. The tracks stand where Knit's step left them, so its pot is used as stored (§3.5), and after a reload the pot would be 200 mm again while the room has 190. So Knit's step gets the 190 too.
+  For example: you set the height to 200 mm, twist the pot and put Knit on, and then the room corrects the height to 190 mm. Shape stands on the twist, but the height's step set the value, so both get the 190. With only the twist corrected, undo in Shape would bring the 200 back. And Knit's step, made on top of them, still holds a pot of 200 mm. The tracks stand where Knit's step left them, so its pot is used as stored (§3.5), and after a reload the pot would be 200 mm again while the room has 190. So Knit's step gets the 190 too.
 - **The marks** stay as in co-design §6.4 (C46), with the letters of a linked step shown for everyone (§4.1).
 
 ## 7. Other tabs (D140)
@@ -328,15 +328,15 @@ This passes: the newest 50 steps stay, so old steps go as new ones are made.
   - `restore(stepId, track)` (§3.6);
   - `state.historyId` and `state.historyIndex` give way to the three steps;
   - a record of the last move (its track, undo or redo, the other tracks it moved, the corrections), for the line and the room;
-  - the cap never drops a step a track stands on, nor the one its next undo goes back to;
+  - the cap never drops a step a track stands on, nor the ones its next undo can go back to (§5);
   - `clearHistory` after an undo;
   - reading old steps as linked on all three tracks (§5);
-  - `absorb` into the tracks' steps and the steps on top of them (§6);
+  - `absorb` into the step that set the value and the steps on top of it (§6);
   - `setSaved` on the newest of the three;
   - `setFloor` per track.
 
   `parts` and `lines` are measured against the pot you saw before the change, as today against the step at the pointer.
-- **`store/db.js`:** the record's `tracks` and `from`. The meta's pointers become three steps a tab, all kept from the cap with the steps their next undo goes back to (`planHistorySave`'s `keep`). Today's `{ id, at }` and older `{ order, pointer }` still read.
+- **`store/db.js`:** the record's `tracks` and `from`. The meta's pointers become three steps a tab, all kept from the cap with the steps their next undo can go back to (`planHistorySave`'s `keep`). Today's `{ id, at }` and older `{ order, pointer }` still read.
 - **`store/room-sync.js`:** "Undo in Shape" and "Redo in Pattern" from the store's last move. Until now it told undo from redo by the pointer's index (`labelNow`). The floor per track.
 - **`ui/history.js`:**
   - the three lists, the outline per list, the faded redo line, the letters and the dashed steps;
@@ -390,7 +390,7 @@ This passes: the newest 50 steps stay, so old steps go as new ones are made.
 11. **Old histories:** a history saved by today's build loads with every step and loses nothing. Undo on an old step takes back its whole pot, on any track, as before the update. New steps on top of it undo per track.
 12. **Reload:** a reload after undos lands on the newest step. Undo from there follows its `from`.
 13. **The cap and Clear:**
-   - the cap never drops a step any open tab's track stands on, nor the one its next undo goes back to, so the change just made can always be undone;
+   - the cap never drops a step any open tab's track stands on, nor the ones its next undo can go back to (§5), so the change just made can be undone, also when the linked step under it is split;
    - *Clear* after an undo on one track keeps the pot you see as the one step.
 14. **In a room:**
    - the notice has one row per track;
@@ -429,12 +429,12 @@ All under `node --test`, as today. The column and the phone get a scripted look 
   - a click per track ("Shape from …", the others stay, nothing when the same);
   - corrections not written into steps, and back on redo;
   - a change by hand that lifts a correction (H6);
-  - the cap keeps every track's step and the step its next undo goes back to, in memory and in storage: a layer height, 50 steps in Shape and Pattern, a new layer height, and undo gives the first one back; the same with Knit, 50 steps in Shape and then a preset on both tracks, where one undo gives Knit back;
+  - the cap keeps every track's step and the steps its next undo can go back to, in memory and in storage: a layer height, 50 steps in Shape and Pattern, a new layer height, and undo gives the first one back; the same with Knit, 50 steps in Shape and then a preset on both tracks, where one undo gives Knit back; and with Knit deeper on top of that preset, undo in Shape and then in Pattern gives Knit back;
   - *Clear* after an undo on one track;
   - a reload: the newest step, with the tracks from its `from`;
   - old records (no `tracks`, no `from`) are linked on all three tracks: first step, Height 200, undo, Knit, saved without the fields and read again; then a twist and a base; undo in Shape gives 170 mm with Knit on the base, and the next undo gives 200 mm, plain, on the base; with no new steps, one undo on any track gives Height 200's whole pot (§5);
   - the floor per track;
-  - `absorb` into the tracks' steps and the steps on top of them: height 200, Knit, the room's 190; undo and redo in Pattern, and a reload, all give 190 mm, and a later step with a height of its own keeps it (§6);
+  - `absorb` into the step that set the value and the steps on top of it: height 200, a twist, Knit, the room's 190; undo in Shape, undo and redo in Pattern, and a reload, all give 190 mm, and a later step with a height of its own keeps it (§6);
   - `setSaved` on the newest of the three;
   - an editor session is one Pattern step;
   - another hand's step on its tracks;
