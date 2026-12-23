@@ -5,7 +5,7 @@
 
 import { h, numberField, segmented } from '../controls.js';
 import { SEAM_STYLE_NOTES, SEAM_STYLE_OPTIONS } from '../dock-tools.js';
-import { limit } from './shape.js';
+import { LIMITS } from '../../core/design.js';
 import { changeLayerHeight, seamStepDeg, wrapAngle } from '../pattern-actions.js';
 
 const SEAM_LABELS = { fixed: 'fixed angle', followTwist: 'follows twist', hidden: 'hidden' };
@@ -30,19 +30,19 @@ const section = {
     const commit = () => store.commit();
 
     const bead = numberField({
-      label: 'Bead width', unit: 'mm', ...limit(['beadWidthMm', 'layers.beadWidthMm'], { min: 0.4, max: 12, step: 0.1 }), decimals: 2,
+      label: 'Bead width', unit: 'mm', ...LIMITS.beadWidthMm, decimals: 2,
       value: l0.beadWidthMm,
       onInput: (v) => store.change('Bead width', (d) => { d.layers.beadWidthMm = v; }),
       onCommit: commit,
     });
     const layer = numberField({
-      label: 'Layer height', unit: 'mm', ...limit(['layerHeightMm', 'layers.layerHeightMm'], { min: 0.1, max: 8, step: 0.05 }), decimals: 2,
+      label: 'Layer height', unit: 'mm', ...LIMITS.layerHeightMm, decimals: 2,
       value: l0.layerHeightMm, info: layerInfo(l0),
       onInput: (v) => store.change('Layer height', (d) => changeLayerHeight(d, v, store.state.design)),
       onCommit: commit,
     });
     const ramp = numberField({
-      label: 'Seam ramp', unit: 'points', ...limit(['rampPoints', 'layers.seam.rampPoints'], { min: 1, max: 40, step: 1 }), decimals: 0,
+      label: 'Seam ramp', unit: 'points', ...LIMITS.rampPoints, decimals: 0,
       value: l0.seam.rampPoints, info: 'The climb to the next layer; in a Pattern a point is a cell',
       onInput: (v) => store.change('Seam ramp', (d) => { d.layers.seam.rampPoints = Math.round(v); }),
       onCommit: commit,

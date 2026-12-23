@@ -8,8 +8,7 @@
 // The bottom and top points are the curve's ends and have neither.
 
 import { numberField, h } from '../controls.js';
-import { moveKnot, insertKnot, deleteKnot, MAX_KNOTS, MIN_KNOTS } from '../../core/design.js';
-import { limit } from './shape.js';
+import { moveKnot, insertKnot, deleteKnot, LIMITS, MAX_KNOTS, MIN_KNOTS } from '../../core/design.js';
 import { labelIcon } from '../press-label.js';
 
 const SHARP_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 2.5 13.5 8 8 13.5 2.5 8Z" fill="currentColor"/></svg>';
@@ -25,10 +24,6 @@ const section = {
 
   mount(el, ctx) {
     const { store } = ctx;
-    const radiusLim = limit(['knotR', 'r', 'radius'], { min: 1, max: 400, step: 0.5 });
-    const heightLim = limit(['knotZ', 'z', 'height', 'form.height'], { min: 0, max: 600, step: 0.5 });
-    const cornerLim = limit(['cornerMm', 'form.profile.cornerMm'], { min: 0, max: 100, step: 0.5 });
-
     const extraHead = h('th', { scope: 'col', class: 'point-extra' });
     const body = h('tbody');
     const table = h('table', { class: 'points-table' }, [
@@ -65,17 +60,17 @@ const section = {
       body.replaceChildren();
       rows = knots.map((k, i) => {
         const z = numberField({
-          label: `Point ${i + 1} height`, unit: 'mm', compact: true, ...heightLim, decimals: 1, value: k.z, readOnly: i === 0,
+          label: `Point ${i + 1} height`, unit: 'mm', compact: true, ...LIMITS.knotZ, decimals: 1, value: k.z, readOnly: i === 0,
           onInput: (v) => store.change('Point height', (d) => moveKnot(d, i, { z: v, r: d.form.profile.knots[i].r })),
           onCommit: () => store.commit(),
         });
         const r = numberField({
-          label: `Point ${i + 1} radius`, unit: 'mm', compact: true, ...radiusLim, decimals: 1, value: k.r,
+          label: `Point ${i + 1} radius`, unit: 'mm', compact: true, ...LIMITS.knotR, decimals: 1, value: k.r,
           onInput: (v) => store.change('Point radius', (d) => moveKnot(d, i, { z: d.form.profile.knots[i].z, r: v })),
           onCommit: () => store.commit(),
         });
         const corner = numberField({
-          label: `Point ${i + 1} corner radius`, unit: 'mm', compact: true, ...cornerLim, decimals: 1, value: 0,
+          label: `Point ${i + 1} corner radius`, unit: 'mm', compact: true, ...LIMITS.cornerMm, decimals: 1, value: 0,
           onInput: (v) => store.change('Point corner', (d) => { d.form.profile.knots[i].corner = v; }),
           onCommit: () => store.commit(),
         });

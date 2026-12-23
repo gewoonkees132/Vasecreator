@@ -8,11 +8,10 @@
 // and Blend; their depth follows from the number of faces, so no Strength.
 
 import { h, slider, numberField, toggle } from '../controls.js';
-import { limit } from './shape.js';
+import { LIMITS } from '../../core/design.js';
 import { MORPH_MAPS, MORPH_DEFAULTS as CORE_DEFAULTS, MORPH_START_STRENGTH_MM, evaluateMorphMap, newMorph, FACETS_MAP, FACETS_DEFAULTS, FACETS_MIN_AROUND, isOwnMap, levelValues, levelsFault } from '../../core/morph.js';
-import * as imageSwatch from '../image-swatch.js';
-import { rasterFromRGBA } from '../../core/raster.js';
-import { saveImage, loadImage, cachedImage } from '../../store/assets.js';
+import { fileProblem, importImage } from '../image-swatch.js';
+import { loadImage, cachedImage } from '../../store/assets.js';
 import { labelIcon } from '../press-label.js';
 import { ICONS } from '../icons.js';
 
@@ -22,27 +21,6 @@ const { map: _defaultMap, ...CORE_REST } = CORE_DEFAULTS;
 const MORPH_DEFAULTS = { ...CORE_REST, strengthMm: MORPH_START_STRENGTH_MM };
 
 const SWATCH_PX = 52;
-
-// The Pattern image upload (ui/image-swatch.js) when it offers one; else the
-// same steps here: decode, greyscale, store, hand to the engine.
-async function importMorphImage(ctx, file) {
-  if (typeof imageSwatch.importImage === 'function') return imageSwatch.importImage(ctx, file);
-  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw new Error(`${file.name} isn't a PNG, JPEG or WebP image.`);
-  const bitmap = await createImageBitmap(file);
-  const c = document.createElement('canvas');
-  c.width = bitmap.width;
-  c.height = bitmap.height;
-  const g = c.getContext('2d');
-  g.drawImage(bitmap, 0, 0);
-  const raster = rasterFromRGBA(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
-  const name = String(file.name || 'Image').replace(/\.[a-z0-9]+$/i, '').slice(0, 60) || 'Image';
-  const hash = await saveImage(raster, name);
-  await ctx.engine.setImage?.(hash, raster);
-  return { id: `img:${hash}`, asset: { kind: 'image', name, hash, width: raster.width, height: raster.height }, raster };
-}
-
-const fileProblem = (file) => (typeof imageSwatch.fileProblem === 'function' ? imageSwatch.fileProblem(file) : '');
-const rasterNow = (hash) => (typeof imageSwatch.cachedRaster === 'function' && imageSwatch.cachedRaster(hash)) || cachedImage(hash);
 
 const greyOf = (value) => Math.round(Math.max(0, Math.min(1, (value + 1) / 2)) * 255);
 
@@ -216,7 +194,7 @@ const section = {
       addBtn.disabled = true;
       note.textContent = 'Reading the image…';
       try {
-        const { id, asset } = await importMorphImage(ctx, file);
+        const { id, asset } = await importImage(ctx, file);
         store.apply(`Morph: ${asset.name}`, (d) => {
           d.assets = { ...(d.assets || {}), [id]: asset };
           d.form.morph = { ...MORPH_DEFAULTS, ...(morphOf(d) || {}), map: id };
@@ -237,14 +215,14 @@ const section = {
       onInput: (v) => store.change(label, (d) => { if (morphOf(d)) d.form.morph[key] = v; }),
       onCommit: () => store.commit(),
     });
-    const softness = field('softnessMm', 'Softness', slider, { unit: 'mm', min: 0, max: 100, step: 0.5, fieldMax: limit(['morphSoftnessMm'], { max: 100 }).max, decimals: 1, value: MORPH_DEFAULTS.softnessMm, info: 'How soft the map is: a blur in mm' });
-    const strength = field('strengthMm', 'Strength', slider, { unit: 'mm', min: 0, max: 60, step: 0.5, fieldMax: limit(['morphStrengthMm'], { max: 60 }).max, decimals: 1, value: MORPH_DEFAULTS.strengthMm, info: 'The largest push, in or out' });
-    const repeats = field('repeats', 'Repeats around', numberField, { unit: '×', ...limit(['morphRepeats'], { min: 1, max: 24, step: 1 }), step: 1, decimals: 0, value: MORPH_DEFAULTS.repeats, info: 'Whole repeats, so it meets itself' });
-    const blend = field('blend', 'Blend', slider, { ...limit(['morphBlend'], { min: 0, max: 1, step: 0.05 }), decimals: 2, value: MORPH_DEFAULTS.blend, info: 'How much of the morph to use' });
+    const softness = field('softnessMm', 'Softness', slider, { unit: 'mm', min: 0, max: 100, step: 0.5, fieldMax: LIMITS.morphSoftnessMm.max, decimals: 1, value: MORPH_DEFAULTS.softnessMm, info: 'How soft the map is: a blur in mm' });
+    const strength = field('strengthMm', 'Strength', slider, { unit: 'mm', min: 0, max: 60, step: 0.5, fieldMax: LIMITS.morphStrengthMm.max, decimals: 1, value: MORPH_DEFAULTS.strengthMm, info: 'The largest push, in or out' });
+    const repeats = field('repeats', 'Repeats around', numberField, { unit: '×', ...LIMITS.morphRepeats, step: 1, decimals: 0, value: MORPH_DEFAULTS.repeats, info: 'Whole repeats, so it meets itself' });
+    const blend = field('blend', 'Blend', slider, { ...LIMITS.morphBlend, decimals: 2, value: MORPH_DEFAULTS.blend, info: 'How much of the morph to use' });
     // Facets (D69): the layout's own settings.
     const facetEdit = (label, fn) => (v) => store.change(label, (d) => { if (d.form.morph?.facets) fn(d.form.morph.facets, v); });
     const rows = numberField({
-      label: 'Rows', unit: '', ...limit(['facetRows'], { min: 1, max: 8, step: 1 }), step: 1, decimals: 0, value: FACETS_DEFAULTS.rows,
+      label: 'Rows', unit: '', ...LIMITS.facetRows, step: 1, decimals: 0, value: FACETS_DEFAULTS.rows,
       info: 'Rows of facets, bottom to rim',
       onInput: facetEdit('Facet rows', (f, v) => { f.rows = Math.round(v); }), onCommit: () => store.commit(),
     });
@@ -264,7 +242,7 @@ const section = {
     }));
     const shuffleRow = h('div', { class: 'nf' }, [h('span', { class: 'nf-label', text: 'Layout' }), shuffle]);
     const rim = slider({
-      label: 'Round rim', unit: 'mm', min: 0, max: 100, step: 0.5, fieldMax: limit(['facetRimMm'], { max: 100 }).max, snap: 5, decimals: 1, value: FACETS_DEFAULTS.rimMm,
+      label: 'Round rim', unit: 'mm', min: 0, max: 100, step: 0.5, fieldMax: LIMITS.facetRimMm.max, snap: 5, decimals: 1, value: FACETS_DEFAULTS.rimMm,
       info: 'A band below the rim that fades back to round',
       onInput: facetEdit('Round rim', (f, v) => { f.rimMm = v; }), onCommit: () => store.commit(),
     });
@@ -291,7 +269,7 @@ const section = {
         imageTile.btn.querySelector('.swatch-name').textContent = asset?.name || 'Image';
         if (imageDrawn !== hash) {
           imageDrawn = hash;
-          const r = rasterNow(hash);
+          const r = cachedImage(hash);
           if (r) drawRaster(imageTile.canvas, r);
           else loadImage(hash).then((raster) => { if (raster && imageDrawn === hash) drawRaster(imageTile.canvas, raster); });
         }

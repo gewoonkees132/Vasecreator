@@ -166,7 +166,7 @@ export function mountChips(root, ctx) {
   }, [sizeText, sizeUnit]);
   const fields = {};
   for (const axis of Object.keys(SIZE_AXES)) {
-    const lim = LIMITS[axis] ?? { min: 1, max: 600 };
+    const lim = LIMITS[axis];
     fields[axis] = numberField({
       label: SIZE_AXES[axis].name, unit: 'mm', min: lim.min, max: lim.max + 40, step: 1, decimals: 0, value: NaN, info: '',
       onInput: (v) => sizeInput(axis, v),

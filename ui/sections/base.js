@@ -4,8 +4,7 @@
 // the parts Base and Hole of the Base step.
 
 import { numberField, segmented, toggle, h } from '../controls.js';
-import { limit } from './shape.js';
-import { BASE_START_LAYERS } from '../../core/design.js';
+import { BASE_START_LAYERS, LIMITS } from '../../core/design.js';
 import { setBase } from '../dock-tools.js';
 
 const INFILLS = [
@@ -40,7 +39,7 @@ const section = {
     });
     const offNote = h('p', { class: 'panel-note', text: 'No base: the pot is open at the bottom. Turn it on for a floor, with or without a hole.' });
     const layers = numberField({
-      label: 'Base layers', ...limit(['baseLayers', 'base.layers'], { min: 0, max: 20, step: 2 }), min: BASE_START_LAYERS, decimals: 0,
+      label: 'Base layers', ...LIMITS.baseLayers, min: BASE_START_LAYERS, decimals: 0,
       value: Math.max(b0.layers, BASE_START_LAYERS), info: 'In pairs: one layer in, one back out',
       onInput: (v) => store.change('Base layers', (d) => { d.base.layers = Math.max(BASE_START_LAYERS, 2 * Math.round(v / 2)); }),
       onCommit: () => store.commit(),
@@ -53,7 +52,7 @@ const section = {
     });
     const hint = h('p', { class: 'panel-note', text: infillOf(b0).note });
     const hole = numberField({
-      label: 'Hole', unit: 'mm', ...limit(['holeDiameter', 'base.hole.diameter', 'holeMm'], { min: 0, max: 200, step: 1 }), decimals: 1,
+      label: 'Hole', unit: 'mm', ...LIMITS.holeDiameter, decimals: 1,
       value: b0.hole?.diameter ?? 0, info: '',
       onInput: (v) => store.change('Hole', (d) => { d.base.hole = { ...(d.base.hole || {}), diameter: v }; }),
       onCommit: () => store.commit(),
