@@ -13,8 +13,6 @@
 /** The most cells a bitmap has across or up (D48). */
 export const MAX_BITMAP_CELLS = 64;
 const CELL_VALUES = { '+': 1, 0: 0, '-': -1 };
-/** Quick fills that lay one row of cells out over a whole tile (D45). */
-export const FILL_LAYOUTS = ['stripes', 'diagonal', 'brick', 'checker'];
 
 const parsed = new WeakMap();
 

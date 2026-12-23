@@ -26,7 +26,6 @@ export function drawingId(recipe) {
 
 /** The three states a cell can be in: out, flat, in (D38). */
 export const CELL_STATES = [1, 0, -1];
-export const SELECTION_KINDS = ['cell', 'row', 'column', 'diagonal', 'rect'];
 
 const mod = (a, n) => ((a % n) + n) % n;
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);

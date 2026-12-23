@@ -61,11 +61,6 @@ export function textWidth(text, scale = 1) {
   return text.length === 0 ? 0 : (text.length * GLYPH_ADVANCE - (GLYPH_ADVANCE - GLYPH_WIDTH)) * scale;
 }
 
-/** How many pixels tall a line of text is at a scale (the part below the line included). */
-export function textHeight(scale = 1) {
-  return GLYPH_HEIGHT * scale;
-}
-
 /**
  * Words in the tiny font, their top left at (x, y), each font pixel a
  * scale × scale box. `align` 'left', 'centre' or 'right' places x.

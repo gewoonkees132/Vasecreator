@@ -36,7 +36,6 @@ export function mountCodesign(host, ctx) {
   let opener = null;
   let setup = false;          // the how-to is showing, in place of the link
   let justStopped = false;    // the person pressed Stop: say so until the card closes
-  let said = '';              // the last "copied" line, for the live region
 
   const closeBtn = labelIcon(el('button', { type: 'button', class: 'icon-close', text: '×', onclick: () => close({ focusOpener: true }) }), WORDS.close);
   const title = el('span', { text: WORDS.cardTitle });
@@ -53,7 +52,6 @@ export function mountCodesign(host, ctx) {
   const p = (text, cls = 'codesign-text') => el('p', { class: cls, text });
 
   function say(text) {
-    said = text;
     live.textContent = text;
   }
 
