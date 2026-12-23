@@ -457,7 +457,7 @@
             },
             "style": {
               "title": "Seam style",
-              "description": "How the layers climb: planar, the standard, keeps every layer level with a ramp at the seam; spiralEnds has the first and last layers climb the whole lap, as a slicer's vase mode does.",
+              "description": "How the layers climb: planar, the standard, keeps every layer level with a ramp at the seam; with spiralEnds the first layer grows and the top one thins.",
               "type": "string",
               "enum": [
                 "planar",
@@ -485,7 +485,7 @@
         },
         "supportRatio": {
           "title": "Hangs free from",
-          "description": "How far a bead of the Pattern may sit off the bead below, as a share of a bead width, before it hangs free. Where a run of beads hangs free for more than three bead widths along the path, the Pattern bridges, and that is a warning.",
+          "description": "A bead of the Pattern this far off the one below, as a share of a bead width, hangs free; hanging free for more than three bead widths along the path warns.",
           "type": "number",
           "x-part": "pattern"
         },

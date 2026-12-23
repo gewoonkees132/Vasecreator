@@ -141,12 +141,12 @@ test('a drawing sent again under the Pattern\'s own id and refused removes the P
   assert.equal(out.design.assets['user:tile'], undefined);
   assert.deepEqual(out.corrections.map((c) => [c.path, c.made, c.reason]).sort(), [
     ['assets.user:tile', undefined, 'row 1 has 3 cells, row 2 has 2: every row needs the same number'],
-    ['pattern', null, 'its drawing was refused; the correction at assets.user:tile says why'],
+    ['pattern', null, 'its drawing was refused, so the Pattern went with it; the correction for Drawings, maps and images says why'],
   ]);
   // What was asked is the Pattern as it was, so the AI can send it again with a drawing that reads.
   const pattern = out.corrections.find((c) => c.path === 'pattern');
   assert.deepEqual(pattern.asked, d.pattern);
-  assert.match(correctionText(pattern), /^Asked Pattern \{"drawing":"user:tile",.*\}, made nothing: its drawing was refused; the correction at assets\.user:tile says why$/);
+  assert.match(correctionText(pattern), /^Asked Pattern \{"drawing":"user:tile",.*\}, made nothing: its drawing was refused, so the Pattern went with it; the correction for Drawings, maps and images says why$/);
   assert.deepEqual(describeChange(d, out.design), [{ part: 'pattern', lines: ['Pattern removed'] }]);
   assert.equal(computePreview(out.design, { library }).warnings.some((w) => w.id === 'missingPattern'), false);
 });

@@ -155,7 +155,7 @@ test('a refused drawing of your own takes the Pattern that names it, and only th
   assert.equal(both.design.pattern, null);
   assert.deepEqual(both.corrections.map(correctionText), [
     'Asked Drawings, maps and images user:bad {"kind":"recipe","name":"Bad","recipe":{"kind":"bitmap","rows":["+-0","0+"]}}, made nothing: row 1 has 3 cells, row 2 has 2: every row needs the same number',
-    'Asked Pattern {"drawing":"user:bad","depthMm":3}, made nothing: its drawing was refused; the correction at assets.user:bad says why',
+    'Asked Pattern {"drawing":"user:bad","depthMm":3}, made nothing: its drawing was refused, so the Pattern went with it; the correction for Drawings, maps and images says why',
   ]);
   // A drawing past the cap is no fault of its own: unlike a map's Morph, its Pattern stays, naming it,
   // and warns, as before #52 (review round 1). The app keeps every image it was given, so 32 images and

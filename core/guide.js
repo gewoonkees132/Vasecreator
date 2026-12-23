@@ -32,7 +32,8 @@ import { TOP_STOP_BEADS } from './toolpath.js';
 // also by changes {}; the warning "Pattern bridges too far"; numbers.grid and numbers.pattern as the grids they
 // are, and lessDeep's sentence; the colours of a picture; the steps example all the way up; and a tile that goes
 // round a whole number of times, its spacing fitted to that, and up from pattern.fromLayer to pattern.toLayer.
-export const GUIDE_VERSION = 12;
+// 13: the schema says Seam style and Hangs free from in the words review's words (D154).
+export const GUIDE_VERSION = 13;
 
 // Sent with initialize / server/discover, so an AI knows to call get_guide.
 export const SERVER_INSTRUCTIONS = 'Vasecreator designs clay pots for 3D printing. Call get_guide once before designing: it has the design schema, the questions to ask the person, the presets and worked examples. Every pot lives in a room: start_design makes one, change_design changes it, and every answer carries corrections and warnings to fix your own work. Give the person the link from the answer: it opens the pot live, and they see every change you make. They may change the pot too, so call get_design before you change it after a pause. get_picture with pot is the real 3D view while they have the pot open.';
