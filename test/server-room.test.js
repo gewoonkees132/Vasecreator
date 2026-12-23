@@ -421,6 +421,58 @@ test('a Pattern moved by hand between the two undos keeps the place the hand gav
   for (const [i, part] of ['pattern', 'layers'].entries()) t = runOp(t, 'undoStep', { ...ME, step: id, parts: [part] }, env(1_004_000 + i)).state;
   assert.deepEqual([t.design.layers.layerHeightMm, t.design.pattern.fromLayer, t.design.pattern.toLayer], [5, 6, 13]);
 });
+test('every undo order of a step puts the pot back as it was before it', () => {
+  const orders = (parts) => (parts.length < 2 ? [parts] : parts.flatMap((p) => orders(parts.filter((x) => x !== p)).map((rest) => [p, ...rest])));
+  // 45–125 mm on a pot of 170 mm.
+  const begin = change(start(), AI, { form: { height: 170 }, layers: { layerHeightMm: 5 }, pattern: { drawing: 'lib:knit@1', fromLayer: 10, toLayer: 25 } }, 1_001_000, { done: true }).state;
+  assert.deepEqual([begin.design.pattern.fromLayer, begin.design.pattern.toLayer], [10, 25]);
+  const range = { fromLayer: 10, toLayer: 25 };
+  const steps = [
+    { layers: { layerHeightMm: 10 } },
+    { layers: { layerHeightMm: 2.5 } },
+    { form: { height: 100 } },
+    { form: { height: 100 }, layers: { layerHeightMm: 10 } },
+    // The AI repeats From and To itself, or one of them.
+    { layers: { layerHeightMm: 2.5 }, pattern: range },
+    { layers: { layerHeightMm: 10 }, pattern: range },
+    { form: { height: 150 }, layers: { layerHeightMm: 2.5 }, pattern: range },
+    { layers: { layerHeightMm: 2.5 }, pattern: { fromLayer: 10 } },
+    { layers: { layerHeightMm: 2.5 }, pattern: { toLayer: 25 } },
+    { pattern: null, layers: { layerHeightMm: 2.5 } },
+  ];
+  for (const partial of steps) {
+    const made = change(begin, AI, partial, 1_002_000, { done: true }).state;
+    const { id, parts } = made.steps.at(-1);
+    for (const order of orders(parts)) {
+      const said = `${JSON.stringify(partial)}: ${order.join(', ')}`;
+      let s = made;
+      for (const [i, part] of order.entries()) {
+        const u = runOp(s, 'undoStep', { ...ME, step: id, parts: [part] }, env(1_003_000 + i));
+        assert.deepEqual(u.answer.kept, [], said);
+        s = u.state;
+        // The AI's own undo of what is left does the same.
+        if (i < order.length - 1) assert.deepEqual(runOp(s, 'undo', AI, env(1_004_000)).state.design, begin.design, `${said}, the AI's undo after ${part}`);
+      }
+      assert.deepEqual(s.design, begin.design, said);
+    }
+  }
+});
+test('undo of the layer height and then of the Pattern leaves an end that a hand moved', () => {
+  const begin = change(start(), AI, { pattern: { drawing: 'lib:knit@1', fromLayer: 10, toLayer: 25 } }, 1_001_000, { done: true }).state;
+  const made = change(begin, AI, { layers: { layerHeightMm: 10 } }, 1_002_000, { done: true }).state;
+  const { id } = made.steps.at(-1);
+  const from = (s, value, now) => set(s, ME, [{ path: 'pattern.fromLayer', value }], now).state;
+  const undo = (s, part, now) => runOp(s, 'undoStep', { ...ME, step: id, parts: [part] }, env(now));
+  const ends = (u) => [u.state.design.pattern.fromLayer, u.state.design.pattern.toLayer, u.answer.kept];
+  // Before both undos, to layer 3 of 10 mm: 20 mm, the start of layer 5 of 5 mm.
+  assert.deepEqual(ends(undo(undo(from(made, 3, 1_003_000), 'layers', 1_004_000).state, 'pattern', 1_005_000)), [5, 25, ['From']]);
+  // Between the two.
+  assert.deepEqual(ends(undo(from(undo(made, 'layers', 1_003_000).state, 3, 1_004_000), 'pattern', 1_005_000)), [3, 25, ['From']]);
+  // On thinner layers with From and To repeated, moved to 50–150 mm: that place stays.
+  let s = change(begin, AI, { layers: { layerHeightMm: 2.5 }, pattern: { fromLayer: 10, toLayer: 25 } }, 1_002_000, { done: true }).state;
+  s = set(s, ME, [{ path: 'pattern.fromLayer', value: 21 }, { path: 'pattern.toLayer', value: 60 }], 1_003_000).state;
+  assert.deepEqual(ends(undo(s, 'layers', 1_004_000)), [11, 30, []]);
+});
 test('undo of a whole step, without parts, takes every part back and names them', () => {
   let s = start();
   const before = s.design;
