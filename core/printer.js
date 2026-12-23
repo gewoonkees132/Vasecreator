@@ -5,6 +5,8 @@
 // The values are a draft, not tested on a printer (D4). No template ever holds
 // a heater code: clay printers have no hot end to wait for.
 
+import { isObject, num, pick } from './design.js';
+
 export const PRINTER_SCHEMA = 'vasecreator/printer';
 export const PRINTER_VERSION = 1;
 
@@ -80,15 +82,6 @@ const DEFAULT = {
 /** @returns {object} a fresh copy of the generic gantry profile */
 export function defaultPrinter() {
   return structuredClone(DEFAULT);
-}
-
-const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const pick = (value, options, fallback) => (options.includes(value) ? value : fallback);
-
-function num(value, fallback, limit, integer = false) {
-  let v = typeof value === 'number' && Number.isFinite(value) ? value : fallback;
-  if (integer) v = Math.round(v);
-  return Math.min(Math.max(v, limit.min), limit.max);
 }
 
 /**

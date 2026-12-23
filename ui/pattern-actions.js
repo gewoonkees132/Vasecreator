@@ -278,8 +278,7 @@ export function softenText(softenCells, r, { compact = false } = {}) {
  */
 function slantOfSetup(d, slant) {
   if (!slant) return { ...NO_SLANT };
-  const fin = (v) => typeof v === 'number' && Number.isFinite(v);
-  if (fin(slant.degrees) || !fin(slant.cells)) {
+  if (Number.isFinite(slant.degrees) || !Number.isFinite(slant.cells)) {
     return { degrees: slant.degrees ?? 0, perFacet: slant.perFacet === true, toDegrees: slant.toDegrees ?? 0 };
   }
   return {

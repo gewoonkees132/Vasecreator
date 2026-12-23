@@ -11,7 +11,7 @@
 import { openDb } from './db.js';
 import { hashRaster } from '../core/raster.js';
 import { validateRecipe } from '../core/patterns.js';
-import { LIMITS } from '../core/design.js';
+import { LIMITS, isObject, num, pick } from '../core/design.js';
 import { DEFAULT_POINTS, DENSITY_FACES, FADE_SHAPES, PATTERN_SITS } from '../core/layer-pattern.js';
 
 let dbPromise = null;
@@ -122,24 +122,15 @@ const FALLBACK = Object.freeze({
   pattern: { depthMm: 5.33, spacingMm: 2, points: DEFAULT_POINTS },
 });
 
-const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
-function num(v, fallback, { min, max }, whole = false) {
-  let x = typeof v === 'number' && Number.isFinite(v) ? v : fallback;
-  if (whole) x = Math.round(x);
-  return Math.min(Math.max(x, min), max);
-}
-const oneOf = (v, list, fallback) => (list.includes(v) ? v : fallback);
-
 // A saved setup's slant: degrees a layer (#19), or, saved before #19, cells
 // a layer, kept as they were: degrees follow from them only on a pot
 // (slantDegreesOfCells), when the setup is applied.
 function savedSlant(s) {
   const perFacet = s.perFacet === true;
-  const finite = (v) => typeof v === 'number' && Number.isFinite(v);
-  if (finite(s.degrees) || !finite(s.cells)) {
+  if (Number.isFinite(s.degrees) || !Number.isFinite(s.cells)) {
     return { degrees: num(s.degrees, 0, LIMITS.slantDeg), perFacet, toDegrees: num(s.toDegrees, 0, LIMITS.slantDeg) };
   }
-  const cells = (v) => Math.round(Math.min(Math.max(finite(v) ? v : 0, -8), 8) * 4) / 4;
+  const cells = (v) => Math.round(Math.min(Math.max(Number.isFinite(v) ? v : 0, -8), 8) * 4) / 4;
   return { cells: cells(s.cells), perFacet, toCells: cells(s.toCells) };
 }
 
@@ -170,18 +161,17 @@ export function normaliseSavedPattern(raw) {
   const settings = {
     depthMm: num(s.depthMm, F.depthMm, LIMITS.patternDepthMm),
     density: {
-      by: oneOf(density.by, DENSITY_FACES, 'spacing'),
+      by: pick(density.by, DENSITY_FACES, 'spacing'),
       spacingMm: num(density.spacingMm, F.spacingMm, LIMITS.spacingMm),
       points: num(density.points, F.points, LIMITS.points, true),
     },
-    fade: { shape: oneOf(fade.shape, FADE_SHAPES, 'even'), amount: num(fade.amount, 1, LIMITS.amount) },
+    fade: { shape: pick(fade.shape, FADE_SHAPES, 'even'), amount: num(fade.amount, 1, LIMITS.amount) },
     softenCells: num(s.softenCells, 0, LIMITS.softenCells),
     slant: savedSlant(slant),
-    sits: oneOf(s.sits, PATTERN_SITS, 'centre'),
+    sits: pick(s.sits, PATTERN_SITS, 'centre'),
   };
   const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 80) : SAVED_NAMES[kind];
-  const time = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
-  return { id: raw.id, kind, name, drawing, settings, created: time(raw.created), updated: time(raw.updated) };
+  return { id: raw.id, kind, name, drawing, settings, created: num(raw.created, 0), updated: num(raw.updated, 0) };
 }
 
 // Other tabs hear about pattern edits, so their swatch grids refresh too.

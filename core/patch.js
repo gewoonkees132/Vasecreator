@@ -3,7 +3,7 @@
 // apply it (Height scales the points, a new Pattern or Morph starts as the app
 // starts it), then normalised, and every correction to what was asked is kept.
 
-import { LIMITS, cloneDesign, normaliseDesign, setDepth, setHeight, setLayerHeight, setWidth } from './design.js';
+import { LIMITS, cloneDesign, isObject, normaliseDesign, setDepth, setHeight, setLayerHeight, setWidth } from './design.js';
 import { normaliseDesignReport } from './corrections.js';
 import { leafPaths, withUnit } from './fields.js';
 import { newPattern } from './layer-pattern.js';
@@ -15,7 +15,8 @@ import { newMorph } from './morph.js';
 /** Keys deep a patch is merged; a value this deep replaces what is there whole. */
 export const MAX_PATCH_DEPTH = 8;
 
-const SKIPPED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+/** Keys that could reach a prototype: no path and no patch goes through them. */
+export const SKIPPED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 // The parents that are null when off: one entry in a diff, as in the report.
 const NULLABLE = ['pattern', 'form.morph'];
 const SIZE_LIMITS = { heightMm: LIMITS.height, widthMm: LIMITS.width, depthMm: LIMITS.depth };
@@ -23,11 +24,8 @@ const SIZE_LIMITS = { heightMm: LIMITS.height, widthMm: LIMITS.width, depthMm: L
 const SIZE_PATHS = { heightMm: 'size.height_mm', widthMm: 'size.width_mm', depthMm: 'size.depth_mm' };
 const NOT_REMOVABLE = 'cannot be removed (only pattern and form.morph can be null)';
 
-const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const finite = (v) => typeof v === 'number' && Number.isFinite(v);
-
-// A path's keys. An asset id may hold a dot, so what follows `assets.` is one key.
-function keysOf(path) {
+/** A path's keys. An asset id may hold a dot, so what follows `assets.` is one key. */
+export function keysOf(path) {
   return path.startsWith('assets.') ? ['assets', path.slice('assets.'.length)] : path.split('.');
 }
 
@@ -98,8 +96,8 @@ function mergeInto(base, patch, depth, prefix, kept) {
 function applyRules(ruled, partial) {
   const form = isObject(partial.form) ? partial.form : {};
   const asksKnots = isObject(form.profile) && Object.hasOwn(form.profile, 'knots');
-  if (finite(form.height) && !asksKnots) setHeight(ruled, form.height);
-  if (finite(partial.layers?.layerHeightMm)) setLayerHeight(ruled, partial.layers.layerHeightMm);
+  if (Number.isFinite(form.height) && !asksKnots) setHeight(ruled, form.height);
+  if (Number.isFinite(partial.layers?.layerHeightMm)) setLayerHeight(ruled, partial.layers.layerHeightMm);
   if (isObject(partial.pattern) && ruled.pattern === null && typeof partial.pattern.drawing === 'string') {
     ruled.pattern = newPattern(ruled, partial.pattern.drawing);
   }
@@ -144,7 +142,7 @@ export function applyPatch(design, partial, { size } = {}) {
   const setters = { heightMm: setHeight, widthMm: setWidth, depthMm: setDepth };
   for (const key of ['heightMm', 'widthMm', 'depthMm']) {
     const mm = size[key];
-    if (!finite(mm)) continue;
+    if (!Number.isFinite(mm)) continue;
     const { min, max } = SIZE_LIMITS[key];
     setters[key](sized, mm);
     if (mm > max) corrections.push({ path: SIZE_PATHS[key], asked: mm, made: max, reason: `at most ${withUnit(max, 'mm')}` });
@@ -153,7 +151,7 @@ export function applyPatch(design, partial, { size } = {}) {
   return { design: normaliseDesign(sized), corrections };
 }
 
-const sameValue = (a, b) => (finite(a) && finite(b) ? Math.abs(a - b) <= 1e-9 : JSON.stringify(a) === JSON.stringify(b));
+const sameValue = (a, b) => (Number.isFinite(a) && Number.isFinite(b) ? Math.abs(a - b) <= 1e-9 : JSON.stringify(a) === JSON.stringify(b));
 
 /**
  * What differs between two designs, leaf by leaf (numbers within 1e-9). A

@@ -3,8 +3,8 @@
 // that corrects; this compares what was asked with what normaliseDesign made,
 // leaf by leaf, and names the rule in design.js behind each difference.
 
-import { LIMITS, MAX_ASSETS, MAX_KNOTS, MIN_KNOTS, assetFault, drawingRefused, layerCounts, normaliseDesign, rangeInMm, readAsset } from './design.js';
-import { fieldAt, formatNumber, withUnit } from './fields.js';
+import { LIMITS, MAX_ASSETS, MAX_KNOTS, MIN_KNOTS, assetFault, drawingRefused, isObject, layerCounts, normaliseDesign, rangeInMm, readAsset } from './design.js';
+import { fieldAt, formatNumber, same, withUnit } from './fields.js';
 import { FACETS_MAP, FACETS_MIN_AROUND, isOwnMap } from './morph.js';
 
 /** @typedef {{ path: string, asked: unknown, made: unknown, reason: string }} Correction */
@@ -19,29 +19,9 @@ const UNCHECKED = new Set(['schema', 'version', 'units', 'meta']);
 // object this deep is reported whole, so hostile nesting cannot exhaust the stack.
 const MAX_DEPTH = 6;
 
-const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 // A design saved before version 7 says so: its version is a number under 7 (D124).
 const savedBefore7 = (json) => typeof json.version === 'number' && json.version < 7;
-const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 const startsWith = (keys, parent) => parent.every((k, i) => keys[i] === k);
-
-// Equal, with numbers within 1e-9: the clamps and the rescaling of the points do
-// arithmetic. Iterative, because what was asked can nest as deep as it likes.
-function same(a, b) {
-  const todo = [[a, b]];
-  while (todo.length) {
-    const [x, y] = todo.pop();
-    if (x === y || (finite(x) && finite(y) && Math.abs(x - y) <= 1e-9)) continue;
-    if (Array.isArray(x) !== Array.isArray(y) || x === null || y === null || typeof x !== 'object' || typeof y !== 'object') return false;
-    const kx = Object.keys(x);
-    if (kx.length !== Object.keys(y).length) return false;
-    for (const k of kx) {
-      if (!Object.hasOwn(y, k)) return false;
-      todo.push([x[k], y[k]]);
-    }
-  }
-  return true;
-}
 
 // The leaves of what was asked, walked the way leafPaths walks a design (it
 // stops at arrays and at each entry of assets), but with the keys kept apart,
@@ -66,7 +46,7 @@ function reasonFor(path, field, asked, made, d) {
   if (path === 'finish.walls') return '1 or 2 walls';
   if (field.type === 'option') return `one of: ${field.options.join(', ')}`;
   if (field.type !== 'number' && field.type !== 'integer') return 'not allowed here';
-  if (!finite(asked)) return 'not a number';
+  if (!Number.isFinite(asked)) return 'not a number';
   if (path === 'layers.seam.angleDeg') return 'angles wrap at 360°';
   if (path === 'pattern.depthMm' && made < asked) return `at most two thirds of the bead width (${formatNumber(made)} mm)`;
   if (path === 'pattern.density.spacingMm') return 'between half a bead width and three';
@@ -101,7 +81,7 @@ function pointCorrections(k, i, m, d) {
         ? `at most ${withUnit(LIMITS.knotR.max, 'mm')}`
         : `too thin for the bead: at least ${withUnit(2 * d.layers.beadWidthMm, 'mm')} (two bead widths)`;
     } else if (key === 'corner') {
-      if (!finite(asked)) reason = 'not a number';
+      if (!Number.isFinite(asked)) reason = 'not a number';
       else reason = asked > made ? `at most ${withUnit(LIMITS.cornerMm.max, 'mm')}` : `at least ${withUnit(0, 'mm')}`;
     } else if (key === 'sharp') reason = 'not allowed here';
     else reason = 'not part of a design';
@@ -115,7 +95,7 @@ function knotCorrections(asked, made, d) {
   if (same(asked, made)) return [];
   const whole = (reason) => [{ path: KNOTS, asked, made, reason }];
   if (!Array.isArray(asked)) return whole('not allowed here');
-  const valid = asked.map((k, i) => [k, i]).filter(([k]) => isObject(k) && finite(k.z) && finite(k.r));
+  const valid = asked.map((k, i) => [k, i]).filter(([k]) => isObject(k) && Number.isFinite(k.z) && Number.isFinite(k.r));
   if (valid.length < asked.length || valid.length < MIN_KNOTS) return whole('not allowed here');
   if (made.length < asked.length) {
     return whole(asked.length > MAX_KNOTS && made.length === MAX_KNOTS ? `at most ${MAX_KNOTS} points` : 'points closer than a layer apart are dropped');
@@ -180,7 +160,7 @@ export function normaliseDesignReport(json) {
     if (path === 'rules.overhangLimitDeg' && savedBefore7(json)) continue;
     // A slant in cells is now the degrees that lean as far (#19), unless degrees were asked too.
     if (design.pattern && (path === 'pattern.slant.cells' || path === 'pattern.slant.toCells')
-      && !finite(json.pattern?.slant?.[path.endsWith('toCells') ? 'toDegrees' : 'degrees'])) continue;
+      && !Number.isFinite(json.pattern?.slant?.[path.endsWith('toCells') ? 'toDegrees' : 'degrees'])) continue;
     // A key holding a dot only looks like a field's path: normaliseDesign reads nested keys.
     const field = keys.some((k) => k.includes('.')) ? null : fieldAt(path);
     const made = field ? valueAt(design, keys) : undefined;
@@ -191,7 +171,7 @@ export function normaliseDesignReport(json) {
 }
 
 function say(value, field) {
-  if (finite(value)) return withUnit(value, field?.unit);
+  if (Number.isFinite(value)) return withUnit(value, field?.unit);
   if (value === undefined || value === null) return 'nothing';
   if (typeof value === 'string') return value;
   if (Array.isArray(value) && field?.type === 'points') return `${value.length} points`;
