@@ -10,6 +10,7 @@ import { cardClosed, cardOpened, onOtherCard } from './cards.js';
 import { DISCOVERY_ON } from '../core/discovery.js';
 import { setupHelpHref, WORDS } from './codesign-words.js';
 import { labelIcon } from './press-label.js';
+import { el } from './el.js';
 
 const BACK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m15 18-6-6 6-6"/></svg>';
 // What the status line says and how its dot looks, while the pot is in co-design.
@@ -23,20 +24,6 @@ const LINES = Object.freeze({
 const SENTENCES = Object.freeze({
   unavailable: WORDS.unavailable, gone: WORDS.gone, resting: WORDS.resting, reload: WORDS.reload, full: WORDS.full,
 });
-
-function el(tag, props = {}, children = []) {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (k === 'class') node.className = v;
-    else if (k === 'html') node.innerHTML = v;
-    else if (k === 'text') node.textContent = v;
-    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
-    else if (v === true) node.setAttribute(k, '');
-    else if (v !== false && v != null) node.setAttribute(k, v);
-  }
-  for (const c of children) node.append(c);
-  return node;
-}
 
 /**
  * Mounts the Co-design card.

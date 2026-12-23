@@ -9,6 +9,7 @@ import { cardClosed, cardOpened, onOtherCard, onPlaceFree, openCard } from './ca
 import { NO_NOTICE, isOpen, noticeState } from './codesign-notice-state.js';
 import { WORDS } from './codesign-words.js';
 import { labelIcon } from './press-label.js';
+import { el } from './el.js';
 
 export { NOTICE_MS, noticeState } from './codesign-notice-state.js';
 
@@ -17,20 +18,6 @@ const TICK_MS = 500;
 // The cards a person is working in, and the phone's full history: the notice waits for them to close. The Co-design card's
 // work is done once an AI has changed the pot, so the notice takes its place.
 const WAITS_FOR = ['warnings', 'size', 'history'];
-
-function el(tag, props = {}, children = []) {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (k === 'class') node.className = v;
-    else if (k === 'html') node.innerHTML = v;
-    else if (k === 'text') node.textContent = v;
-    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
-    else if (v === true) node.setAttribute(k, '');
-    else if (v !== false && v != null) node.setAttribute(k, v);
-  }
-  for (const c of children) node.append(c);
-  return node;
-}
 
 /**
  * Mounts the working note and the undo notice.

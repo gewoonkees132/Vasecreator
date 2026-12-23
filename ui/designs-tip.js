@@ -14,25 +14,13 @@
 // hides in Print.
 
 import { labelIcon } from './press-label.js';
+import { el } from './el.js';
 
 const LS_TIP = 'vc2.designsTip';
 const HINT_CLASS = 'designs-hinted';
 
 function lsGet(name) { try { return localStorage.getItem(name); } catch { return null; } }
 function lsSet(name, v) { try { localStorage.setItem(name, v); } catch { /* storage off */ } }
-
-function el(tag, props = {}, children = []) {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (k === 'class') node.className = v;
-    else if (k === 'text') node.textContent = v;
-    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
-    else if (v === true) node.setAttribute(k, '');
-    else if (v !== false && v != null) node.setAttribute(k, v);
-  }
-  for (const c of children) node.append(c);
-  return node;
-}
 
 /**
  * Mounts the tip into the step frame's tip slot (ui/steps.js `tipHost`).
