@@ -120,7 +120,7 @@ Any change makes a step as today: a control, a drag, an editor session, a preset
 **Redo on a track:**
 
 1. **Redo brings back what undo took back on that track, last first** (H4). Each track keeps its own redo list in the tab. After an undo that stepped over a split step, redo goes back over it, to the newer work.
-2. **A linked step comes back whole.** Its other tracks that stand where it was made from come along. A track with newer work on top of it stays where it is.
+2. **A linked step comes back whole.** Its other tracks that stand where it was made from come along. A track that comes along keeps in its redo list only the steps made on top of the step it lands on; the others can still be clicked. A track with newer work on top of it stays where it is.
 3. **A new step on a track ends that track's redo,** as a new change does today. A new step on another track doesn't: that is the point of the tracks.
 4. **If another track of a linked step has moved on to other work,** there is nothing to redo on this track. The step can still be clicked (§3.6).
 
@@ -132,6 +132,7 @@ Any change makes a step as today: a control, a drag, an editor session, a preset
 - **Two tracks.** The running example: undo in Shape takes back "Neck narrower" only. Undo in Pattern then takes back "Knit deeper" only. Redo in either brings its own step back.
 - **A linked step, nothing newer.** "Opened: Bud vase" over the Classic vase is on Shape and Pattern. Undo in Shape brings back the Classic vase's shape and its Pattern. The line says "also in Pattern" (§4.3).
 - **A linked step with newer work (D134).** After "Opened: Bud vase" comes "Knit deeper" on the Pattern. Undo in Shape brings back the Classic vase's shape; the Pattern keeps Knit deeper on the Bud vase's Pattern. The Bud vase step is now split. Undo in Pattern takes back Knit deeper and steps over the Bud vase, to the Classic vase's Pattern. Redo in Pattern brings Knit deeper back, again over the Bud vase. Redo in Shape brings the Bud vase's shape back, and the step is whole again.
+- **A redo that brings another track along.** "Opened: Bud vase" over the Classic vase, then undo in Shape: both tracks are back on the Classic vase. Knit goes on in Pattern, and undo there takes it back. Redo in Shape now brings back the whole Bud vase, its Pattern too. That Knit was made on the Classic vase, so it leaves Pattern's redo list. Otherwise redo in Pattern would put it on the Bud vase, and the next undo there would go to the Classic vase's Pattern, with half of the Bud vase step showing.
 
 ### 3.5 Putting the tracks together (D135)
 
@@ -423,12 +424,12 @@ All under `node --test`, as today. The column and the phone get a scripted look 
   - stepping over a split step, on undo and on redo;
   - undo in Shape, a new Pattern step, redo in Shape: the pot has the redone height and the new Pattern (§3.5), though no step holds it;
   - redo off when another track moved on;
-  - redo bringing the other tracks along;
+  - redo bringing the other tracks along: Bud vase, undo in Shape, Knit, undo in Pattern, redo in Shape; then there is nothing to redo in Pattern, while a Knit made on the Bud vase can still be redone;
   - a seeded random run of changes, undos, redos and clicks on all three tracks: no track ever stands on a split step, and undo then redo gives back the pot;
   - a click per track ("Shape from …", the others stay, nothing when the same);
   - corrections not written into steps, and back on redo;
   - a change by hand that lifts a correction (H6);
-  - the cap keeps every track's step and the step its next undo goes back to, in memory and in storage: a layer height, 50 steps in Shape and Pattern, a new layer height, and undo gives the first one back;
+  - the cap keeps every track's step and the step its next undo goes back to, in memory and in storage: a layer height, 50 steps in Shape and Pattern, a new layer height, and undo gives the first one back; the same with Knit, 50 steps in Shape and then a preset on both tracks, where one undo gives Knit back;
   - *Clear* after an undo on one track;
   - a reload: the newest step, with the tracks from its `from`;
   - old records (no `tracks`, no `from`) are linked on all three tracks: first step, Height 200, undo, Knit, saved without the fields and read again; then a twist and a base; undo in Shape gives 170 mm with Knit on the base, and the next undo gives 200 mm, plain, on the base; with no new steps, one undo on any track gives Height 200's whole pot (§5);
