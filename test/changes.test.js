@@ -115,6 +115,18 @@ test('a drawing that goes with its Pattern is not an edit (#52)', () => {
   const kept = structuredClone(b); kept.pattern = null; kept.assets['user:x'].cells = [2];
   assert.deepEqual(describeChange(b, kept), [{ part: 'pattern', lines: ['Pattern removed', 'Pattern drawing edited'] }]);
 });
+test('a part says each line once, however many drawings or maps changed, and three lines whole', () => {
+  const a = base();
+  for (const id of ['user:x', 'user:y', 'map:p', 'map:q', 'map:r', 'map:s']) a.assets[id] = { name: 'Mine', rows: ['01'] };
+  const b = structuredClone(a);
+  for (const id of ['user:x', 'user:y', 'map:p', 'map:q']) b.assets[id].rows = ['10'];
+  for (const id of ['map:r', 'map:s']) delete b.assets[id];
+  for (const id of ['map:t', 'map:u']) b.assets[id] = { name: 'New', rows: ['55'] };
+  assert.deepEqual(describeChange(a, b), [
+    { part: 'shape', lines: ['Morph map edited', 'Morph map removed', 'Morph map added'] },
+    { part: 'pattern', lines: ['Pattern drawing edited'] },
+  ]);
+});
 test('a morph arriving and going, and booleans', () => {
   const [a, b] = edit((d) => { d.form.morph = { map: 'lib:wave@1' }; });
   assert.deepEqual(describeChange(a, b, { drawingName: () => 'Wave' }), [{ part: 'shape', lines: ['Morph: Wave'] }]);

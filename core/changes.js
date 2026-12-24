@@ -113,71 +113,63 @@ export function describeChange(before, after, { drawingName } = {}) {
   const nameOf = (id) => (typeof id === 'string' ? valueAt(after, `assets.${id}`)?.name ?? drawingName?.(id) ?? null : null);
   // A morph map is named by the app's own list first, then as a drawing, and at worst by its id.
   const morphName = (id) => MORPH_MAPS.find((m) => m.id === id)?.name ?? nameOf(id) ?? id;
-  const byPart = new Map([...PARTS, null].map((p) => [p, []]));
-  const say = (d, line) => line && byPart.get(d.part).push(line);
 
-  // A drawing that arrives with the pattern is new, not edited; so is a map that arrives with the Morph.
-  const drawingBefore = valueAt(before, 'pattern.drawing');
-  const drawingAfter = valueAt(after, 'pattern.drawing');
-  const mapBefore = valueAt(before, 'form.morph.map');
-  const mapAfter = valueAt(after, 'form.morph.map');
-  let edited = false;
-  let mapEdited = false;
-  let mapAdded = false;
-  let mapRemoved = false;
+  // The Pattern or the Morph arriving or going as a whole.
+  const wholeLine = ({ prefix, label }) => {
+    const now = valueAt(after, prefix);
+    if (!now) return `${label} removed`;
+    const name = prefix === 'pattern' ? nameOf(now.drawing) : morphName(now.map);
+    return name ? `${label}: ${name}` : `${label} added`;
+  };
 
-  for (const d of differences(before, after)) {
-    const { path, field } = d;
+  // A drawing or a map of your own. One that the Pattern or the Morph switches to in the same
+  // change is new, not edited, and that line names it. An image has no line of its own.
+  const assetLine = (id, was, now) => {
+    const isPickedAt = (path) => id === valueAt(after, path) && id !== valueAt(before, path);
+    if (id.startsWith('user:')) {
+      // The Pattern's own drawing, gone with the Pattern (refused, #52), is said by "Pattern removed".
+      const wentWithPattern = now === undefined && id === valueAt(before, 'pattern.drawing') && valueAt(after, 'pattern.drawing') === undefined;
+      return wentWithPattern || isPickedAt('pattern.drawing') ? null : 'Pattern drawing edited';
+    }
+    if (id.startsWith('map:')) {
+      // A map (D116) that is gone is told, with "Morph removed" if it was in use: it was refused, or
+      // went with an undo or another design opened. Neither the app nor a null removes one.
+      if (now === undefined) return 'Morph map removed';
+      if (isPickedAt('form.morph.map')) return null;
+      // Beside the map in use, or with no Morph at all, a new one is added, not edited.
+      return was === undefined ? 'Morph map added' : 'Morph map edited';
+    }
+    return null;
+  };
+
+  const lineOf = ({ path, field, optional }) => {
+    if (optional) return wholeLine(optional);
+    const was = valueAt(before, path);
+    const now = valueAt(after, path);
     if (lies(path, 'meta')) {
       // A new name says itself; a description, which can be long, only that it changed.
-      const name = path === 'meta.name' && valueAt(after, path);
-      say(d, typeof name === 'string' && name.trim() ? `${field.label}: ${name.trim()}` : `${field.label} changed`);
-    } else if (d.optional) {
-      const { prefix, label } = d.optional;
-      const now = valueAt(after, prefix);
-      const name = now && (prefix === 'pattern' ? nameOf(now.drawing) : morphName(now.map));
-      say(d, !now ? `${label} removed` : name ? `${label}: ${name}` : `${label} added`);
-    } else if (field.type === 'assets') {
-      const id = path.slice(7);
-      // The Pattern's own drawing, gone with the Pattern (refused, #52), is said by "Pattern removed".
-      const wentWithPattern = id === drawingBefore && drawingAfter === undefined && valueAt(after, path) === undefined;
-      if (id.startsWith('user:') && !edited && !wentWithPattern && !(id === drawingAfter && drawingBefore !== drawingAfter)) {
-        edited = true;
-        say(d, 'Pattern drawing edited');
-      }
-      // A map of your own (D116): its levels changed, under the Morph or beside it. One that is
-      // gone is told, with "Morph removed" if it was in use. A map goes when it is refused, or
-      // with an undo or another design opened; neither the app nor a null removes one. One kept
-      // beside the Morph and refused went without a word before review round 2.
-      // One that came in beside the one picked, or with no Morph at all, is added, not edited (the audit of 2026-12-04).
-      if (id.startsWith('map:') && !(id === mapAfter && mapBefore !== mapAfter) && after.assets?.[id] !== undefined) {
-        const added = before.assets?.[id] === undefined;
-        if (added ? !mapAdded : !mapEdited) {
-          if (added) mapAdded = true;
-          else mapEdited = true;
-          say(d, added ? 'Morph map added' : 'Morph map edited');
-        }
-      }
-      if (id.startsWith('map:') && !mapRemoved && before.assets?.[id] !== undefined && after.assets?.[id] === undefined) {
-        mapRemoved = true;
-        say(d, 'Morph map removed');
-      }
-    } else if (field.type === 'points') {
-      if (!followsHeight(before, after)) say(d, pointsLine(before, after));
-    } else if (path === 'pattern.drawing') {
-      const name = nameOf(drawingAfter);
-      say(d, name ? `Pattern: ${name}` : 'Pattern changed');
-    } else if (path === 'form.morph.map') {
-      say(d, `Morph: ${morphName(valueAt(after, path))}`);
-    } else if (path === 'form.plan.depthRatio') {
-      say(d, depthLine(before, after) ?? fieldLine(field, valueAt(before, path), valueAt(after, path)));
-    } else {
-      say(d, fieldLine(field, valueAt(before, path), valueAt(after, path)));
+      const name = path === 'meta.name' && typeof now === 'string' && now.trim();
+      return name ? `${field.label}: ${name}` : `${field.label} changed`;
     }
-  }
+    if (field.type === 'assets') return assetLine(path.slice(7), was, now);
+    if (field.type === 'points') return followsHeight(before, after) ? null : pointsLine(before, after);
+    if (path === 'pattern.drawing') {
+      const name = nameOf(now);
+      return name ? `Pattern: ${name}` : 'Pattern changed';
+    }
+    if (path === 'form.morph.map') return `Morph: ${morphName(now)}`;
+    const depth = path === 'form.plan.depthRatio' ? depthLine(before, after) : null;
+    return depth ?? fieldLine(field, was, now);
+  };
 
-  return [...byPart.keys()].filter((p) => byPart.get(p).length).map((part) => {
-    const all = byPart.get(part);
+  // Each part says a line once, however many drawings or maps it is about.
+  const byPart = new Map([...PARTS, null].map((p) => [p, new Set()]));
+  for (const d of differences(before, after)) {
+    const line = lineOf(d);
+    if (line) byPart.get(d.part).add(line);
+  }
+  return [...byPart].filter(([, said]) => said.size).map(([part, said]) => {
+    const all = [...said];
     const lines = all.length > MAX_LINES ? [...all.slice(0, MAX_LINES), `and ${all.length - MAX_LINES} more`] : all;
     return { part, lines };
   });
