@@ -33,7 +33,7 @@ export function footprintAt(design) {
  * Footprint and corner-rounding controls.
  * @param {object} store
  * @param {{ hideLabel?: boolean }} [opts] hide the Footprint label where a heading already says it
- * @returns {{ els: HTMLElement[], update(design: object): void, destroy(): void }}
+ * @returns {{ els: HTMLElement[], update(design: object): void }}
  */
 export function footprintControls(store, opts = {}) {
   const footprint = segmented({
@@ -66,10 +66,6 @@ export function footprintControls(store, opts = {}) {
         corner.set(Math.round((plan.cornerRounding ?? 0) * 100));
         corner.setInfo(`≈ ${Math.round(footprintAt(design).cornerMm)} mm at the widest point`);
       }
-    },
-    destroy() {
-      footprint.destroy();
-      corner.destroy();
     },
   };
 }
@@ -202,14 +198,7 @@ const section = {
     };
     update(store.state);
 
-    return {
-      update,
-      destroy() {
-        fp.destroy();
-        twist.destroy();
-        el.replaceChildren();
-      },
-    };
+    return { update };
   },
 };
 

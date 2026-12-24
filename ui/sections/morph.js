@@ -303,13 +303,7 @@ const section = {
     };
     update(store.state);
 
-    return {
-      update,
-      destroy() {
-        for (const c of [softness, strength, repeats, blend, rows, stagger, irregularity, rim]) c.destroy?.();
-        el.replaceChildren();
-      },
-    };
+    return { update };
   },
 };
 

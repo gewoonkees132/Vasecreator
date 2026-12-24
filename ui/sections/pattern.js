@@ -222,7 +222,7 @@ const section = {
       potPoints.textContent = known ? `The whole pot: ${wholeText(state.result.pointCount)} points` : '';
       potPoints.hidden = !known;
     };
-    const offResult = store.subscribe((state, what) => {
+    store.subscribe((state, what) => {
       if (!what.has('result') && !what.has('design')) return;
       showPotPoints(state);
       showLessDeep(state);
@@ -410,17 +410,9 @@ const section = {
     };
     update(store.state);
     refreshSaved();
-    const offPatterns = onPatternsChanged(refreshSaved);
+    onPatternsChanged(refreshSaved);
 
-    return {
-      update,
-      destroy() {
-        offPatterns?.();
-        offResult?.();
-        for (const c of [depth, spacing, points, from, to, amount, soften, slant, perFacet, slantTo]) c.destroy?.();
-        el.replaceChildren();
-      },
-    };
+    return { update };
   },
 };
 

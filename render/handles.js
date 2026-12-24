@@ -48,8 +48,6 @@ const CSS = `
 }
 `;
 
-let styleUsers = 0;
-
 /**
  * @typedef {object} ProfileHandleCallbacks
  * @property {(index: number, value: { z: number, r: number }) => void} [onDrag] raw value while dragging or nudging
@@ -70,7 +68,7 @@ let styleUsers = 0;
  * @param {HTMLElement} overlayEl
  * @param {ProfileHandleCallbacks} callbacks
  * @returns {{ update(design: object, profileLine: Float32Array | null): void, setSelected(index: number | null): void,
- *   setVisible(visible: boolean): void, dispose(): void }}
+ *   setVisible(visible: boolean): void }}
  */
 export function createProfileHandles(renderer, overlayEl, callbacks = {}) {
   const { onDrag, onCommit, onAdd, onRemove, onSelect } = callbacks;
@@ -331,12 +329,11 @@ export function createProfileHandles(renderer, overlayEl, callbacks = {}) {
     if (i >= 0) onRemove?.(i);
   });
 
-  const onDocPointerDown = (e) => {
+  document.addEventListener('pointerdown', (e) => {
     if (removeIndex >= 0 && e.target !== removeBtn && !els.includes(e.target)) hideRemove();
-  };
-  document.addEventListener('pointerdown', onDocPointerDown, true);
+  }, true);
 
-  const unsubscribe = renderer.onAfterRender(layout);
+  renderer.onAfterRender(layout);
 
   return {
     /**
@@ -383,19 +380,10 @@ export function createProfileHandles(renderer, overlayEl, callbacks = {}) {
       if (!visible) hideRemove();
       else layout();
     },
-
-    dispose() {
-      unsubscribe();
-      document.removeEventListener('pointerdown', onDocPointerDown, true);
-      root.remove();
-      renderer.controls.enabled = true;
-      if (--styleUsers === 0) document.getElementById(STYLE_ID)?.remove();
-    },
   };
 }
 
 function injectStyle() {
-  styleUsers++;
   if (document.getElementById(STYLE_ID)) return;
   const style = document.createElement('style');
   style.id = STYLE_ID;

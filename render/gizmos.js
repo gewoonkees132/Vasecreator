@@ -50,13 +50,11 @@ const CSS = `
 const ARROWS_V = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1L2.2 4h5.6zM5 9L2.2 6h5.6z" fill="currentColor"/></svg>';
 const ARROWS_H = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 5l3-2.8v5.6zM9 5L6 2.2v5.6z" fill="currentColor"/></svg>';
 
-let styleUsers = 0;
-
 /**
  * @param {import('./beads.js').BeadRenderer} renderer
  * @param {HTMLElement} overlayEl  the overlay over the canvas (shared with handles.js)
  * @param {{ onRange?(target: 'pattern', which: 'from' | 'to', zMm: number): void, onSeam?(angleDeg: number): void, onCommit?(): void }} callbacks
- * @returns {{ setMode(mode: 'pattern' | 'seam' | null): void, update(design: object, result: object | null): void, dispose(): void }}
+ * @returns {{ setMode(mode: 'pattern' | 'seam' | null): void, update(design: object, result: object | null): void }}
  */
 export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } = {}) {
   injectStyle();
@@ -412,7 +410,7 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
     });
   }
 
-  const unsubscribe = renderer.onAfterRender(layout);
+  renderer.onAfterRender(layout);
 
   function show() {
     const on = !!mode && !!design && !!result && (!isRange() || !!rangeOf());
@@ -441,17 +439,10 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
       result = nextResult;
       show();
     },
-    dispose() {
-      unsubscribe();
-      root.remove();
-      renderer.controls.enabled = true;
-      if (--styleUsers === 0) document.getElementById(STYLE_ID)?.remove();
-    },
   };
 }
 
 function injectStyle() {
-  styleUsers++;
   if (document.getElementById(STYLE_ID)) return;
   const style = document.createElement('style');
   style.id = STYLE_ID;

@@ -170,13 +170,7 @@ const section = {
     };
     update(store.state);
 
-    return {
-      update,
-      destroy() {
-        rows.forEach((r) => { r.z.destroy(); r.r.destroy(); r.corner.destroy(); });
-        el.replaceChildren();
-      },
-    };
+    return { update };
   },
 };
 

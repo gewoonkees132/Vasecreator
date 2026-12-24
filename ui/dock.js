@@ -42,7 +42,7 @@ const BACK_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="
  * @param {HTMLElement} el  the dock element (ui/steps.js puts it in the panel)
  * @param {object} ctx  main.js's ctx
  * @param {{ openSheet(part?: string, opts?: { focus?: boolean }): void }} frame
- * @returns {{ tipSlot: HTMLElement, grabber: HTMLElement, setActive(on: boolean): void, destroy(): void }}
+ * @returns {{ tipSlot: HTMLElement, grabber: HTMLElement, setActive(on: boolean): void }}
  */
 export function mountDock(el, ctx, frame) {
   const { store, library } = ctx;
@@ -266,7 +266,7 @@ export function mountDock(el, ctx, frame) {
       })
       .catch((err) => console.warn('My patterns not loaded', err));
   refreshSaved();
-  const offPatterns = onPatternsChanged(refreshSaved);
+  onPatternsChanged(refreshSaved);
 
   // ---------- Save to My patterns (D48): the name form in the adjuster ----------
 
@@ -516,7 +516,7 @@ export function mountDock(el, ctx, frame) {
     }
   }
 
-  const unsubscribe = store.subscribe((state, what) => {
+  store.subscribe((state, what) => {
     forgetHeldBack(state, env);
     if (what.has('design') || what.has('view')) update(state);
     // A new preview says where the Pattern holds back, which Depth's note reads (W11).
@@ -534,13 +534,6 @@ export function mountDock(el, ctx, frame) {
         tool = null;
         update(store.state);
       }
-    },
-    destroy() {
-      unsubscribe();
-      offPatterns?.();
-      clearTimeout(msgTimer);
-      dial.destroy();
-      el.replaceChildren();
     },
   };
 }

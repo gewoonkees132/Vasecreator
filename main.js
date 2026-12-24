@@ -125,7 +125,6 @@ function withImages(engine) {
       sent.add(hash);
       missing.delete(hash);
     },
-    dispose: () => engine.dispose(),
   };
 }
 

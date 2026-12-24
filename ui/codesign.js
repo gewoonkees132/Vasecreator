@@ -29,7 +29,7 @@ const SENTENCES = Object.freeze({
  * Mounts the Co-design card.
  * @param {HTMLElement} host  div#codesign
  * @param {{ store, codesign: ReturnType<import('./codesign-session.js').createCodesign> }} ctx
- * @returns {{ open(opener?: HTMLElement): void, close(): void, get isOpen(): boolean, destroy(): void }}
+ * @returns {{ open(opener?: HTMLElement): void, close(): void, get isOpen(): boolean }}
  */
 export function mountCodesign(host, ctx) {
   const { store, codesign } = ctx;
@@ -233,12 +233,12 @@ export function mountCodesign(host, ctx) {
     }
   });
 
-  const stopCards = onOtherCard('codesign', () => close());
-  const stopSession = codesign.subscribe((event) => { if (event.t === 'state') render(); });
+  onOtherCard('codesign', () => close());
+  codesign.subscribe((event) => { if (event.t === 'state') render(); });
   // Print turns Start off and on again; a pot that gains or loses an image changes a sentence.
   let lastMode = store.state.view.mode;
   let lastImage = codesign.state.usesImage;
-  const stopStore = store.subscribe((state, what) => {
+  store.subscribe((state, what) => {
     if (card.hidden) return;
     const image = what.has('design') ? codesign.state.usesImage : lastImage;
     if (state.view.mode !== lastMode || image !== lastImage) {
@@ -252,12 +252,5 @@ export function mountCodesign(host, ctx) {
     open,
     close,
     get isOpen() { return !card.hidden; },
-    destroy() {
-      stopCards();
-      stopSession();
-      stopStore();
-      document.removeEventListener('pointerdown', outside, true);
-      host.replaceChildren();
-    },
   };
 }

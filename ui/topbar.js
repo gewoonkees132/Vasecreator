@@ -22,7 +22,6 @@ const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigat
  * @param {HTMLElement} header  header.topbar (holds #logo-button, #logo-menu, .topbar-actions)
  * @param {{ store, designs: { open(): void, promptSave(): void }, codesign?: object, codesignCard?: { open(opener?: HTMLElement): void } }} ctx
  *   with `ctx.codesign`, a Co-design button right of Designs and an entry in the logo's menu (co-design D99, C65)
- * @returns {{ destroy(): void }}
  */
 export function mountTopbar(header, ctx) {
   const { store } = ctx;
@@ -108,8 +107,10 @@ export function mountTopbar(header, ctx) {
       node.setAttribute('aria-label', on ? WORDS.buttonOn : WORDS.button);
     }
   }
-  const stopCodesign = ctx.codesign ? ctx.codesign.subscribe((event) => { if (event.t === 'state') updateCodesign(); }) : () => {};
-  if (ctx.codesign) updateCodesign();
+  if (ctx.codesign) {
+    ctx.codesign.subscribe((event) => { if (event.t === 'state') updateCodesign(); });
+    updateCodesign();
+  }
 
   function update() {
     const printing = store.state.view.mode === 'print';
@@ -124,18 +125,8 @@ export function mountTopbar(header, ctx) {
     menuSave.disabled = printing;
   }
 
-  const unsubscribe = store.subscribe((state, what) => {
+  store.subscribe((state, what) => {
     if (what.has('history') || what.has('view') || what.has('design')) update();
   });
   update();
-
-  return {
-    destroy() {
-      unsubscribe();
-      stopCodesign();
-      closeMenu();
-      actions.replaceChildren();
-      menu.replaceChildren();
-    },
-  };
 }

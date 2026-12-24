@@ -26,20 +26,15 @@ export const openCard = () => open;
 /**
  * Calls `close` when a card other than `id` opens.
  * @param {string} id @param {() => void} close
- * @returns {() => void} stops listening
  */
 export function onOtherCard(id, close) {
-  const heard = (event) => { if (event.detail !== id) close(); };
-  document.addEventListener(OPENED, heard);
-  return () => document.removeEventListener(OPENED, heard);
+  document.addEventListener(OPENED, (event) => { if (event.detail !== id) close(); });
 }
 
 /**
  * Calls `fn` each time a card closes and the place is free.
  * @param {() => void} fn
- * @returns {() => void} stops listening
  */
 export function onPlaceFree(fn) {
   document.addEventListener(CLOSED, fn);
-  return () => document.removeEventListener(CLOSED, fn);
 }

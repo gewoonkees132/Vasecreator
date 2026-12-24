@@ -1,7 +1,7 @@
 // Form controls for the design panels: number field, slider, segmented
 // control, toggle and select. Plain DOM, no framework.
 //
-// Every factory returns { el, set(value), destroy() }. `onInput` is for live
+// Every factory returns { el, set(value) }. `onInput` is for live
 // updates during a gesture (the caller uses store.change), `onCommit` ends the
 // gesture (store.commit). A typed value calls both, once, on Enter or blur.
 // set() never moves focus and never overwrites a field the user is typing in,
@@ -442,7 +442,7 @@ export function snapTo(v, min, max, snap, decimals) {
  * @param {number} [o.snap] coarse step for dragging the thumb
  * @param {number} [o.fieldMin] the least the number field takes (default: min)
  * @param {number} [o.fieldMax] the most the number field takes (default: max)
- * @returns {{ el: HTMLElement, set(v: number): void, setInfo(text: string): void, setDisabled(d: boolean): void, destroy(): void }}
+ * @returns {{ el: HTMLElement, set(v: number): void, setInfo(text: string): void, setDisabled(d: boolean): void }}
  */
 export function slider(o) {
   const step = o.step ?? 1;
@@ -585,11 +585,6 @@ export function slider(o) {
       ticks?.replaceChildren(...marks.map((m) => el('option', { value: String(m) })));
       range.value = String(value);
     },
-    destroy() {
-      release();
-      field.destroy();
-      root.remove();
-    },
   };
 }
 
@@ -602,7 +597,7 @@ export function slider(o) {
  * @param {any} o.value
  * @param {(v: any) => void} [o.onChange]
  * @param {boolean} [o.hideLabel] keep the label for screen readers only
- * @returns {{ el: HTMLElement, set(v: any): void, destroy(): void }}
+ * @returns {{ el: HTMLElement, set(v: any): void }}
  */
 export function segmented(o) {
   let value = o.value;
@@ -661,16 +656,13 @@ export function segmented(o) {
       value = v;
       render();
     },
-    destroy() {
-      root.remove();
-    },
   };
 }
 
 /**
  * An on/off switch.
  * @param {{ label: string, value: boolean, onChange?: (v: boolean) => void }} o
- * @returns {{ el: HTMLElement, set(v: boolean): void, destroy(): void }}
+ * @returns {{ el: HTMLElement, set(v: boolean): void }}
  */
 export function toggle(o) {
   let value = !!o.value;
@@ -691,16 +683,13 @@ export function toggle(o) {
       value = !!v;
       render();
     },
-    destroy() {
-      root.remove();
-    },
   };
 }
 
 /**
  * A labelled native select.
  * @param {{ label: string, options: { value: string, label: string }[], value: string, onChange?: (v: string) => void }} o
- * @returns {{ el: HTMLElement, set(v: string): void, destroy(): void }}
+ * @returns {{ el: HTMLElement, set(v: string): void }}
  */
 export function select(o) {
   const id = nextId('sel');
@@ -715,9 +704,6 @@ export function select(o) {
     el: root,
     set(v) {
       if (document.activeElement !== sel) sel.value = String(v);
-    },
-    destroy() {
-      root.remove();
     },
   };
 }
