@@ -64,7 +64,6 @@ function countLabel(warnings) {
  * closes. In Print the rules only show (C31).
  * @param {HTMLElement} root  div#chips
  * @param {{ store }} ctx
- * @returns {{ destroy(): void }}
  */
 export function mountChips(root, ctx) {
   const { store } = ctx;
@@ -240,8 +239,8 @@ export function mountChips(root, ctx) {
   });
 
   // One card at a time (ui/cards.js): the Co-design card shares this place.
-  const stopWarnCards = onOtherCard('warnings', () => closeCard());
-  const stopSizeCards = onOtherCard('size', () => closeSize());
+  onOtherCard('warnings', () => closeCard());
+  onOtherCard('size', () => closeSize());
 
   // ---------- Size card ----------
 
@@ -519,24 +518,10 @@ export function mountChips(root, ctx) {
     syncChip();
   }
 
-  const unsubscribe = store.subscribe((state, what) => {
+  store.subscribe((state, what) => {
     if (what.has('result') || what.has('view') || what.has('design')) update(state, what);
     if (what.has('result') || what.has('view') || what.has('design')) syncSize(state, { values: what.has('result') });
   });
   update(store.state, new Set(['result']));
   syncSize(store.state);
-
-  return {
-    destroy() {
-      unsubscribe();
-      fitToken += 1;
-      document.removeEventListener('pointerdown', outside, true);
-      document.removeEventListener('pointerdown', outsideSize, true);
-      stopWarnCards();
-      stopSizeCards();
-      Object.values(fields).forEach((f) => f.destroy());
-      for (const { controls } of blocks.values()) controls.forEach((c) => c.destroy());
-      root.replaceChildren();
-    },
-  };
 }

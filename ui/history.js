@@ -26,7 +26,6 @@ const PHONE = '(max-width: 760px)';
  * Mounts the history card.
  * @param {HTMLElement} root  div#rightcol
  * @param {{ store }} ctx
- * @returns {{ destroy(): void }}
  */
 export function mountHistory(root, ctx) {
   const { store } = ctx;
@@ -121,7 +120,7 @@ export function mountHistory(root, ctx) {
     renderInto(list, phone.matches);
   }
   phone.addEventListener('change', syncPhone);
-  const stopCards = onOtherCard('history', () => closeOverlay());
+  onOtherCard('history', () => closeOverlay());
 
   function renderInto(target, compact) {
     const steps = store.history();
@@ -216,25 +215,13 @@ export function mountHistory(root, ctx) {
   }
 
   let lastMode = store.state.view.mode;
-  const unsubscribe = store.subscribe((state, what) => {
+  store.subscribe((state, what) => {
     if (what.has('history')) render();
     if (what.has('view') && state.view.mode !== lastMode) { lastMode = state.view.mode; render(); }
   });
 
   // Keep "1 min", "3 min"… honest without re-rendering on every change.
-  const timer = setInterval(render, 30000);
+  setInterval(render, 30000);
 
   syncPhone();
-
-  return {
-    destroy() {
-      unsubscribe();
-      clearInterval(timer);
-      phone.removeEventListener('change', syncPhone);
-      stopCards();
-      for (const { url } of urls.values()) URL.revokeObjectURL(url);
-      urls.clear();
-      root.replaceChildren();
-    },
-  };
 }

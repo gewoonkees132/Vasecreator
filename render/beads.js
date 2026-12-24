@@ -306,7 +306,6 @@ export class BeadRenderer {
     this._everFitted = false;
     this._raf = 0;
     this._lost = false;
-    this._disposed = false;
     this._afterRender = new Set();
     this._seamVisible = false;
     this._bed = null;
@@ -390,15 +389,15 @@ export class BeadRenderer {
     this._v = new THREE.Vector3();
 
     this._frame = this._frame.bind(this);
-    this._onDblClick = () => this.fitCamera();
-    this._onLost = (e) => {
+    canvas.addEventListener('dblclick', () => this.fitCamera());
+    canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       this._lost = true;
       cancelAnimationFrame(this._raf);
       this._raf = 0;
       console.warn('BeadRenderer: WebGL context lost; waiting for it to come back.');
-    };
-    this._onRestored = () => {
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
       // three rebuilds its own state first (its listener was added earlier);
       // only the prefiltered environment has no source to re-upload from.
       // The old one belonged to the dead context: drop it, don't dispose it.
@@ -408,10 +407,7 @@ export class BeadRenderer {
       this._initEnvironment();
       console.info('BeadRenderer: WebGL context restored.');
       this.requestRender();
-    };
-    canvas.addEventListener('dblclick', this._onDblClick);
-    canvas.addEventListener('webglcontextlost', this._onLost);
-    canvas.addEventListener('webglcontextrestored', this._onRestored);
+    });
     this._resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => this.resize()) : null;
     this._resizeObserver?.observe(canvas);
 
@@ -563,7 +559,7 @@ export class BeadRenderer {
 
   /** Schedules one frame. Cheap to call often: frames are coalesced. */
   requestRender() {
-    if (this._raf || this._lost || this._disposed) return;
+    if (this._raf || this._lost) return;
     this._raf = requestAnimationFrame(this._frame);
   }
 
@@ -571,11 +567,9 @@ export class BeadRenderer {
    * Registers a callback run after every on-screen render (not thumbnails),
    * when the camera matrices are current; handles.js repositions its DOM here.
    * @param {() => void} fn
-   * @returns {() => void} unsubscribe
    */
   onAfterRender(fn) {
     this._afterRender.add(fn);
-    return () => this._afterRender.delete(fn);
   }
 
   /**
@@ -689,37 +683,11 @@ export class BeadRenderer {
     return pixelsToBlob(pixels, size, THUMB_SUPERSAMPLE);
   }
 
-  /** Releases the GPU resources and listeners. The canvas stays. */
-  dispose() {
-    this._disposed = true;
-    cancelAnimationFrame(this._raf);
-    this._resizeObserver?.disconnect();
-    this._canvas.removeEventListener('dblclick', this._onDblClick);
-    this._canvas.removeEventListener('webglcontextlost', this._onLost);
-    this._canvas.removeEventListener('webglcontextrestored', this._onRestored);
-    this._controls.dispose();
-    this._afterRender.clear();
-    this.setBed(null);
-    this._mesh.geometry.dispose();
-    this._material.dispose();
-    this._shadow.geometry.dispose();
-    this._shadow.material.map.dispose();
-    this._shadow.material.dispose();
-    this._seam.geometry.dispose();
-    this._seam.material.dispose();
-    this._envTexture?.dispose();
-    this._pmrem?.dispose();
-    this._thumbHdr?.dispose();
-    this._thumbOut?.dispose();
-    this._outputPass?.dispose();
-    this._renderer.dispose();
-  }
-
   // ---------------------------------------------------------------- internals
 
   _frame() {
     this._raf = 0;
-    if (this._lost || this._disposed) return;
+    if (this._lost) return;
     // With damping, update() keeps reporting motion until the orbit settles.
     const moving = this._controls.update();
     this._renderNow();

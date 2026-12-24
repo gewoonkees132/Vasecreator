@@ -86,7 +86,7 @@ const section = {
     };
     update(store.state);
 
-    return { update, destroy() { el.replaceChildren(); } };
+    return { update };
   },
 };
 

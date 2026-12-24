@@ -102,7 +102,7 @@ function format(v, decimals) {
  * @param {(v: number) => void} o.onInput
  * @param {(v: number) => void} o.onCommit
  * @returns {{ el: HTMLElement, configure(spec: DialSpec): void, setRange(min: number, max: number): void, set(v: number): void, setNote(text: string): void,
- *   setDisabled(disabled: boolean): void, setExtra(node: HTMLElement | null): void, destroy(): void }}
+ *   setDisabled(disabled: boolean): void, setExtra(node: HTMLElement | null): void }}
  *
  * @typedef {{ label: string, unit?: string, min: number, max: number, step: number, decimals?: number,
  *   value: number, wrap?: number, disabled?: boolean, note?: string }} DialSpec
@@ -466,13 +466,6 @@ export function createDial({ onInput, onCommit }) {
     /** A small control left of the value (the depth lock). */
     setExtra(node) {
       extraBox.replaceChildren(...(node ? [node] : []));
-    },
-    destroy() {
-      stopMomentum();
-      stopRepeat();
-      ro?.disconnect();
-      cancelAnimationFrame(drawFrame);
-      el.remove();
     },
   };
 }

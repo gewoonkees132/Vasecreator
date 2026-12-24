@@ -77,10 +77,9 @@ export function cachedImage(hash) {
   return cache.get(hash) ?? null;
 }
 
-/** Called with the hash whenever an image is saved. Returns unsubscribe. */
+/** Called with the hash whenever an image is saved. */
 export function onImageSaved(fn) {
   imageListeners.add(fn);
-  return () => imageListeners.delete(fn);
 }
 
 /**
@@ -233,8 +232,7 @@ export async function deletePattern(id) {
   changed();
 }
 
-/** Called after "My patterns" changed (here or in another tab). Returns unsubscribe. */
+/** Called after "My patterns" changed (here or in another tab). */
 export function onPatternsChanged(fn) {
   patternListeners.add(fn);
-  return () => patternListeners.delete(fn);
 }

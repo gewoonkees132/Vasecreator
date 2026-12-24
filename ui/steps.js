@@ -64,8 +64,8 @@ const printSection = {
   title: 'Print',
   summary: () => 'walls, printer, check and export',
   mount(el, ctx) {
-    const panel = mountPrintPanel(el, ctx);
-    return { update() {}, destroy: () => panel.destroy() };
+    mountPrintPanel(el, ctx);
+    return { update() {} };
   },
 };
 
@@ -143,11 +143,11 @@ function lsSet(name, v) { try { localStorage.setItem(name, v); } catch { /* stor
  * Mounts the step frame into the panel and keeps it in step with the store.
  * @param {HTMLElement} panel  aside#panel
  * @param {object} ctx  main.js's ctx (store, library, engine, renderer, …)
- * @returns {{ tipHost: HTMLElement, destroy(): void }} tipHost: where the first-visit tip goes (§7.6)
+ * @returns {{ tipHost: HTMLElement }} tipHost: where the first-visit tip goes (§7.6)
  */
 export function mountSteps(panel, ctx) {
   const { store } = ctx;
-  const phoneMedia = globalThis.matchMedia ? matchMedia(PHONE_QUERY) : { matches: false, addEventListener() {}, removeEventListener() {} };
+  const phoneMedia = globalThis.matchMedia ? matchMedia(PHONE_QUERY) : { matches: false, addEventListener() {} };
   let moreOpen = lsGet(LS_MORE) === '1';
   let sheetOpen = lsGet(LS_SHEET) === 'open';
 
@@ -352,7 +352,7 @@ export function mountSteps(panel, ctx) {
       entry.instance = entry.section.mount(entry.host, ctx);
     } catch (err) {
       console.error(`[steps] ${entry.section.id} failed to mount`, err);
-      entry.instance = { update() {}, destroy() {}, broken: true };
+      entry.instance = { update() {} };
       return;
     }
     if (entry.parts.length > 1) tagParts(entry);
@@ -497,24 +497,12 @@ export function mountSteps(panel, ctx) {
     render(store.state);
   }
 
-  const onMedia = () => setLayout();
-  phoneMedia.addEventListener('change', onMedia);
+  phoneMedia.addEventListener('change', setLayout);
   setLayout();
-  const unsubscribe = store.subscribe((state, what) => {
+  store.subscribe((state, what) => {
     if (what.has('design') || what.has('view')) render(state);
     if (what.has('design')) scheduleSummaries();
   });
 
-  return {
-    tipHost,
-    destroy() {
-      unsubscribe();
-      clearTimeout(summaryTimer);
-      phoneMedia.removeEventListener('change', onMedia);
-      for (const entry of entries) entry.instance?.destroy();
-      dock.destroy();
-      panel.replaceChildren();
-      panel.classList.remove('steps', 'steps--phone', 'steps--sheet', 'steps--dock');
-    },
-  };
+  return { tipHost };
 }

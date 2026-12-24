@@ -23,7 +23,6 @@ const WAITS_FOR = ['warnings', 'size', 'history'];
  * Mounts the working note and the undo notice.
  * @param {{ note: HTMLElement, notice: HTMLElement }} hosts  div#codesign-note and div#codesign-notice-host
  * @param {{ store, codesign: ReturnType<import('./codesign-session.js').createCodesign> }} ctx
- * @returns {{ destroy(): void }}
  */
 export function mountCodesignNotice({ note, notice }, ctx) {
   const { store, codesign } = ctx;
@@ -155,16 +154,16 @@ export function mountCodesignNotice({ note, notice }, ctx) {
     }
   });
 
-  const stopCards = onOtherCard('notice', () => dispatch({ t: 'close' }));
+  onOtherCard('notice', () => dispatch({ t: 'close' }));
   // The warnings or the size card closed while a notice was waiting for the place.
-  const stopFree = onPlaceFree(() => {
+  onPlaceFree(() => {
     if (isOpen(state) && !shown) {
       show();
       render();
     }
   });
 
-  const stopSession = codesign.subscribe((event) => {
+  codesign.subscribe((event) => {
     if (event.t === 'closed' || event.t === 'undone') return dispatch(event);
     const now = codesign.state;
     // Out of co-design: nothing of it stays on screen.
@@ -180,7 +179,7 @@ export function mountCodesignNotice({ note, notice }, ctx) {
   // top bar's undo and redo. A thumbnail that lands, or another hand's step, is neither.
   let lastTop = store.history()[0]?.id ?? null;
   let lastPointer = store.state.historyId;
-  const stopStore = store.subscribe((s, what) => {
+  store.subscribe((s, what) => {
     if (!what.has('history')) return;
     const top = store.history()[0];
     const moved = top?.id === lastTop && s.historyId !== lastPointer;
@@ -189,18 +188,4 @@ export function mountCodesignNotice({ note, notice }, ctx) {
     lastPointer = s.historyId;
     if (!what.has('outside') && (moved || own)) dispatch({ t: 'own-change' });
   });
-
-  return {
-    destroy() {
-      stopCards();
-      stopFree();
-      stopSession();
-      stopStore();
-      clearInterval(timer);
-      if (shown) cardClosed('notice');
-      note.replaceChildren();
-      note.hidden = true;
-      notice.replaceChildren();
-    },
-  };
 }

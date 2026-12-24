@@ -14,7 +14,6 @@ export function createEngine({ library, workerUrl } = {}) {
   let nextId = 1;
   let latestPreview = 0;
   let lastDelivered = 0;
-  let disposed = false;
 
   worker.postMessage({ type: 'init', library });
 
@@ -60,7 +59,6 @@ export function createEngine({ library, workerUrl } = {}) {
   };
 
   function request(type, design, printer, onProgress, extra) {
-    if (disposed) return Promise.reject(new Error('The engine has been closed'));
     if (broken) return Promise.reject(broken);
     const id = nextId++;
     if (type === 'preview') latestPreview = id;
@@ -99,14 +97,5 @@ export function createEngine({ library, workerUrl } = {}) {
     setImage: (hash, raster) => request('setImage', null, null, undefined, {
       hash, raster: { width: raster.width, height: raster.height, data: raster.data },
     }).then(() => undefined),
-    dispose() {
-      disposed = true;
-      worker.terminate();
-      for (const job of waiting.values()) {
-        if (job.kind === 'preview') job.resolve(null);
-        else job.reject(new Error('The engine has been closed'));
-      }
-      waiting.clear();
-    },
   };
 }

@@ -234,7 +234,7 @@ export function createCodesign({
   // The person's own change ends "drawn whole since the link opened" (C98). A new design object
   // that is not another hand's work is theirs: a drag, an edit, an undo.
   let lastDesign = store.state.design;
-  const unsubscribe = store.subscribe((state, what) => {
+  store.subscribe((state, what) => {
     const mine = state.design !== lastDesign && what.has('design') && !what.has('outside');
     lastDesign = state.design;
     if (mine && linkWhole) {
@@ -352,12 +352,6 @@ export function createCodesign({
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);
-    },
-
-    destroy() {
-      unsubscribe();
-      if (room) leave();
-      listeners.clear();
     },
   };
 }

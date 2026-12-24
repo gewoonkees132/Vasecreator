@@ -23,14 +23,14 @@ function lsGet(name) { try { return localStorage.getItem(name); } catch { return
 function lsSet(name, v) { try { localStorage.setItem(name, v); } catch { /* storage off */ } }
 
 /**
- * Mounts the tip into the step frame's tip slot (ui/steps.js `tipHost`).
+ * Mounts the tip into the step frame's tip slot (ui/steps.js `tipHost`), unless it was
+ * already done in this browser.
  * @param {HTMLElement} host  where the tip goes: the top of the controls
  * @param {{ store, designs: { open(): void } }} ctx
- * @returns {{ destroy(): void } | null} null when the tip was already done in this browser
  */
 export function mountDesignsTip(host, ctx) {
   const { store } = ctx;
-  if (lsGet(LS_TIP) === 'done') return null;
+  if (lsGet(LS_TIP) === 'done') return;
 
   const tip = el('div', { class: 'designs-tip', role: 'note', 'aria-label': 'Tip' }, [
     el('p', { class: 'designs-tip-text' }, [
@@ -74,6 +74,4 @@ export function mountDesignsTip(host, ctx) {
   };
   const unsubscribe = store.subscribe((state, what) => { if (what.has('view')) sync(state); });
   sync(store.state);
-
-  return { destroy: () => { if (!finished) { tip.remove(); root.classList.remove(HINT_CLASS); unsubscribe(); } } };
 }

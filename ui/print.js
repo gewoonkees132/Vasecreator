@@ -115,7 +115,6 @@ const fmt = (v) => (Number.isFinite(v) ? String(Math.round(v)) : '–');
  * Mounts the Print step's content.
  * @param {HTMLElement} el
  * @param {{ store: object, engine: { print: Function, gcode: Function }, library?: object, renderer?: object }} ctx
- * @returns {{ destroy(): void }}
  */
 export function mountPrintPanel(el, ctx) {
   const { store, engine } = ctx;
@@ -389,7 +388,7 @@ export function mountPrintPanel(el, ctx) {
   scheduleCheck();
 
   let wasVisible = visible();
-  const unsubscribe = store.subscribe((state, what) => {
+  store.subscribe((state, what) => {
     if (what.has('design') || what.has('printer')) {
       // A "downloaded" note belongs to the file that was written, not to this design.
       if (exportNote.dataset.kind === 'done' && !exporting) {
@@ -422,14 +421,4 @@ export function mountPrintPanel(el, ctx) {
       }
     }
   });
-
-  return {
-    destroy() {
-      unsubscribe();
-      clearTimeout(timer);
-      runToken++;
-      el.replaceChildren();
-      el.classList.remove('print-panel');
-    },
-  };
 }
