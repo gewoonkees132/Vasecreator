@@ -211,19 +211,17 @@ function skinRing(ring, r, side, out) {
 export function buildSolid(design, library, { images, maxTriangles = MAX_SOLID_TRIANGLES } = {}) {
   const m = createWallModel(design, library, { images });
   const { h, w, layerCount: L, baseLayers: nb, rMin } = m;
-  const walls = design.finish.walls === 2 ? 2 : 1;
-  const spacing = design.finish.wallSpacingMm;
-  const smoothInner = design.finish.innerWall !== 'followPattern';
+  const { walls, wallSpacingMm: spacing, innerWall } = design.finish;
   // A smooth inner wall's push on each layer, as the toolpath places it (D123).
-  const innerDepths = walls === 2 && smoothInner ? innerWallDepths(m) : null;
-  const holeR = nb > 0 ? Math.max(0, (design.base.hole?.diameter ?? 0) / 2) : 0;
-  const k0 = nb > 0 ? nb : 0; // the first inner ring: the floor's top, or the bottom of a sleeve
+  const innerDepths = walls === 2 && innerWall === 'smooth' ? innerWallDepths(m) : null;
+  const holeR = nb > 0 ? design.base.hole.diameter / 2 : 0;
 
   // One ring count for every height, so the skins are plain quad strips:
   // the most the toolpath uses on any layer, within the triangle budget.
   let N = MIN_RING;
   for (let i = 0; i < L; i++) N = Math.max(N, pointsAround(m, i * h, (i + 1) * h, MAX_RING).n);
-  const rows = (L + 1) + (L + 1 - k0);
+  // The inner skin starts at ring nb: the floor's top, or the bottom of a sleeve.
+  const rows = (L + 1) + (L + 1 - nb);
   const most = Math.max(MIN_RING, Math.floor(maxTriangles / (2 * rows + 6)));
   N = Math.min(N, most);
   // In the Pattern's range the toolpath's points sit at u = j / patternPoints
@@ -245,10 +243,15 @@ export function buildSolid(design, library, { images, maxTriangles = MAX_SOLID_T
   };
 
   const centreRing = new Float64Array(2 * N);
-  const skin = new Float64Array(2 * N);
   const innerCentre = new Float64Array(2 * N);
-  const outerStart = [];
-  const innerStart = [];
+  const skin = new Float64Array(2 * N);
+  // The skin beside a centreline ring (skinRing), as vertices at height z; the index of the first.
+  const addSkin = (ring, side, z) => {
+    const start = vi;
+    skinRing(ring, w / 2, side, skin);
+    for (let j = 0; j < N; j++) addVertex(skin[2 * j], skin[2 * j + 1], z);
+    return start;
+  };
   const floor = Math.max(rMin - spacing, w / 2);
   // The top layer lays no inner loop of its own when the layer under it ends
   // at the rim (D113): the inner wall's top is that layer's loop, so the top
@@ -256,6 +259,30 @@ export function buildSolid(design, library, { images, maxTriangles = MAX_SOLID_T
   // top ring read the top's row alone, 3 mm off on the Classic vase with
   // Knit up to the rim). Smooth, innerWallDepths gives the top that depth.
   const topLoopBelow = L > 1 && !topHasInnerLoop(m);
+  // The second wall's centreline for ring k, the top of `layer`, whose points
+  // are turned by t. It is placed as in buildToolpath's innerLoop: at the
+  // height its loop runs, the layer's top or under the rim above it (D113),
+  // while the ring stays at the layer's top.
+  const innerRing = (k, layer, t) => {
+    const loop = !innerDepths && topLoopBelow && layer === L - 1 ? layer - 1 : layer;
+    const z = k > 0 ? layerTop(m, loop) : 0;
+    const above = !innerDepths && besideAbove(m, loop);
+    for (let j = 0; j < N; j++) {
+      // Where the layer above comes down beside the inner loop, follow keeps behind both rows.
+      const upper = above ? m.centrePoint(j / N + t, z, loop + 1).D : Infinity;
+      const c = m.centrePoint(j / N + t, z, loop);
+      // Moved in along the same direction from the axis: smooth stands
+      // where innerWallDepths puts the toolpath's inner wall on this
+      // ring's layer, follow keeps the pattern (D27).
+      const radius = c.radius - c.D + (innerDepths ? innerDepths[layer] : Math.min(c.D, upper)) - spacing;
+      const s = Math.max(radius, floor) / c.radius;
+      innerCentre[2 * j] = c.x * s;
+      innerCentre[2 * j + 1] = c.y * s;
+    }
+    return innerCentre;
+  };
+  const outerStart = [];
+  const innerStart = [];
   for (let k = 0; k <= L; k++) {
     const z = k * h;
     // A slanted Pattern turns each layer's points round (#19): ring k, the
@@ -267,99 +294,51 @@ export function buildSolid(design, library, { images, maxTriangles = MAX_SOLID_T
       centreRing[2 * j] = c.x;
       centreRing[2 * j + 1] = c.y;
     }
-    outerStart.push(vi);
-    skinRing(centreRing, w / 2, 1, skin);
-    for (let j = 0; j < N; j++) addVertex(skin[2 * j], skin[2 * j + 1], z);
-    if (k < k0) continue;
-    // The inner skin: half a bead inside the innermost wall. With two walls
-    // that is the inner wall, placed as in buildToolpath's innerLoop: at the
-    // height its loop runs, the layer's top or under the rim above it
-    // (D113), while the ring stays at the layer's top.
-    if (walls === 2) {
-      const loop = !innerDepths && topLoopBelow && layer === L - 1 ? layer - 1 : layer;
-      const zIn = k > 0 ? layerTop(m, loop) : z;
-      const above = !innerDepths && besideAbove(m, loop);
-      for (let j = 0; j < N; j++) {
-        // Where the layer above comes down beside the inner loop, follow keeps behind both rows.
-        const upper = above ? m.centrePoint(j / N + t, zIn, loop + 1).D : Infinity;
-        const c = m.centrePoint(j / N + t, zIn, loop);
-        // Moved in along the same direction from the axis: smooth stands
-        // where innerWallDepths puts the toolpath's inner wall on this
-        // ring's layer, follow keeps the pattern (D27).
-        let radius = c.radius - c.D + (innerDepths ? innerDepths[layer] : Math.min(c.D, upper)) - spacing;
-        if (radius < floor) radius = floor;
-        const s = radius / c.radius;
-        innerCentre[2 * j] = c.x * s;
-        innerCentre[2 * j + 1] = c.y * s;
-      }
-      skinRing(innerCentre, w / 2, -1, skin);
-    } else {
-      skinRing(centreRing, w / 2, -1, skin);
-    }
-    innerStart.push(vi);
-    for (let j = 0; j < N; j++) addVertex(skin[2 * j], skin[2 * j + 1], z);
+    outerStart.push(addSkin(centreRing, 1, z));
+    // Half a bead inside the innermost wall.
+    if (k >= nb) innerStart.push(addSkin(walls === 2 ? innerRing(k, layer, t) : centreRing, -1, z));
   }
 
   const tris = [];
-  const tri = (a, b, c) => { tris.push(a, b, c); };
-  const next = (j) => (j + 1) % N;
-
-  // Outer skin faces out, inner skin faces the axis.
-  for (let k = 0; k < L; k++) {
-    const a = outerStart[k];
-    const b = outerStart[k + 1];
-    for (let j = 0; j < N; j++) {
-      tri(a + j, a + next(j), b + next(j));
-      tri(a + j, b + next(j), b + j);
-    }
-  }
-  for (let k = 0; k < L - k0; k++) {
-    const a = innerStart[k];
-    const b = innerStart[k + 1];
-    for (let j = 0; j < N; j++) {
-      tri(a + j, b + next(j), a + next(j));
-      tri(a + j, b + j, b + next(j));
-    }
-  }
-  // An annulus between an outer ring and an inner ring with the same points:
-  // up = true faces +z (the rim), else -z (the bottom of a sleeve).
-  const strip = (outer, inner, up) => {
-    for (let j = 0; j < N; j++) {
-      if (up) {
-        tri(outer + j, outer + next(j), inner + next(j));
-        tri(outer + j, inner + next(j), inner + j);
-      } else {
-        tri(outer + j, inner + next(j), outer + next(j));
-        tri(outer + j, inner + j, inner + next(j));
-      }
+  // A triangle faces the side a, b and c run counter-clockwise on; with `flip` the other side.
+  const tri = (a, b, c, flip = false) => { if (flip) tris.push(a, c, b); else tris.push(a, b, c); };
+  // The quads between two closed rings of n vertices, their first at a and at b. They
+  // face out where b lies above a, and up where it lies inside; with `flip` the other way.
+  const band = (a, b, n, flip) => {
+    for (let j = 0; j < n; j++) {
+      const next = (j + 1) % n;
+      tri(a + j, a + next, b + next, flip);
+      tri(a + j, b + next, b + j, flip);
     }
   };
-  strip(outerStart[L], innerStart[L - k0], true);
+
+  // The outer skin faces out, the inner skin the axis, and the rim up.
+  for (let k = 0; k < L; k++) band(outerStart[k], outerStart[k + 1], N, false);
+  for (let k = 0; k < L - nb; k++) band(innerStart[k], innerStart[k + 1], N, true);
+  band(outerStart[L], innerStart[L - nb], N, false);
 
   if (nb === 0) {
-    strip(outerStart[0], innerStart[0], false);
+    band(outerStart[0], innerStart[0], N, true); // the bottom of a sleeve
   } else if (holeR > 0) {
     // The hole: a cylinder through the base, and the bottom and the floor
     // stitched to it by angle (zipRings).
-    const bottom = vi;
-    for (let j = 0; j < holeN; j++) addVertex(holeR * dcos((TAU * j) / holeN), holeR * dsin((TAU * j) / holeN), 0);
-    const top = vi;
-    for (let j = 0; j < holeN; j++) addVertex(holeR * dcos((TAU * j) / holeN), holeR * dsin((TAU * j) / holeN), nb * h);
-    for (let j = 0; j < holeN; j++) {
-      const jn = (j + 1) % holeN;
-      tri(bottom + j, top + jn, bottom + jn);
-      tri(bottom + j, top + j, top + jn);
-    }
-    zipRings(positions, outerStart[0], N, bottom, holeN, false, tri);
-    zipRings(positions, innerStart[0], N, top, holeN, true, tri);
+    const holeRing = (z) => {
+      const start = vi;
+      for (let j = 0; j < holeN; j++) addVertex(holeR * dcos((TAU * j) / holeN), holeR * dsin((TAU * j) / holeN), z);
+      return start;
+    };
+    const bottom = holeRing(0);
+    const top = holeRing(nb * h);
+    band(bottom, top, holeN, true);
+    zipRings(positions, outerStart[0], N, bottom, holeN, (a, b, c) => tri(a, b, c, true));
+    zipRings(positions, innerStart[0], N, top, holeN, tri);
   } else {
     const c0 = addVertex(0, 0, 0);
     const c1 = addVertex(0, 0, nb * h);
-    const a = outerStart[0];
-    const b = innerStart[0];
     for (let j = 0; j < N; j++) {
-      tri(c0, a + next(j), a + j);
-      tri(c1, b + j, b + next(j));
+      const next = (j + 1) % N;
+      tri(c0, outerStart[0] + next, outerStart[0] + j);
+      tri(c1, innerStart[0] + j, innerStart[0] + next);
     }
   }
 
@@ -369,8 +348,8 @@ export function buildSolid(design, library, { images, maxTriangles = MAX_SOLID_T
 
 // Triangulates the annulus between an outer ring (nA points from a) and an
 // inner ring (nB points from b), both counter-clockwise around the axis, by
-// walking them together in angle. up faces +z, else -z.
-function zipRings(pos, a, nA, b, nB, up, tri) {
+// walking them together in angle. The triangles given to `tri` face up.
+function zipRings(pos, a, nA, b, nB, tri) {
   const angle = (v) => datan2(pos[3 * v + 1], pos[3 * v]);
   const start = angle(a);
   const rel = (v) => {
@@ -391,10 +370,10 @@ function zipRings(pos, a, nA, b, nB, up, tri) {
   while (i < nA || j < nB) {
     const advanceA = j >= nB || (i < nA && tA(i + 1) <= tB(j + 1));
     if (advanceA) {
-      if (up) tri(A(i), A(i + 1), B(j)); else tri(A(i), B(j), A(i + 1));
+      tri(A(i), A(i + 1), B(j));
       i += 1;
     } else {
-      if (up) tri(A(i), B(j + 1), B(j)); else tri(A(i), B(j), B(j + 1));
+      tri(A(i), B(j + 1), B(j));
       j += 1;
     }
   }
