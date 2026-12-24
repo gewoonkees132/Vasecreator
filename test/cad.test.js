@@ -8,7 +8,7 @@ import { newPattern } from '../core/layer-pattern.js';
 import { writeDxf, buildSolid, writeStl, STL_HEADER } from '../core/cad.js';
 import { exportCad } from '../core/engine.js';
 import { CAD_HINT } from '../ui/print.js';
-import { library, presets, cylinder, spiralEnds, withPattern, TILES } from './support/fixtures.js';
+import { library, presets, cylinder, linearDesign, spiralEnds, withPattern, TILES } from './support/fixtures.js';
 
 // ---------- DXF ----------
 
@@ -445,6 +445,24 @@ test("solid: two walls that follow the Pattern, with Spiral ends the top ring's 
     most = Math.max(most, Math.hypot(ax - bx, ay - by));
   }
   assert.ok(most < 1e-6, `the top ring's inner skin is ${most.toFixed(3)} mm off the ring under it`);
+});
+
+test('solid: the second wall of a slim pot stays clear of the axis', () => {
+  // Half as deep as it is wide, so its long sides are nearer the axis than the outer wall may come.
+  // The Pattern's grooves would take the smooth inner wall past the axis there.
+  const d = linearDesign([[0, 8], [30, 10]]);
+  Object.assign(d.form.plan, { footprint: 'rectangle', depthRatio: 0.5 });
+  d.base.layers = 0;
+  d.finish.walls = 2;
+  const design = normaliseDesign(withPattern(d, TILES.knit, { depthMm: 2, fromMm: 3, toMm: 21 }));
+  const mesh = buildSolid(design, library);
+  assertClosed(mesh, 'a slim pot');
+  let nearest = Infinity;
+  for (let v = 0; v < mesh.vertexCount; v++) nearest = Math.min(nearest, Math.hypot(mesh.positions[3 * v], mesh.positions[3 * v + 1]));
+  // The outer wall comes no nearer than two bead widths; the second one stands its spacing inside that.
+  const { beadWidthMm: w } = design.layers;
+  const want = 2 * w - design.finish.wallSpacingMm - w / 2;
+  assert.ok(Math.abs(nearest - want) < 0.02, `the inner skin comes to ${nearest.toFixed(2)} mm from the axis, not ${want.toFixed(2)} mm`);
 });
 
 test('solid: the triangle budget lowers the points per ring', () => {
