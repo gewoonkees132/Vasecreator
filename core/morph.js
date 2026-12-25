@@ -32,7 +32,7 @@ import { PI, TAU, dcos, derf, dexp, dsin, smoothstep } from './math.js';
 import { gridFeatures, gridSampler, preparedRaster } from './raster.js';
 import { createProfile } from './profile.js';
 import { createPlan } from './plan.js';
-import { MAX_BITMAP_CELLS } from './patterns.js';
+import { rowsFault } from './patterns.js';
 
 export const FACETS_MAP = 'lib:facets@1';
 
@@ -91,49 +91,23 @@ export function newMorph(map, was) {
 
 /** The id of a map of your own starts with this; its asset is { kind: 'levels', name, rows }. */
 export const OWN_MAP_PREFIX = 'map:';
-/** The most levels a map of your own has across or up (D116): as many as a drawing's cells. */
-export const MAX_MAP_CELLS = MAX_BITMAP_CELLS;
 
 /** Whether an id names a map of your own (it may still be missing from the design's assets). */
 export function isOwnMap(id) {
   return typeof id === 'string' && id.length > OWN_MAP_PREFIX.length && id.startsWith(OWN_MAP_PREFIX);
 }
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// A map's words for rowsFault.
+const LEVELS = { cell: 'level', marks: 'digits 0 to 9', other: /[^0-9]/, row: 'string of digits', mark: 'digit' };
 
 /**
- * Why a map's rows can't be read, in words an AI can act on (as recipeFault
- * says it for a drawing), or null. `rows` is a list of strings of digits
- * 0–9, top row first; row numbers count from the top, as written.
+ * Why a map's rows can't be read (rowsFault), or null. `rows` is a list of
+ * strings of digits 0–9, top row first.
  * @param {unknown} rows
  * @returns {string | null}
  */
 export function levelsFault(rows) {
-  if (!Array.isArray(rows)) return 'rows is a list of strings of digits 0 to 9, top row first';
-  if (rows.length === 0) return 'rows is an empty list: write one string of digits per row, top row first';
-  if (rows.length > MAX_MAP_CELLS) return `at most ${MAX_MAP_CELLS} levels a side: rows has ${rows.length} rows`;
-  for (let i = 0; i < rows.length; i++) {
-    if (typeof rows[i] !== 'string') return `row ${i + 1} is not a string of digits 0 to 9`;
-  }
-  // The length most rows share is the map's; the first row off it is named.
-  const counts = new Map();
-  for (const row of rows) counts.set(row.length, (counts.get(row.length) ?? 0) + 1);
-  let width = rows[0].length;
-  for (const [length, n] of counts) if (n > counts.get(width)) width = length;
-  for (let i = 0; i < rows.length; i++) {
-    if (rows[i].length !== width) {
-      return rows.length === 2
-        ? `row 1 has ${plural(rows[0].length, 'level')}, row 2 has ${rows[1].length}: every row needs the same number`
-        : `row ${i + 1} has ${plural(rows[i].length, 'level')}, the others have ${width}`;
-    }
-  }
-  if (width === 0) return 'the rows are empty strings: write one digit per level';
-  if (width > MAX_MAP_CELLS) return `at most ${MAX_MAP_CELLS} levels a side: the rows have ${width} levels`;
-  for (let i = 0; i < rows.length; i++) {
-    const bad = rows[i].match(/[^0-9]/);
-    if (bad) return `only digits 0 to 9 are levels: row ${i + 1} has ${JSON.stringify(bad[0])}`;
-  }
-  return null;
+  return Array.isArray(rows) ? rowsFault(rows, LEVELS) : 'rows is a list of strings of digits 0 to 9, top row first';
 }
 
 /**

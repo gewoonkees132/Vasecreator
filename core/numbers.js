@@ -10,7 +10,8 @@ import { createPlan } from './plan.js';
 import { wholePairs } from './base-infill.js';
 import { createWallModel } from './toolpath.js';
 import { lessDeepAt, lessDeepText } from './checks.js';
-import { MAX_MAP_CELLS, isOwnMap } from './morph.js';
+import { isOwnMap } from './morph.js';
+import { MAX_BITMAP_CELLS } from './patterns.js';
 
 const r2 = (n) => Math.round(n * 100) / 100;
 const r1 = (n) => Math.round(n * 10) / 10;
@@ -125,8 +126,8 @@ function morphMapNumbers(design, profile, unit, layers) {
     roundNarrowestMm: r2(least),
     roundWidestMm: r2(most),
     highMm: r2(H),
-    maxLevels: MAX_MAP_CELLS,
-    text: `A map of your own goes once round, ${r2(round)} mm on the average layer (${r2(least)} to ${r2(most)} mm), and ${r2(H)} mm up from the foot to the rim; at most ${MAX_MAP_CELLS} levels a side`,
+    maxLevels: MAX_BITMAP_CELLS,
+    text: `A map of your own goes once round, ${r2(round)} mm on the average layer (${r2(least)} to ${r2(most)} mm), and ${r2(H)} mm up from the foot to the rim; at most ${MAX_BITMAP_CELLS} levels a side`,
   };
   const map = design.form.morph?.map;
   const rows = isOwnMap(map) ? design.assets?.[map]?.rows : null;

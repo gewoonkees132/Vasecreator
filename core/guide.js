@@ -4,7 +4,7 @@
 
 import { QUESTIONS, HOW_TO_ASK } from './questions.js';
 import { buildDesignSchema } from './schema.js';
-import { MAX_MAP_CELLS, MORPH_DEFAULTS, MORPH_MAPS, MORPH_START_STRENGTH_MM } from './morph.js';
+import { MORPH_DEFAULTS, MORPH_MAPS, MORPH_START_STRENGTH_MM } from './morph.js';
 import { LIMITS, MAX_ASSETS, MAX_KNOTS, MIN_KNOTS } from './design.js';
 import { FIELDS } from './fields.js';
 import { MAX_BITMAP_CELLS } from './patterns.js';
@@ -139,7 +139,7 @@ const MAPS = Object.freeze({
     'Angle 0 is the pot\'s right side in the front picture. The columns run on counter-clockwise as seen from above, and the last one meets the first again at angle 0. The wall picture reads the same way, left to right, but it starts at "back": angle 0 is at "right", three quarters across it. With form.twist.degrees the map turns with the pot; the seam does not move it.',
     'A map goes once round: form.morph.repeats stays 1.',
     'A row finer than a layer prints unevenly: it shows on a layer it lies on, hardly between two, and the seam\'s climb between layers can catch it. 64 rows on the Classic vase are 2.66 mm each, against its 5 mm layers. Keep a row at least a layer high (numbers.morphMap.cellMm.high against numbers.layerHeightMm), or soften the map by about a layer (softnessMm about layers.layerHeightMm). numbers.morphMap in every answer gives the round and the height a map is stretched over, and with a map of your own its columns, rows and the size of one level in mm. A level is seldom square. A big step from one row to the next tips the wall over: the answer warns, so keep the rows close or soften them.',
-    `At most ${MAX_MAP_CELLS} levels a side. A map Vasecreator cannot read is dropped, and the Morph that names it with it, so the wall has no Morph; the correction says why (for example "row 3 has 3 levels, the others have 4"): fix that and send it again.`,
+    `At most ${MAX_BITMAP_CELLS} levels a side. A map Vasecreator cannot read is dropped, and the Morph that names it with it, so the wall has no Morph; the correction says why (for example "row 3 has 3 levels, the others have 4"): fix that and send it again.`,
     `To change a map, send it again under the same id: it replaces the old one, and if it is refused, the old one is gone too. Maps stay in the design, which holds at most ${MAX_ASSETS} drawings, maps and images together.`,
     'Afterwards, look at get_picture front and wall to see that the pot took the form you meant. The person can pick your map in the app\'s Morph list; they cannot edit it there.',
   ]),
