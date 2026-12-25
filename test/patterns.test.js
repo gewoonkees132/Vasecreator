@@ -60,10 +60,13 @@ test('a drawing written as rows, top row first, is kept as cells, bottom row fir
 test('a drawing that cannot be read says why (#8)', () => {
   const fault = (recipe) => recipeFault({ kind: 'bitmap', ...recipe });
   assert.equal(fault({ rows: ['+0+-0+', '0+0-0+', '+0+-0', '++++++'] }), 'row 3 has 5 cells, the others have 6');
+  // The length most rows have is the drawing's, also when the first row is the one off it.
+  assert.equal(fault({ rows: ['+0+', '0+', '+0', '0+'] }), 'row 1 has 3 cells, the others have 2');
   assert.equal(fault({ rows: ['+0', '0+0'] }), 'row 1 has 2 cells, row 2 has 3: every row needs the same number');
   assert.equal(fault({ rows: ['+0', '0x'] }), 'only + 0 - are cells: row 2 has "x"');
   assert.equal(fault({ rows: ['+ 0'] }), 'only + 0 - are cells: row 1 has " "');
   assert.equal(fault({ rows: [] }), 'rows is an empty list: write one string per row, top row first');
+  assert.equal(fault({ rows: ['', ''] }), 'the rows are empty strings: write one character per cell');
   assert.equal(fault({ rows: ['+'.repeat(65)] }), 'at most 64 cells a side: the rows have 65 cells');
   assert.equal(fault({ rows: Array(65).fill('+') }), 'at most 64 cells a side: rows has 65 rows');
   assert.equal(fault({ rows: ['+0', 7] }), 'row 2 is not a string of + 0 -');
