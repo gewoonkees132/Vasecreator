@@ -12,10 +12,6 @@ import { h } from './controls.js';
 import { listPatterns } from '../store/assets.js';
 import { entryNamed, suggestName } from './pattern-actions.js';
 
-const ADDS = {
-  pattern: 'Adds it to My patterns in this browser, with its depth, density, Fade and Soften.',
-};
-
 let uid = 0;
 
 /**
@@ -38,9 +34,9 @@ export function revealInPlace(el) {
 
 /**
  * The name form Save opens. `open()` lists My patterns, offers a name
- * (suggestName) and focuses the field. A name an entry of this kind already
- * has turns Save into Replace and says so. Enter saves, Esc and Cancel close.
- * @param {{ kind: 'pattern', compact?: boolean,
+ * (suggestName) and focuses the field. A name an entry already has turns
+ * Save into Replace and says so. Enter saves, Esc and Cancel close.
+ * @param {{ compact?: boolean,
  *   build(): object | null,
  *   save(entry: object, name: string, saved: object[]): Promise<{ entry: object, replaced: boolean } | null>,
  *   onClose?(result: { entry: object, replaced: boolean } | null): void }} opts
@@ -49,7 +45,7 @@ export function revealInPlace(el) {
  *   didn't; compact is the dock's one-row form.
  * @returns {{ el: HTMLFormElement, open(): Promise<boolean>, close(): void, readonly isOpen: boolean }}
  */
-export function createSaveForm({ kind, compact = false, build, save, onClose }) {
+export function createSaveForm({ compact = false, build, save, onClose }) {
   const n = ++uid;
   const noteId = `save-note-${n}`;
   const input = h('input', {
@@ -62,8 +58,7 @@ export function createSaveForm({ kind, compact = false, build, save, onClose }) 
   const cancel = h('button', { type: 'button', class: 'btn save-cancel', text: 'Cancel' });
   const submit = h('button', { type: 'submit', class: 'btn btn-primary save-submit', text: 'Save' });
   const note = h('p', { class: 'save-note', id: noteId, 'aria-live': 'polite' });
-  const what = kind === 'pattern' ? 'pattern' : 'swatch';
-  const form = h('form', { class: `save-form${compact ? ' save-form--compact' : ''}`, hidden: true, 'aria-label': `Save the ${what} to My patterns` }, [
+  const form = h('form', { class: `save-form${compact ? ' save-form--compact' : ''}`, hidden: true, 'aria-label': 'Save the pattern to My patterns' }, [
     h('div', { class: 'save-row' }, [label, input, cancel, submit]),
     note,
   ]);
@@ -73,12 +68,12 @@ export function createSaveForm({ kind, compact = false, build, save, onClose }) 
   let open = false;
 
   function sync() {
-    const taken = entryNamed(saved, kind, input.value);
+    const taken = entryNamed(saved, input.value);
     submit.textContent = taken ? 'Replace' : 'Save';
     submit.disabled = busy || !input.value.trim();
     note.textContent = taken
       ? `Replaces “${taken.name}” in My patterns.`
-      : compact ? 'Adds it to My patterns in this browser.' : ADDS[kind];
+      : `Adds it to My patterns in this browser${compact ? '' : ', with its depth, density, Fade and Soften'}.`;
   }
 
   function close(result = null) {
@@ -130,7 +125,7 @@ export function createSaveForm({ kind, compact = false, build, save, onClose }) 
       const entry = build();
       if (!entry) return false;
       try {
-        saved = await listPatterns(kind);
+        saved = await listPatterns();
       } catch (err) {
         console.warn('My patterns not loaded', err);
         saved = [];

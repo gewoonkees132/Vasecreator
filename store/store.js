@@ -129,7 +129,7 @@ function defaultView() {
     selectedKnot: null,
     highlight: null,
     designsOpen: false,
-    editor: null,
+    editor: false,
     sizeLocked: true,
   };
 }

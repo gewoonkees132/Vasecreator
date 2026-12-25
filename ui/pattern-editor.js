@@ -44,8 +44,7 @@ import {
 } from '../core/bitmap.js';
 import { drawingDefaults, patternReadout } from '../core/layer-pattern.js';
 import {
-  EDITOR_MAX, editorStart, writeEditorDrawing, editableEntry, targetDrawingId,
-  readoutOf, savableEntry, entryNamed,
+  EDITOR_MAX, editorStart, writeEditorDrawing, editableEntry, readoutOf, savableEntry, entryNamed,
 } from './pattern-actions.js';
 
 const PHONE_QUERY = '(max-width: 760px)';
@@ -53,6 +52,8 @@ const PHONE_QUERY = '(max-width: 760px)';
 export const MIN_CELL = Object.freeze({ touch: 22, mouse: 16 });
 const UNDO_LIMIT = 200;
 const GROUP = 'editor';
+/** The history step a session makes. */
+export const SESSION_LABEL = 'Edited pattern';
 
 // The three tones (D46), the swatches' whites and greys (ui/swatch.js).
 const TONE = { 1: 252, 0: 212, '-1': 158 };
@@ -255,30 +256,26 @@ const stateIcon = (v) => {
 let session = null;
 
 /**
- * Opens the editor on a target (ui/pattern-actions.js openEditor).
+ * Opens the editor (ui/pattern-actions.js openEditor).
  * @param {object} ctx  main.js's ctx
- * @param {{ kind: 'pattern' }} target
  * @param {{ mode?: 'make' | 'edit', returnFocus?: HTMLElement | null }} [opts]
  */
-export function openPatternEditor(ctx, target, { mode = 'edit', returnFocus = document.activeElement } = {}) {
+export function openPatternEditor(ctx, { mode = 'edit', returnFocus = document.activeElement } = {}) {
   session?.close();
-  session = createSession(ctx, target, mode, returnFocus);
+  session = createSession(ctx, mode, returnFocus);
   return session;
 }
 
-function createSession(ctx, target, mode, returnFocus) {
+function createSession(ctx, mode, returnFocus) {
   const { store, library } = ctx;
   const host = document.getElementById('editor') ?? document.body.appendChild(h('aside', { id: 'editor' }));
   const phoneMedia = matchMedia(PHONE_QUERY);
-  const max = EDITOR_MAX[target.kind];
-  const start = editorStart(store.state.design, library, target, mode);
+  const start = editorStart(store.state.design, library, mode);
   const openedGrid = gridOf(start.recipe);
-  const openedEdges = start.recipe.edges;
 
   // ---- The drawing and the editor's own history ----
   let grid = openedGrid;
-  let edges = openedEdges;
-  let undoStack = [];
+  let undoStack = [];            // grids
   let redoStack = [];
   let paintState = 1;
   let deskKind = 'paint';        // desktop: what a tap on the grid does
@@ -302,32 +299,31 @@ function createSession(ctx, target, mode, returnFocus) {
   let original = store.state.design;
   let mine = original;           // the design object the editor last wrote or saw
   const keyOf = (d) => {
-    const r = editableEntry(d, library, target)?.recipe;
-    return `${targetDrawingId(d, target)}|${r ? `${r.columns}x${r.rows}:${r.cells}:${r.edges ?? ''}` : ''}`;
+    const r = editableEntry(d, library)?.recipe;
+    return `${d.pattern?.drawing}|${r ? `${r.columns}x${r.rows}:${r.cells}` : ''}`;
   };
-  let basis = keyOf(original);   // what the target shows unless someone else changed it
+  let basis = keyOf(original);   // what the Pattern shows unless someone else changed it
   let pushed = false;            // the editor has a gesture open in the store
   let writing = false;
   let pushFrame = 0;
 
-  const atStart = () => sameGrid(grid, openedGrid) && edges === openedEdges;
   /** The id the drawing in the editor goes by on the pot (its content id). */
-  const currentId = () => drawingId(recipeOf(grid, edges));
+  const currentId = () => drawingId(recipeOf(grid));
 
   function push() {
     cancelAnimationFrame(pushFrame);
     pushFrame = 0;
     if (closed) return;
-    const back = original && atStart();
+    const back = original && sameGrid(grid, openedGrid);
     if (back && !pushed) return;
     writing = true;
     try {
       if (back) {
         const o = original;
-        store.change(start.label, (d) => replaceDesign(d, o), { group: GROUP });
+        store.change(SESSION_LABEL, (d) => replaceDesign(d, o), { group: GROUP });
       } else {
-        const recipe = recipeOf(grid, edges);
-        store.change(start.label, (d) => writeEditorDrawing(d, start, recipe), { group: GROUP });
+        const recipe = recipeOf(grid);
+        store.change(SESSION_LABEL, (d) => writeEditorDrawing(d, start, recipe), { group: GROUP });
       }
     } finally {
       writing = false;
@@ -456,20 +452,19 @@ function createSession(ctx, target, mode, returnFocus) {
   // pot, saved under the name given. The drawing on the pot takes the name
   // too, inside this session (the editor's own step), when the pot shows it.
   const saveForm = createSaveForm({
-    kind: target.kind,
     build: () => {
       if (pushFrame) push();
       const d = structuredClone(store.state.design);
-      writeEditorDrawing(d, start, recipeOf(grid, edges));
-      return savableEntry(d, library, target);
+      writeEditorDrawing(d, start, recipeOf(grid));
+      return savableEntry(d, library);
     },
     save: async (entry, name, list) => {
-      const existing = entryNamed(list, entry.kind, name);
-      const stored = await savePattern({ id: existing?.id, kind: entry.kind, name, drawing: entry.drawing, settings: entry.settings });
+      const existing = entryNamed(list, name);
+      const stored = await savePattern({ ...entry, id: existing?.id, name });
       if (!stored || closed) return stored ? { entry: stored, replaced: !!existing } : null;
       start.name = stored.name;
       const d = store.state.design;
-      const id = targetDrawingId(d, target);
+      const id = d.pattern?.drawing;
       if (id === currentId() && d.assets?.[id] && d.assets[id].name !== stored.name) {
         original = null;           // back at the start is no longer the design as it was: it has a name now
         push();
@@ -492,7 +487,7 @@ function createSession(ctx, target, mode, returnFocus) {
     saveForm.open().then((ok) => { if (ok && !closed) host.classList.add('is-naming'); });
   });
 
-  host.className = `editor editor--${target.kind}`;
+  host.className = 'editor';
   host.setAttribute('aria-labelledby', title.id);
   host.replaceChildren(head, saveForm.el, stage, tools, tabRow, status);
   host.hidden = false;
@@ -548,30 +543,22 @@ function createSession(ctx, target, mode, returnFocus) {
   }
 
   /** Takes a new drawing as one step of the editor's history. */
-  function apply(next, message, nextEdges = edges) {
-    if (!next || (next === grid && nextEdges === edges)) return false;
-    record();
-    const resized = next.columns !== grid.columns || next.rows !== grid.rows;
-    grid = next;
-    edges = nextEdges;
-    if (resized) selection = null;
-    clampCursor();
-    push();
-    say(message);
-    update();
+  function apply(next, message) {
+    if (!next || next === grid) return false;
+    record(grid);
+    show(next, message);
     return true;
   }
 
-  function record(entry = { grid, edges }) {
-    undoStack.push(entry);
+  function record(before) {
+    undoStack.push(before);
     if (undoStack.length > UNDO_LIMIT) undoStack.shift();
     redoStack = [];
   }
 
-  function restore(entry, message) {
-    const resized = entry.grid.columns !== grid.columns || entry.grid.rows !== grid.rows;
-    grid = entry.grid;
-    edges = entry.edges;
+  function show(next, message) {
+    const resized = next.columns !== grid.columns || next.rows !== grid.rows;
+    grid = next;
     if (resized) selection = null;
     clampCursor();
     push();
@@ -581,14 +568,14 @@ function createSession(ctx, target, mode, returnFocus) {
 
   function undo() {
     if (closed || !undoStack.length) return;
-    redoStack.push({ grid, edges });
-    restore(undoStack.pop(), 'Undone');
+    redoStack.push(grid);
+    show(undoStack.pop(), 'Undone');
   }
 
   function redo() {
     if (closed || !redoStack.length) return;
-    undoStack.push({ grid, edges });
-    restore(redoStack.pop(), 'Redone');
+    undoStack.push(grid);
+    show(redoStack.pop(), 'Redone');
   }
 
   function clampCursor() {
@@ -627,7 +614,7 @@ function createSession(ctx, target, mode, returnFocus) {
         apply(mirrorTile(grid, a), a === 'upDown' ? 'Mirrored top to bottom' : 'Mirrored left to right');
         break;
       case 'addRow':
-        if (apply(insertRow(grid, cursor.r + 1, cursor.r, max), `Added a row: a copy of row ${cursor.r + 1}`)) {
+        if (apply(insertRow(grid, cursor.r + 1, cursor.r, EDITOR_MAX), `Added a row: a copy of row ${cursor.r + 1}`)) {
           cursor = { ...cursor, r: cursor.r + 1 };
           update();
         }
@@ -636,7 +623,7 @@ function createSession(ctx, target, mode, returnFocus) {
         apply(removeRow(grid, cursor.r), `Removed row ${cursor.r + 1}`);
         break;
       case 'addColumn':
-        if (apply(insertColumn(grid, cursor.c + 1, cursor.c, max), `Added a column: a copy of column ${cursor.c + 1}`)) {
+        if (apply(insertColumn(grid, cursor.c + 1, cursor.c, EDITOR_MAX), `Added a column: a copy of column ${cursor.c + 1}`)) {
           cursor = { ...cursor, c: cursor.c + 1 };
           update();
         }
@@ -645,14 +632,14 @@ function createSession(ctx, target, mode, returnFocus) {
         apply(removeColumn(grid, cursor.c), `Removed column ${cursor.c + 1}`);
         break;
       case 'doubleRows':
-        if (apply(doubleRows(grid, max), `Doubled the rows: ${R * 2} rows`)) {
+        if (apply(doubleRows(grid, EDITOR_MAX), `Doubled the rows: ${R * 2} rows`)) {
           cursor = { ...cursor, r: Math.min(cursor.r * 2, grid.rows - 1) };
           update();
         }
         break;
       case 'fill': {
         const row = cursor.r;
-        if (apply(quickFill(grid, row, a, max), `${FILL_NAME[a]} from row ${row + 1}`)) {
+        if (apply(quickFill(grid, row, a, EDITOR_MAX), `${FILL_NAME[a]} from row ${row + 1}`)) {
           cursor = { c: Math.min(cursor.c, grid.columns - 1), r: 0 };
           update();
         }
@@ -708,7 +695,7 @@ function createSession(ctx, target, mode, returnFocus) {
     const hit = hitCell(view, p.x, p.y);
     const t = tool();
     drag = {
-      id: e.pointerId, tool: t, start: hit, last: hit, before: { grid, edges }, recorded: false,
+      id: e.pointerId, tool: t, start: hit, last: hit, before: grid, recorded: false,
       selectionBefore: selection, cursorBefore: cursor, redoBefore: redoStack,
     };
     cursor = { c: hit.c, r: hit.r };
@@ -731,8 +718,7 @@ function createSession(ctx, target, mode, returnFocus) {
       if (d.recorded) {
         undoStack.pop();
         redoStack = d.redoBefore;
-        grid = d.before.grid;
-        edges = d.before.edges;
+        grid = d.before;
         push();
       }
       selection = d.selectionBefore;
@@ -916,29 +902,28 @@ function createSession(ctx, target, mode, returnFocus) {
   function cellMm() {
     const d = store.state.design;
     const lh = d.layers.layerHeightMm;
-    const r = targetDrawingId(d, target) === currentId() ? readoutOf(d, library) : comingReadout(d);
+    const r = d.pattern?.drawing === currentId() ? readoutOf(d, library) : comingReadout(d);
     return { w: r ? r.spacingMm : drawingDefaults(d).density.spacingMm, h: lh };
   }
 
   let tileImg = null;
   let tileKey = '';
   function tileImage() {
-    const key = `${grid.columns}x${grid.rows}:${recipeOf(grid).cells}:${edges ?? ''}`;
+    const key = `${grid.columns}x${grid.rows}:${recipeOf(grid).cells}`;
     if (key === tileKey) return tileImg;
     tileKey = key;
     const C = grid.columns;
     const R = grid.rows;
     // Crisp, one pixel a cell.
-    const k = 1;
     const img = document.createElement('canvas');
-    img.width = C * k;
-    img.height = R * k;
+    img.width = C;
+    img.height = R;
     const g = img.getContext('2d');
-    const data = g.createImageData(C * k, R * k);
-    for (let py = 0; py < R * k; py++) {
-      for (let px = 0; px < C * k; px++) {
+    const data = g.createImageData(C, R);
+    for (let py = 0; py < R; py++) {
+      for (let px = 0; px < C; px++) {
         const t = TONE[grid.cells[(R - 1 - py) * C + px]];
-        const i = (py * C * k + px) * 4;
+        const i = (py * C + px) * 4;
         data.data[i] = data.data[i + 1] = data.data[i + 2] = t;
         data.data[i + 3] = 255;
       }
@@ -1106,11 +1091,11 @@ function createSession(ctx, target, mode, returnFocus) {
       shiftBtns[i].title = label;
     });
 
-    tileBtns.addRow.disabled = R >= max;
+    tileBtns.addRow.disabled = R >= EDITOR_MAX;
     tileBtns.removeRow.disabled = R <= 1;
-    tileBtns.addColumn.disabled = C >= max;
+    tileBtns.addColumn.disabled = C >= EDITOR_MAX;
     tileBtns.removeColumn.disabled = C <= 1;
-    tileBtns.doubleRows.disabled = R * 2 > max;
+    tileBtns.doubleRows.disabled = R * 2 > EDITOR_MAX;
     tileBtns.addRow.setAttribute('aria-label', `Add a row: a copy of row ${cursor.r + 1}`);
     tileBtns.removeRow.setAttribute('aria-label', `Remove row ${cursor.r + 1}`);
     tileBtns.addColumn.setAttribute('aria-label', `Add a column: a copy of column ${cursor.c + 1}`);
@@ -1118,7 +1103,7 @@ function createSession(ctx, target, mode, returnFocus) {
     for (const b of Object.values(tileBtns)) b.title = b.getAttribute('aria-label');
     for (const [k, b] of Object.entries(fillBtns)) {
       const size = fillSize(C, k);
-      b.disabled = size.columns > max || size.rows > max;
+      b.disabled = size.columns > EDITOR_MAX || size.rows > EDITOR_MAX;
       b.setAttribute('aria-label', `${FILL_NAME[k]} from row ${cursor.r + 1}`);
       b.title = b.getAttribute('aria-label');
     }
@@ -1146,7 +1131,7 @@ function createSession(ctx, target, mode, returnFocus) {
 
   // Someone else changed the design (the size card, a restore, opening a
   // design). The store has already ended the editor's gesture. If the
-  // target still shows what the editor last left there, carry on (a later
+  // Pattern still shows what the editor last left there, carry on (a later
   // edit is a step of its own); otherwise the drawing was replaced, so close.
   const unsubscribe = store.subscribe((st, what) => {
     if (closed) return;
@@ -1180,12 +1165,11 @@ function createSession(ctx, target, mode, returnFocus) {
     document.documentElement.classList.remove('is-editing');
     if (ctx.editorHistory === api) ctx.editorHistory = null;
     if (session === api) session = null;
-    store.setView({ editor: null });
+    store.setView({ editor: false });
     if (returnFocus?.isConnected) requestAnimationFrame(() => returnFocus.focus?.({ preventScroll: true }));
   }
 
   const api = {
-    target,
     /** The drawing's content id, as it goes on the pot. */
     get id() { return currentId(); },
     get grid() { return grid; },
@@ -1207,7 +1191,7 @@ function createSession(ctx, target, mode, returnFocus) {
     setCursor(c, r) { cursor = wrapCell(grid, c, r); update(); },
   };
   ctx.editorHistory = api;
-  store.setView({ editor: target.kind });
+  store.setView({ editor: true });
   update();
   requestAnimationFrame(() => {
     render();

@@ -9,17 +9,15 @@ import { normaliseDesign } from '../core/design.js';
 import { computePreview } from '../core/engine.js';
 import { emptyGrid, gridOf, paintCell, recipeOf, selectionMask, invertCells, insertColumn, doubleRows, drawingId } from '../core/bitmap.js';
 import {
-  gridView, hitCell, cellBox, lineThrough, sameKind, describeSelection, zoomAt, pinchTo, panBy, MAX_ZOOM, MIN_CELL,
+  gridView, hitCell, cellBox, lineThrough, sameKind, describeSelection, zoomAt, pinchTo, panBy, MAX_ZOOM, MIN_CELL, SESSION_LABEL,
 } from '../ui/pattern-editor.js';
 import {
-  EDITOR_MAX, NEW_GRID, editorStart, writeEditorDrawing, editableEntry,
-  targetDrawingId, setLayerPattern, findLayerEntry, layerMineEntries, assetUses,
+  EDITOR_MAX, NEW_GRID, editorStart, writeEditorDrawing, editableEntry, setLayerPattern, findLayerEntry,
 } from '../ui/pattern-actions.js';
 import { drawingDefaults } from '../core/layer-pattern.js';
 import { library, presets } from './support/fixtures.js';
 
 const classic = () => normaliseDesign(presets[0]);
-const PATTERN = { kind: 'pattern' };
 const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, `${a} ≉ ${b}`);
 /** What the editor does on each edit: the session's drawing into a copy of the design. */
 function written(design, start, grid) {
@@ -76,13 +74,12 @@ test('selection tools make the core selections, and say what they hold', () => {
 
 test('Make your own starts an empty grid; a drawing goes in under its content id', () => {
   const d = classic();
-  const s = editorStart(d, library, PATTERN, 'make');
-  assert.deepEqual([s.recipe.columns, s.recipe.rows], [NEW_GRID.pattern.columns, NEW_GRID.pattern.rows]);
+  const s = editorStart(d, library, 'make');
+  assert.deepEqual([s.recipe.columns, s.recipe.rows], [NEW_GRID.columns, NEW_GRID.rows]);
   assert.equal(s.recipe.cells, '0'.repeat(36));
   assert.equal(s.recipe.edges, undefined);
-  assert.equal(s.label, 'Edited pattern');
+  assert.equal(SESSION_LABEL, 'Edited pattern');
   assert.equal(s.name, 'My pattern');
-  assert.equal(s.replaces, null);
   // The same drawing has the same id in every design; an edit gives a new one (D48, §9).
   const g = paintCell(gridOf(s.recipe), 0, 0, 1);
   const one = written(d, s, g);
@@ -95,15 +92,13 @@ test('Make your own starts an empty grid; a drawing goes in under its content id
 test('Edit opens a starter as a copy and your own drawing in place', () => {
   const d = classic();
   setLayerPattern(d, findLayerEntry(library, 'lib:knit@1'));
-  const copy = editorStart(d, library, PATTERN, 'edit');
-  assert.equal(copy.replaces, null);
+  const copy = editorStart(d, library, 'edit');
   assert.equal(copy.name, 'Knit (mine)');
   assert.equal(copy.recipe.cells, findLayerEntry(library, 'lib:knit@1').recipe.cells);
-  assert.deepEqual(copy.opened, { drawing: 'lib:knit@1', cells: copy.recipe.cells });
 
   const mine = written(d, copy, gridOf(copy.recipe));
-  const again = editorStart(mine, library, PATTERN, 'edit');
-  assert.equal(again.replaces, mine.pattern.drawing);
+  const again = editorStart(mine, library, 'edit');
+  assert.equal(again.recipe.cells, mine.assets[mine.pattern.drawing].recipe.cells);
   assert.equal(again.name, 'Knit (mine)');
   // Edited in place: the drawing it was goes, the new one takes its name.
   const edited = written(mine, again, paintCell(gridOf(again.recipe), 0, 0, -1));
@@ -114,26 +109,38 @@ test('Edit opens a starter as a copy and your own drawing in place', () => {
 
 test('Edit shows only for a drawing the editor can open', () => {
   const d = classic();
-  assert.equal(editableEntry(d, library, PATTERN), null);                 // no Pattern yet
+  assert.equal(editableEntry(d, library), null);                          // no Pattern yet
   setLayerPattern(d, findLayerEntry(library, 'lib:knit@1'));              // a starter
-  assert.equal(editableEntry(d, library, PATTERN).id, 'lib:knit@1');
+  assert.equal(editableEntry(d, library).id, 'lib:knit@1');
   d.pattern.drawing = 'user:gone';                                        // a drawing the design doesn't carry
-  assert.equal(editableEntry(d, library, PATTERN), null);
+  assert.equal(editableEntry(d, library), null);
 });
 
-test('a drawing of your own counts where it draws: the Pattern, once', () => {
+test('a drawing of your own goes once the Pattern shows another, or none; the design keeps its other assets', () => {
   const d = classic();
-  const s = editorStart(d, library, PATTERN, 'make');
+  d.assets['map:four-lobes'] = { kind: 'levels', name: 'Four lobes', rows: ['09090909'] };
+  const s = editorStart(d, library, 'make');
   const one = written(d, s, paintCell(gridOf(s.recipe), 0, 0, 1));
-  assert.equal(assetUses(one, one.pattern.drawing), 1);
-  assert.equal(assetUses(one, 'user:nothing'), 0);
-  // So an edit of it is in place: it goes once the edit replaces it.
-  assert.equal(editorStart(one, library, PATTERN, 'edit').replaces, one.pattern.drawing);
+  const id = one.pattern.drawing;
+  assert.deepEqual(Object.keys(one.assets), ['map:four-lobes', id]);
+  // Picked again, or written as it is, it stays.
+  const same = structuredClone(one);
+  setLayerPattern(same, findLayerEntry(library, id, one.assets));
+  writeEditorDrawing(same, editorStart(same, library, 'edit'), one.assets[id].recipe);
+  assert.deepEqual(same, one);
+  // Another drawing of your own, a starter and no Pattern each take its place.
+  const two = written(one, editorStart(one, library, 'make'), paintCell(gridOf(s.recipe), 1, 1, -1));
+  assert.deepEqual(Object.keys(two.assets), ['map:four-lobes', two.pattern.drawing]);
+  for (const entry of [findLayerEntry(library, 'lib:knit@1'), null]) {
+    const out = structuredClone(one);
+    setLayerPattern(out, entry);
+    assert.deepEqual(Object.keys(out.assets), ['map:four-lobes']);
+  }
 });
 
 test('a first drawn Pattern starts as deep and dense as the starters, and prints node for node', () => {
   const d = classic();
-  const s = editorStart(d, library, PATTERN, 'make');
+  const s = editorStart(d, library, 'make');
   let g = gridOf(s.recipe);
   g = paintCell(g, 0, 0, 1);
   g = paintCell(g, 1, 0, -1);
@@ -144,7 +151,6 @@ test('a first drawn Pattern starts as deep and dense as the starters, and prints
   assert.equal(out.pattern.depthMm, want.depthMm);
   assert.deepEqual(out.pattern.density, want.density);
   assert.equal(out.assets[id].recipe.cells, recipeOf(g).cells);
-  assert.equal(targetDrawingId(out, PATTERN), id);
   // It previews, with a readout. At the standard depth and spacing (two thirds
   // of a bead deep, 2 mm apart: D61, D64) only bead support and the curve
   // check have something to say on the default pot.
@@ -159,7 +165,7 @@ test('drawing over a Pattern keeps its depth, density, range, Fade and Soften', 
   d.pattern.fade = { shape: 'fadesUp', amount: 0.5 };
   d.pattern.softenCells = 0.5;
   const before = structuredClone(d.pattern);
-  const s = editorStart(d, library, PATTERN, 'edit');
+  const s = editorStart(d, library, 'edit');
   const g = invertCells(gridOf(s.recipe), selectionMask(gridOf(s.recipe), { kind: 'row', r: 0 }));
   const out = written(d, s, g);
   assert.deepEqual({ ...out.pattern, drawing: before.drawing }, before);
@@ -167,17 +173,17 @@ test('drawing over a Pattern keeps its depth, density, range, Fade and Soften', 
 });
 
 test('the editor\'s limits (D57): a Pattern up to 24 cells a side', () => {
-  assert.deepEqual({ ...EDITOR_MAX }, { pattern: 24 });
+  assert.equal(EDITOR_MAX, 24);
   // Growing stops at the cap; the format still holds a larger drawing from a file (D48).
-  assert.equal(insertColumn(emptyGrid(24, 4), 0, 0, EDITOR_MAX.pattern).columns, 24);
-  assert.equal(doubleRows(emptyGrid(4, 12), EDITOR_MAX.pattern).rows, 24);
-  assert.equal(doubleRows(emptyGrid(4, 13), EDITOR_MAX.pattern).rows, 13);
+  assert.equal(insertColumn(emptyGrid(24, 4), 0, 0, EDITOR_MAX).columns, 24);
+  assert.equal(doubleRows(emptyGrid(4, 12), EDITOR_MAX).rows, 24);
+  assert.equal(doubleRows(emptyGrid(4, 13), EDITOR_MAX).rows, 13);
   const d = classic();
-  const out = written(d, editorStart(d, library, PATTERN, 'make'), paintCell(emptyGrid(64, 64), 63, 63, 1));
+  const out = written(d, editorStart(d, library, 'make'), paintCell(emptyGrid(64, 64), 63, 63, 1));
   assert.equal(out.assets[out.pattern.drawing].recipe.cells.length, 64 * 64);
   // Every starter fits, and the tallest still doubles.
   for (const p of library.layerPatterns) {
-    assert.ok(p.recipe.columns <= EDITOR_MAX.pattern && p.recipe.rows * 2 <= EDITOR_MAX.pattern, p.id);
+    assert.ok(p.recipe.columns <= EDITOR_MAX && p.recipe.rows * 2 <= EDITOR_MAX, p.id);
   }
 });
 
@@ -191,7 +197,7 @@ test('cells never get smaller than a finger or a mouse hits easily; the tile the
   assert.ok(v.tw > 360 && v.th > 200);
   assert.ok(v.fitZoom < 1);
   // An empty Pattern (6 × 6) fits whole on a 360 px phone, also at the Classic vase's 3.4 mm spacing.
-  const small = gridView(360, 200, NEW_GRID.pattern.columns, NEW_GRID.pattern.rows, 1.5 / 3.4, { minCell: MIN_CELL.touch });
+  const small = gridView(360, 200, NEW_GRID.columns, NEW_GRID.rows, 1.5 / 3.4, { minCell: MIN_CELL.touch });
   assert.ok(small.tw <= 360 && small.th <= 200);
   // A tile that fits at a larger size is drawn larger, as before.
   close(gridView(528, 390, 8, 8, 0.5, { minCell: MIN_CELL.mouse }).cw, 528 * 0.8 / 8);
