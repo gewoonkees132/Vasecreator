@@ -24,7 +24,7 @@ import { listPatterns, onPatternsChanged } from '../store/assets.js';
 import {
   openEditor,
   pickLayerPattern, layerMineEntries, drawLayerEntry, readoutOf, setDensityFace, editableEntry,
-  pickSavedPattern, targetKey, savedSpacingMm, savableEntry, saveEntry,
+  pickSavedPattern, shownKey, savedSpacingMm, savableEntry, saveEntry,
 } from './pattern-actions.js';
 import { createSaveForm } from './my-patterns.js';
 
@@ -190,22 +190,21 @@ export function mountDock(el, ctx, frame) {
     return btn;
   };
   // The 2D editor (D45, D46): Make starts an empty grid, Edit the drawing in use.
-  const edit = (target, mode, from) => {
-    openEditor(ctx, target, { mode, returnFocus: from }).catch((err) => {
+  const edit = (mode, from) => {
+    openEditor(ctx, { mode, returnFocus: from }).catch((err) => {
       console.warn('Editor not loaded', err);
       say('The editor didn’t load. Reload the page to try again.');
     });
   };
-  const makeDrawingTile = actionTile('dock-swatch--make', 'make', 'Make', 'Make your own pattern', () => edit({ kind: 'pattern' }, 'make', makeDrawingTile));
-  const editDrawingTile = actionTile('dock-swatch--edit', 'edit', 'Edit', 'Edit the pattern', () => edit({ kind: 'pattern' }, 'edit', editDrawingTile));
+  const makeDrawingTile = actionTile('dock-swatch--make', 'make', 'Make', 'Make your own pattern', () => edit('make', makeDrawingTile));
+  const editDrawingTile = actionTile('dock-swatch--edit', 'edit', 'Edit', 'Edit the pattern', () => edit('edit', editDrawingTile));
   // Save to My patterns (D48): the name form takes the adjuster's place.
-  const saveDrawingTile = actionTile('dock-swatch--keep', 'keep', 'Save', 'Save the pattern to My patterns', () => startNaming({ kind: 'pattern' }, saveDrawingTile));
-  /** Shows an Edit tile only when the target holds a drawing, named for what it edits. */
-  function syncEditTile(tileEl, target, d) {
-    const e = editableEntry(d, library, target);
-    tileEl.hidden = !e;
-    if (!e) return;
-    labelIcon(tileEl, e.own || String(e.id).startsWith('user:') ? `Edit ${e.name}` : `Edit a copy of ${e.name}`);
+  const saveDrawingTile = actionTile('dock-swatch--keep', 'keep', 'Save', 'Save the pattern to My patterns', startNaming);
+  /** Edit and Save show only when the Pattern has a drawing; Edit is named for what it edits. */
+  function syncDrawingTiles(d) {
+    const e = editableEntry(d, library);
+    editDrawingTile.hidden = saveDrawingTile.hidden = !e;
+    if (e) labelIcon(editDrawingTile, e.own ? `Edit ${e.name}` : `Edit a copy of ${e.name}`);
   }
   // ---------- The Pattern's carousel (§3.8): the starters, None, your own ----------
 
@@ -234,10 +233,9 @@ export function mountDock(el, ctx, frame) {
       drawingTiles.push(...mineTiles);
       drawings.replaceChildren(...drawingTiles.map((t) => t.btn), makeDrawingTile, editDrawingTile, saveDrawingTile);
     }
-    syncEditTile(editDrawingTile, { kind: 'pattern' }, d);
-    saveDrawingTile.hidden = editDrawingTile.hidden;
+    syncDrawingTiles(d);
     const current = d.pattern?.drawing ?? null;
-    const onKey = targetKey(d, library, { kind: 'pattern' });
+    const onKey = shownKey(d, library);
     const r = readoutOf(d, library);
     let selected = null;
     for (const t of drawingTiles) {
@@ -270,39 +268,33 @@ export function mountDock(el, ctx, frame) {
 
   // ---------- Save to My patterns (D48): the name form in the adjuster ----------
 
-  let naming = null;          // { target, form, from } while a name is asked
-  const saveForm = (kind) => createSaveForm({
-    kind,
+  let naming = false;         // while a name is asked
+  const saveForm = createSaveForm({
     compact: true,
-    build: () => (naming ? savableEntry(store.state.design, library, naming.target) : null),
-    save: (entry, name, list) => saveEntry(ctx, naming.target, entry, name, list),
+    build: () => (naming ? savableEntry(store.state.design, library) : null),
+    save: (entry, name, list) => saveEntry(ctx, entry, name, list),
     onClose: (result) => endNaming(result),
   });
-  const forms = { pattern: saveForm('pattern') };
-  function startNaming(target, from) {
-    if (!target?.kind) return;
-    const form = forms[target.kind];
-    naming = { target, form, from };
-    adjust.replaceChildren(form.el);
-    form.open().then((ok) => { if (!ok && naming?.form === form) endNaming(null); });
+  function startNaming() {
+    naming = true;
+    adjust.replaceChildren(saveForm.el);
+    saveForm.open().then((ok) => { if (!ok && naming) endNaming(null); });
   }
   function endNaming(result) {
-    const n = naming;
-    naming = null;
-    if (!n) return;
+    if (!naming) return;
+    naming = false;
     if (active) {
       tool = null;            // shows the carousel again
       update(store.state);
     }
     // The new tile shows picked in the carousel; the words go to screen readers.
     if (result) live.textContent = result.replaced ? `Updated “${result.entry.name}” in My patterns.` : `Saved “${result.entry.name}” to My patterns.`;
-    if (n.from?.isConnected) n.from.focus({ preventScroll: true });
+    if (saveDrawingTile.isConnected) saveDrawingTile.focus({ preventScroll: true });
   }
   /** Lets go of the name form without saving, when the dock moves on. */
   function dropNaming() {
-    const n = naming;
-    naming = null;
-    n?.form.close();
+    naming = false;
+    saveForm.close();
   }
 
   // ---------- The tool row ----------

@@ -111,15 +111,11 @@ export function imageHashes(design) {
 // in design.assets. Records of any other shape (the old { id, name, recipe },
 // or a Detailed morph swatch, kind 'detail', D63) are ignored (D50).
 
-/** The kinds of saved entry: the Pattern's alone. */
-export const SAVED_KINDS = Object.freeze(['pattern']);
 /** The name an entry without one gets. */
-export const SAVED_NAMES = Object.freeze({ pattern: 'My pattern' });
+export const SAVED_NAME = 'My pattern';
 // What fills a missing setting: the standard depth and density on the
 // default bead (core/layer-pattern.js).
-const FALLBACK = Object.freeze({
-  pattern: { depthMm: 5.33, spacingMm: 2, points: DEFAULT_POINTS },
-});
+const FALLBACK = Object.freeze({ depthMm: 5.33, spacingMm: 2, points: DEFAULT_POINTS });
 
 // A saved setup's slant: degrees a layer (#19), or, saved before #19, cells
 // a layer, kept as they were: degrees follow from them only on a pot
@@ -135,7 +131,7 @@ function savedSlant(s) {
 
 /**
  * One of My patterns as it comes back from storage, checked and clamped, or
- * null when it isn't one (another shape, an unknown kind, a drawing that
+ * null when it isn't one (another shape, another kind, a drawing that
  * isn't a valid bitmap). The drawing loses `edges` (a Pattern is always
  * crisp, D53).
  * @param {unknown} raw
@@ -143,8 +139,7 @@ function savedSlant(s) {
  */
 export function normaliseSavedPattern(raw) {
   if (!isObject(raw) || typeof raw.id !== 'string' || !raw.id || raw.id.length > 80) return null;
-  const kind = raw.kind;
-  if (!SAVED_KINDS.includes(kind) || !isObject(raw.drawing) || raw.drawing.kind !== 'bitmap') return null;
+  if (raw.kind !== 'pattern' || !isObject(raw.drawing) || raw.drawing.kind !== 'bitmap') return null;
   const { columns, rows, cells } = raw.drawing;
   const drawing = { kind: 'bitmap', columns, rows, cells };
   try {
@@ -153,24 +148,23 @@ export function normaliseSavedPattern(raw) {
     return null;
   }
   const s = isObject(raw.settings) ? raw.settings : {};
-  const F = FALLBACK[kind];
   const density = isObject(s.density) ? s.density : {};
   const fade = isObject(s.fade) ? s.fade : {};
   const slant = isObject(s.slant) ? s.slant : {};
   const settings = {
-    depthMm: num(s.depthMm, F.depthMm, LIMITS.patternDepthMm),
+    depthMm: num(s.depthMm, FALLBACK.depthMm, LIMITS.patternDepthMm),
     density: {
       by: pick(density.by, DENSITY_FACES, 'spacing'),
-      spacingMm: num(density.spacingMm, F.spacingMm, LIMITS.spacingMm),
-      points: num(density.points, F.points, LIMITS.points, true),
+      spacingMm: num(density.spacingMm, FALLBACK.spacingMm, LIMITS.spacingMm),
+      points: num(density.points, FALLBACK.points, LIMITS.points, true),
     },
     fade: { shape: pick(fade.shape, FADE_SHAPES, 'even'), amount: num(fade.amount, 1, LIMITS.amount) },
     softenCells: num(s.softenCells, 0, LIMITS.softenCells),
     slant: savedSlant(slant),
     sits: pick(s.sits, PATTERN_SITS, 'centre'),
   };
-  const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 80) : SAVED_NAMES[kind];
-  return { id: raw.id, kind, name, drawing, settings, created: num(raw.created, 0), updated: num(raw.updated, 0) };
+  const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 80) : SAVED_NAME;
+  return { id: raw.id, kind: 'pattern', name, drawing, settings, created: num(raw.created, 0), updated: num(raw.updated, 0) };
 }
 
 // Other tabs hear about pattern edits, so their swatch grids refresh too.
@@ -192,16 +186,15 @@ function changed() {
 const newSavedId = () => `saved:${Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('')}`;
 
 /**
- * My patterns, oldest first: every kind, or one.
- * @param {'pattern'} [kind]
+ * My patterns, oldest first.
  * @returns {Promise<NonNullable<ReturnType<typeof normaliseSavedPattern>>[]>}
  */
-export async function listPatterns(kind) {
+export async function listPatterns() {
   const db = await getDb();
   const all = await db.all('patterns');
   return (Array.isArray(all) ? all : [])
     .map(normaliseSavedPattern)
-    .filter((p) => p && (!kind || p.kind === kind))
+    .filter(Boolean)
     .sort((a, b) => a.created - b.created);
 }
 

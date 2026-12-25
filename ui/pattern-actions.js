@@ -14,9 +14,6 @@
 // offers, and what applying a saved entry does to a design. Your own drawings
 // go by content ids (core/bitmap.js drawingId), so a design's copy and its
 // saved entry are the same drawing by id.
-//
-// The one target is { kind: 'pattern' }: the Detailed morph, the other kind,
-// is gone (D63).
 
 import { makeBitmap } from '../core/patterns.js';
 import { setLayerHeight } from '../core/design.js';
@@ -24,7 +21,7 @@ import { DEPTH_BEADS, MAX_NODES, NO_SLANT, SPACING_BEADS, defaultPatternRange, d
 import { formatNumber } from '../core/fields.js';
 import { drawingId } from '../core/bitmap.js';
 import { drawBitmapSwatch } from './swatch.js';
-import { savePattern, SAVED_NAMES } from '../store/assets.js';
+import { savePattern, SAVED_NAME } from '../store/assets.js';
 
 // The editor and the image decoder load on first use.
 const lazy = (path) => {
@@ -33,31 +30,21 @@ const lazy = (path) => {
 };
 const loadEditor = lazy('./pattern-editor.js');
 
-/** Whether the design draws with an asset (the morph map or the Pattern uses it). */
-export function usesAsset(d, id) {
-  return assetUses(d, id) > 0;
-}
-
-/** How many places draw with an asset: the morph map and the Pattern. */
-export function assetUses(d, id) {
-  return [d.form?.morph?.map, d.pattern?.drawing].filter((x) => x === id).length;
-}
-
-// A drawing of your own that nothing draws with any more goes; one worth
-// keeping is saved in My patterns (D48). Mutates d.
+// A drawing of your own that the Pattern no longer shows goes; one worth
+// keeping is saved in My patterns (D48). Nothing else draws with a drawing:
+// a Morph takes a built-in map, a map of your own or an image. Mutates d.
 function dropUnusedDrawing(d, id) {
-  if (typeof id === 'string' && id.startsWith('user:') && d.assets?.[id] && !usesAsset(d, id)) delete d.assets[id];
+  if (typeof id === 'string' && id.startsWith('user:') && id !== d.pattern?.drawing) delete d.assets?.[id];
 }
 
 /**
- * Opens the 2D editor (D45, D46) on the Pattern ({ kind: 'pattern' }). `mode`
- * 'make' starts an empty grid; 'edit' the drawing the Pattern holds (editableEntry).
+ * Opens the 2D editor (D45, D46) on the Pattern. `mode` 'make' starts an
+ * empty grid; 'edit' the drawing the Pattern holds (editableEntry).
  * @param {object} ctx  main.js's ctx
- * @param {{ kind: 'pattern' }} target
  * @param {{ mode?: 'make' | 'edit', returnFocus?: HTMLElement | null }} [opts]
  */
-export function openEditor(ctx, target, opts = {}) {
-  return loadEditor().then((m) => m.openPatternEditor(ctx, target, opts));
+export function openEditor(ctx, opts = {}) {
+  return loadEditor().then((m) => m.openPatternEditor(ctx, opts));
 }
 
 // ---------- The Pattern (the bead-scale bitmap, D35–D48) ----------
@@ -122,14 +109,14 @@ export function pickLayerPattern(ctx, id) {
 }
 
 /**
- * Your own Patterns: the Pattern's entries in My patterns (`saved`), then
- * the drawing of your own on the pot unless it is one of them.
+ * Your own Patterns: the entries in My patterns (`saved`), then the drawing
+ * of your own on the pot unless it is one of them.
  */
 export function layerMineEntries(library, d, saved) {
-  const tiles = savedOfKind(saved, 'pattern').map(savedTile);
+  const tiles = saved.map(savedTile);
   const id = d.pattern?.drawing;
   const e = typeof id === 'string' && id.startsWith('user:') ? findLayerEntry(library, id, d.assets) : null;
-  if (e && !tiles.some((t) => t.key === drawingKey('pattern', e.recipe))) tiles.push(e);
+  if (e && !tiles.some((t) => t.key === drawingKey(e.recipe))) tiles.push(e);
   return tiles;
 }
 
@@ -408,66 +395,40 @@ export function drawLayerEntry(target, entry, design, size, spacingMm) {
  * you can hit. The bitmap format itself holds up to 64 (D48): a larger
  * drawing from a file still opens, it just can't grow.
  */
-export const EDITOR_MAX = Object.freeze({ pattern: 24 });
+export const EDITOR_MAX = 24;
 /**
  * The grid *Make your own* starts with: small enough that a Pattern's whole
  * tile fits a 360 px phone at the clickable cell size (D56).
  */
-export const NEW_GRID = Object.freeze({ pattern: { columns: 6, rows: 6 } });
+export const NEW_GRID = Object.freeze({ columns: 6, rows: 6 });
 
 const copyName = (name) => `${name} (mine)`.slice(0, 80);
-const sessionLabel = () => 'Edited pattern';
 
-/**
- * The drawing the editor would open on *Edit*, or null when the design has no Pattern.
- * @param {object} design
- * @param {object} library
- * @param {{ kind: 'pattern' }} [target]
- */
-export function editableEntry(design, library, target) {
-  const id = design.pattern?.drawing;
-  return id ? findLayerEntry(library, id, design.assets) : null;
-}
-
-/** The id of the drawing the Pattern shows now, or null. */
-export function targetDrawingId(design, target) {
-  return design.pattern?.drawing ?? null;
+/** The drawing the editor would open on *Edit*, or null when the design has no Pattern. */
+export function editableEntry(design, library) {
+  return findLayerEntry(library, design.pattern?.drawing, design.assets);
 }
 
 /**
  * What an editor session starts from. *Make your own* is an empty grid
- * (NEW_GRID). *Edit* opens the target's drawing: a library one as a copy
- * ("Knit (mine)"), your own in place (`replaces`: it goes once the edit
- * replaces it), unless something else draws with it too, which then keeps
- * its own. Each edit goes in under its own content id (writeEditorDrawing).
- * `kept` lists the design's assets that stay when the session replaces them.
+ * (NEW_GRID). *Edit* opens the Pattern's drawing: a library one as a copy
+ * ("Knit (mine)"), your own under its own name. Each edit goes in under its
+ * own content id (writeEditorDrawing), so an edit of your own drawing
+ * replaces it.
  * @param {object} design  normalised
  * @param {object} library
- * @param {{ kind: 'pattern' }} target
  * @param {'make' | 'edit'} mode
- * @returns {{ target: object, mode: string, name: string, recipe: object, label: string,
- *   opened: { drawing: string | null, cells: string | null }, replaces: string | null, kept: string[] }}
+ * @returns {{ name: string, recipe: object }}
  */
-export function editorStart(design, library, target, mode) {
-  const entry = editableEntry(design, library, target);
-  const opened = { drawing: targetDrawingId(design, target), cells: entry?.recipe?.cells ?? null };
-  const label = sessionLabel(target);
-  let name;
-  let recipe;
-  let replaces = null;
-  if (mode === 'edit' && entry) {
-    const inPlace = (entry.own || String(entry.id).startsWith('user:')) && assetUses(design, entry.id) <= 1;
-    if (inPlace) replaces = entry.id;
-    name = inPlace ? entry.name : copyName(entry.name);
-    recipe = structuredClone(entry.recipe);
-    delete recipe.edges;                                         // a Pattern is always crisp (D53)
-  } else {
-    const size = NEW_GRID.pattern;
-    name = SAVED_NAMES.pattern;
-    recipe = makeBitmap(size.columns, size.rows, new Int8Array(size.columns * size.rows));
+export function editorStart(design, library, mode) {
+  const entry = mode === 'edit' ? editableEntry(design, library) : null;
+  if (!entry) {
+    const { columns, rows } = NEW_GRID;
+    return { name: SAVED_NAME, recipe: makeBitmap(columns, rows, new Int8Array(columns * rows)) };
   }
-  const kept = Object.keys(design.assets ?? {}).filter((id) => id !== replaces);
-  return { target, mode, name, recipe, label, opened, replaces, kept };
+  const recipe = structuredClone(entry.recipe);
+  delete recipe.edges;                                           // a Pattern is always crisp (D53)
+  return { name: entry.own ? entry.name : copyName(entry.name), recipe };
 }
 
 /**
@@ -475,8 +436,8 @@ export function editorStart(design, library, target, mode) {
  * recipe goes into design.assets under its content id (drawingId), named as
  * the session names it, and the Pattern draws with it. A first Pattern starts
  * from newPattern, as deep and as dense as a starter; an existing one keeps its depth,
- * density, range, Fade and Soften. The drawing it replaces goes when nothing
- * draws with it. Mutates d.
+ * density, range, Fade and Soften. A drawing of your own that it replaces
+ * goes. Mutates d.
  * @param {object} d
  * @param {ReturnType<typeof editorStart>} start
  * @param {object} recipe  the bitmap the editor holds
@@ -484,12 +445,12 @@ export function editorStart(design, library, target, mode) {
  */
 export function writeEditorDrawing(d, start, recipe) {
   const id = drawingId(recipe);
-  const prev = targetDrawingId(d, start.target);
+  const old = d.pattern?.drawing;
   d.assets ??= {};
   d.assets[id] = { kind: 'recipe', name: start.name, recipe: structuredClone(recipe) };
   if (!d.pattern) d.pattern = newPattern(d, id);
   else d.pattern.drawing = id;
-  if (prev !== id) dropUnusedDrawing(d, prev);
+  dropUnusedDrawing(d, old);
   return id;
 }
 
@@ -498,31 +459,24 @@ export function writeEditorDrawing(d, start, recipe) {
 /**
  * A drawing's identity in My patterns: its content id (drawingId), crisp (a
  * Pattern has no edges, D53). Null for anything that isn't a bitmap.
- * @param {'pattern'} kind
  * @param {object | null | undefined} recipe
  */
-export function drawingKey(kind, recipe) {
+export function drawingKey(recipe) {
   if (recipe?.kind !== 'bitmap') return null;
   const { columns, rows, cells } = recipe;
   return drawingId({ columns, rows, cells });
 }
 
-/** The entries of one kind in My patterns. */
-export function savedOfKind(saved, kind) {
-  return (saved ?? []).filter((e) => e?.kind === kind);
-}
-
 // A tile in a swatch grid or carousel for one of My patterns: `saved` is the
 // entry, `key` its drawing's identity, so the tile shows as picked while the
-// pot draws the same drawing (targetKey), whatever id the design gives it.
+// pot draws the same drawing (shownKey), whatever id the design gives it.
 function savedTile(e) {
-  return { id: e.id, name: e.name, recipe: e.drawing, own: true, saved: e, key: drawingKey(e.kind, e.drawing) };
+  return { id: e.id, name: e.name, recipe: e.drawing, own: true, saved: e, key: drawingKey(e.drawing) };
 }
 
-/** The identity (drawingKey) of the drawing a target shows now, or null. */
-export function targetKey(design, library, target) {
-  const e = editableEntry(design, library, target);
-  return e ? drawingKey(target.kind, e.recipe) : null;
+/** The identity (drawingKey) of the drawing the Pattern shows now, or null. */
+export function shownKey(design, library) {
+  return drawingKey(editableEntry(design, library)?.recipe);
 }
 
 /** The settings a saved Pattern carries: all but its drawing and its From / To (§3.9). */
@@ -544,8 +498,8 @@ export function patternSettings(p) {
  * when the design has no Pattern.
  * @returns {null | { kind: 'pattern', name: string, drawing: object, settings: object }}
  */
-export function savableEntry(design, library, target) {
-  const e = editableEntry(design, library, target);
+export function savableEntry(design, library) {
+  const e = editableEntry(design, library);
   if (!e?.recipe) return null;
   const { columns, rows, cells } = e.recipe;
   return { kind: 'pattern', name: e.name, drawing: { kind: 'bitmap', columns, rows, cells }, settings: patternSettings(design.pattern) };
@@ -565,8 +519,8 @@ const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
  * @param {{ name: string, drawing: object, settings: object }} entry  a Pattern entry of My patterns
  */
 export function applyPatternEntry(d, entry) {
-  const id = drawingKey('pattern', entry.drawing);
-  const old = d.pattern?.drawing ?? null;
+  const id = drawingKey(entry.drawing);
+  const old = d.pattern?.drawing;
   const range = d.pattern ? { fromLayer: d.pattern.fromLayer, toLayer: d.pattern.toLayer } : defaultPatternRange(d);
   const w = d.layers.beadWidthMm;
   const s = entry.settings;
@@ -589,7 +543,7 @@ export function applyPatternEntry(d, entry) {
     sits: s.sits ?? 'centre',
   };
   d.pattern.slant = slantOfSetup(d, s.slant);
-  if (old !== id) dropUnusedDrawing(d, old);
+  dropUnusedDrawing(d, old);
 }
 
 /**
@@ -614,10 +568,10 @@ export function savedSpacingMm(design, entry) {
 
 const sameName = (a, b) => a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
 
-/** The entry of this kind a name would replace (names match without case), or null. */
-export function entryNamed(saved, kind, name) {
+/** The entry a name would replace (names match without case), or null. */
+export function entryNamed(saved, name) {
   if (typeof name !== 'string' || !name.trim()) return null;
-  return savedOfKind(saved, kind).find((e) => sameName(e.name, name)) ?? null;
+  return saved.find((e) => sameName(e.name, name)) ?? null;
 }
 
 /**
@@ -629,26 +583,25 @@ export function entryNamed(saved, kind, name) {
  * numbered when taken ("My pattern 2"), so they never replace anything.
  */
 export function suggestName(saved, entry) {
-  const key = drawingKey(entry.kind, entry.drawing);
-  const same = savedOfKind(saved, entry.kind).find((e) => drawingKey(e.kind, e.drawing) === key);
+  const key = drawingKey(entry.drawing);
+  const same = saved.find((e) => drawingKey(e.drawing) === key);
   if (same) return same.name;
-  const fallback = SAVED_NAMES[entry.kind];
-  const base = String(entry.name ?? '').trim().slice(0, 76) || fallback;
-  const taken = entryNamed(saved, entry.kind, base);
+  const base = String(entry.name ?? '').trim().slice(0, 76) || SAVED_NAME;
+  const taken = entryNamed(saved, base);
   if (!taken) return base;
-  if (!sameName(base, fallback)) return taken.name;
+  if (!sameName(base, SAVED_NAME)) return taken.name;
   let n = 2;
-  while (entryNamed(saved, entry.kind, `${base} ${n}`)) n += 1;
+  while (entryNamed(saved, `${base} ${n}`)) n += 1;
   return `${base} ${n}`;
 }
 
-// The design's own copy of a drawing that Save names: the target's drawing,
+// The design's own copy of a drawing that Save names: the Pattern's drawing,
 // when it is one of your own (a starter keeps its name) that draws `key`
 // under another name.
-function copyToName(d, target, key, name) {
-  const id = targetDrawingId(d, target);
+function copyToName(d, key, name) {
+  const id = d.pattern?.drawing;
   const a = typeof id === 'string' && id.startsWith('user:') ? d.assets?.[id] : null;
-  return a?.kind === 'recipe' && a.name !== name && drawingKey(target.kind, a.recipe) === key ? a : null;
+  return a?.kind === 'recipe' && a.name !== name && drawingKey(a.recipe) === key ? a : null;
 }
 
 /**
@@ -656,50 +609,36 @@ function copyToName(d, target, key, name) {
  * the pot, the swatches and a design file all say the same. Mutates d.
  * @returns {boolean} false when there is nothing to rename
  */
-export function nameDrawing(d, target, key, name) {
-  const a = copyToName(d, target, key, name);
+export function nameDrawing(d, key, name) {
+  const a = copyToName(d, key, name);
   if (a) a.name = name;
   return !!a;
 }
 
 /**
  * Save (D48): writes the entry to My patterns under `name`, replacing the
- * entry of that name and kind (entryNamed), then names the design's own copy
- * the same, as one history step ("Saved pattern: Zigzag"), when its name
+ * entry of that name (entryNamed), then names the design's own copy the
+ * same, as one history step ("Saved pattern: Zigzag"), when its name
  * changes. A starter on the pot keeps its own name.
  * @param {object} ctx  main.js's ctx
- * @param {{ kind: 'pattern' }} target
  * @param {NonNullable<ReturnType<typeof savableEntry>>} entry
  * @param {string} name
  * @param {object[]} saved  My patterns as listed when the name was asked
  * @returns {Promise<null | { entry: object, replaced: boolean }>} null when the browser didn't store it
  */
-export async function saveEntry(ctx, target, entry, name, saved) {
-  const existing = entryNamed(saved, entry.kind, name);
-  const stored = await savePattern({ id: existing?.id, kind: entry.kind, name, drawing: entry.drawing, settings: entry.settings });
+export async function saveEntry(ctx, entry, name, saved) {
+  const existing = entryNamed(saved, name);
+  const stored = await savePattern({ ...entry, id: existing?.id, name });
   if (!stored) return null;
-  const key = drawingKey(entry.kind, stored.drawing);
+  const key = drawingKey(stored.drawing);
   const { store } = ctx;
-  if (copyToName(store.state.design, target, key, stored.name)) {
-    store.apply(`Saved pattern: ${stored.name}`, (d) => { nameDrawing(d, target, key, stored.name); });
+  if (copyToName(store.state.design, key, stored.name)) {
+    store.apply(`Saved pattern: ${stored.name}`, (d) => { nameDrawing(d, key, stored.name); });
   }
   return { entry: stored, replaced: !!existing };
 }
 
 /** Whether the design draws with a saved entry's drawing (so it keeps its own copy once the entry goes). */
 export function drawsWith(design, library, entry) {
-  const key = drawingKey(entry.kind, entry.drawing);
-  return targetKey(design, library, { kind: 'pattern' }) === key;
-}
-
-/**
- * The design's copies of a saved entry's drawing that nothing draws with.
- * They go with the entry, or the drawing would come back as a swatch of the
- * design's own the moment its saved tile leaves the grid.
- */
-export function unusedCopies(design, entry) {
-  const key = drawingKey(entry.kind, entry.drawing);
-  return Object.entries(design.assets ?? {})
-    .filter(([id, a]) => a?.kind === 'recipe' && drawingKey(entry.kind, a.recipe) === key && !usesAsset(design, id))
-    .map(([id]) => id);
+  return shownKey(design, library) === drawingKey(entry.drawing);
 }

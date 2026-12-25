@@ -1,7 +1,7 @@
 // Tests for My patterns (pattern studio D48, §3.9, §9): content ids for
 // drawings, the entry a Save writes, normalising what comes back from
-// storage, what applying an entry does to a design (presets included), the
-// two kinds kept apart, and the name Save offers.
+// storage, what applying an entry does to a design (presets included), and
+// the name Save offers.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,16 +9,15 @@ import { LIMITS, normaliseDesign, designsEqual, compactDesign } from '../core/de
 import { computePreview } from '../core/engine.js';
 import { drawingId, gridOf, paintCell, recipeOf } from '../core/bitmap.js';
 import { defaultPatternRange, DEPTH_BEADS, SPACING_BEADS, patternReadout } from '../core/layer-pattern.js';
-import { normaliseSavedPattern, listPatterns, savePattern, deletePattern, useDb, SAVED_NAMES } from '../store/assets.js';
+import { normaliseSavedPattern, listPatterns, savePattern, deletePattern, useDb, SAVED_NAME } from '../store/assets.js';
 import {
-  savableEntry, applyPatternEntry, drawingKey, targetKey, layerMineEntries,
-  entryNamed, suggestName, nameDrawing, drawsWith, unusedCopies, patternSettings, savedSpacingMm,
+  savableEntry, applyPatternEntry, drawingKey, shownKey, layerMineEntries,
+  entryNamed, suggestName, nameDrawing, drawsWith, patternSettings, savedSpacingMm,
   setLayerPattern, findLayerEntry, editorStart, writeEditorDrawing,
 } from '../ui/pattern-actions.js';
 import { shapeOnly } from '../ui/steps.js';
 import { library, presets } from './support/fixtures.js';
 
-const PATTERN = { kind: 'pattern' };
 const classic = () => normaliseDesign(presets[0]);
 const ZIGZAG = { kind: 'bitmap', columns: 4, rows: 2, cells: '+0-0' + '0+0-' };
 const GRID = { kind: 'bitmap', columns: 4, rows: 3, cells: '+0-0' + '0000' + '-0+0' };
@@ -26,7 +25,7 @@ const GRID = { kind: 'bitmap', columns: 4, rows: 3, cells: '+0-0' + '0000' + '-0
 /** A design with a Pattern of your own, drawn in the editor and set up past its defaults. */
 function withOwnPattern() {
   const d = classic();
-  const start = editorStart(d, library, PATTERN, 'make');
+  const start = editorStart(d, library, 'make');
   writeEditorDrawing(d, start, ZIGZAG);
   d.pattern.depthMm = 0.5;
   d.pattern.density = { by: 'points', spacingMm: 3.1, points: 120 };
@@ -49,15 +48,15 @@ test('a drawing\'s id is a hash of what it draws: the same drawing, the same id'
   assert.notEqual(drawingId({ ...ZIGZAG, cells: '+0-0' + '0+0+' }), id);
   assert.notEqual(drawingId({ ...ZIGZAG, columns: 2, rows: 4 }), id);              // same cells, other shape
   // A Pattern is crisp: its key ignores edges an old drawing may carry.
-  assert.equal(drawingKey('pattern', { ...ZIGZAG, edges: 'round' }), id);
-  assert.equal(drawingKey('pattern', { kind: 'shape', shape: 'flutes' }), null);
+  assert.equal(drawingKey({ ...ZIGZAG, edges: 'round' }), id);
+  assert.equal(drawingKey({ kind: 'shape', shape: 'flutes' }), null);
 });
 
 // ---------- What Save writes ----------
 
 test('Save pattern writes the drawing, depth, density, Fade and Soften, never From / To', () => {
   const d = withOwnPattern();
-  const e = savableEntry(d, library, PATTERN);
+  const e = savableEntry(d, library);
   assert.equal(e.kind, 'pattern');
   assert.equal(e.name, 'My pattern');
   assert.deepEqual(e.drawing, { kind: 'bitmap', columns: 4, rows: 2, cells: ZIGZAG.cells });
@@ -69,8 +68,8 @@ test('Save pattern writes the drawing, depth, density, Fade and Soften, never Fr
   // A starter saves too, as a drawing of its own; no Pattern, nothing to save.
   const k = classic();
   setLayerPattern(k, findLayerEntry(library, 'lib:knit@1'));
-  assert.equal(savableEntry(k, library, PATTERN).name, 'Knit');
-  assert.equal(savableEntry(classic(), library, PATTERN), null);
+  assert.equal(savableEntry(k, library).name, 'Knit');
+  assert.equal(savableEntry(classic(), library), null);
 });
 
 // ---------- Normalising what comes back from storage ----------
@@ -89,10 +88,10 @@ test('an entry from storage is checked and clamped; anything else is ignored', (
   assert.deepEqual(e.settings.fade, { shape: 'even', amount: 1 });
   assert.equal(e.settings.softenCells, 1);
   assert.deepEqual([e.created, e.updated], [5, 6]);
-  // Missing settings get defaults; no name, the kind's.
+  // Missing settings get defaults, and so does a missing name.
   const g = normaliseSavedPattern({ id: 'saved:2', kind: 'pattern', drawing: { kind: 'bitmap', columns: 2, rows: 1, cells: '+-' } });
   assert.equal(g.drawing.edges, undefined);
-  assert.equal(g.name, SAVED_NAMES.pattern);
+  assert.equal(g.name, SAVED_NAME);
   assert.deepEqual(g.settings.fade, { shape: 'even', amount: 1 });
   assert.equal(g.settings.softenCells, 0);
   // The old { id, name, recipe } records (D50), other kinds, broken drawings: not entries.
@@ -108,7 +107,7 @@ test('an entry from storage is checked and clamped; anything else is ignored', (
   ]) assert.equal(normaliseSavedPattern(bad), null);
 });
 
-test('My patterns lists entries oldest first, by kind, and skips what isn\'t one', async () => {
+test('My patterns lists entries oldest first, and skips what isn\'t one', async () => {
   const records = new Map([
     ['user:old', { id: 'user:old', name: 'Old', recipe: ZIGZAG, created: 0 }],
     ['saved:b', { id: 'saved:b', kind: 'detail', name: 'Grid', drawing: GRID, settings: { depthMm: 2, repeats: 6, tileHeightMm: 18 }, created: 20 }],
@@ -122,22 +121,22 @@ test('My patterns lists entries oldest first, by kind, and skips what isn\'t one
   });
   // The Detailed morph's swatch stays in storage but is no entry any more (D63).
   assert.deepEqual((await listPatterns()).map((e) => e.id), ['saved:a']);
-  assert.deepEqual((await listPatterns('pattern')).map((e) => e.name), ['Zigzag']);
+  assert.deepEqual((await listPatterns()).map((e) => e.name), ['Zigzag']);
   // Saving under an id replaces that entry and keeps when it was first saved.
   const again = await savePattern({ id: 'saved:a', kind: 'pattern', name: 'Zigzag', drawing: ZIGZAG, settings: { depthMm: 0.3 } });
   assert.equal(again.created, 10);
-  assert.equal((await listPatterns('pattern'))[0].settings.depthMm, 0.3);
+  assert.equal((await listPatterns())[0].settings.depthMm, 0.3);
   const added = await savePattern({ kind: 'pattern', name: 'Rib', drawing: { kind: 'bitmap', columns: 2, rows: 1, cells: '+-' }, settings: {} });
   assert.match(added.id, /^saved:[0-9a-f]{8}$/);
   await assert.rejects(savePattern({ kind: 'pattern', name: 'Bad', drawing: { kind: 'shape' } }), TypeError);
   await deletePattern('saved:a');
-  assert.deepEqual((await listPatterns('pattern')).map((e) => e.name), ['Rib']);
+  assert.deepEqual((await listPatterns()).map((e) => e.name), ['Rib']);
 });
 
 // ---------- Applying ----------
 
 test('a saved Pattern applies to every preset in one go, with the default range', () => {
-  const entry = stored(savableEntry(withOwnPattern(), library, PATTERN), 'Zigzag');
+  const entry = stored(savableEntry(withOwnPattern(), library), 'Zigzag');
   for (const preset of presets) {
     const d = shapeOnly(normaliseDesign(preset));      // a preset opens as a shape, without a Pattern (D52)
     const want = defaultPatternRange(d);
@@ -154,9 +153,9 @@ test('a saved Pattern applies to every preset in one go, with the default range'
 });
 
 test('applying keeps the design\'s own From / To, and the drawing it replaces goes', () => {
-  const entry = stored(savableEntry(withOwnPattern(), library, PATTERN), 'Zigzag');
+  const entry = stored(savableEntry(withOwnPattern(), library), 'Zigzag');
   const d = classic();
-  const start = editorStart(d, library, PATTERN, 'make');
+  const start = editorStart(d, library, 'make');
   const other = writeEditorDrawing(d, start, { kind: 'bitmap', columns: 2, rows: 1, cells: '+-' });
   d.pattern.fromLayer = 8;
   d.pattern.toLayer = 20;
@@ -170,7 +169,7 @@ test('applying keeps the design\'s own From / To, and the drawing it replaces go
 });
 
 test('a saved Pattern holds to the bead of the design it lands on', () => {
-  const entry = stored(savableEntry(withOwnPattern(), library, PATTERN), 'Zigzag');
+  const entry = stored(savableEntry(withOwnPattern(), library), 'Zigzag');
   entry.settings.depthMm = 1.4;                                          // half of a 3 mm bead is 1.5
   entry.settings.density = { by: 'spacing', spacingMm: 8, points: 96 };
   const d = classic();
@@ -184,7 +183,7 @@ test('a saved Pattern holds to the bead of the design it lands on', () => {
 });
 
 test('a design that used a deleted entry still opens and prints the same, and its file carries the drawing', () => {
-  const entry = stored(savableEntry(withOwnPattern(), library, PATTERN), 'Zigzag');
+  const entry = stored(savableEntry(withOwnPattern(), library), 'Zigzag');
   const d = shapeOnly(normaliseDesign(presets[2]));
   applyPatternEntry(d, entry);
   // The file and a fresh load know nothing of My patterns.
@@ -201,7 +200,7 @@ test('a design that used a deleted entry still opens and prints the same, and it
 // ---------- The picked tile ----------
 
 test('a saved Pattern shows at its own spacing', () => {
-  const pattern = stored(savableEntry(withOwnPattern(), library, PATTERN), 'Zigzag');
+  const pattern = stored(savableEntry(withOwnPattern(), library), 'Zigzag');
   const d = classic();
   assert.equal(savedSpacingMm(d, pattern), 8);                     // set in points: the standard, a bead width
   pattern.settings.density = { by: 'spacing', spacingMm: 4.2, points: 96 };
@@ -211,7 +210,7 @@ test('a saved Pattern shows at its own spacing', () => {
 // ---------- Names ----------
 
 test('Save offers the name to update: the same drawing\'s, or the drawing\'s own; a default name never replaces', () => {
-  const entry = savableEntry(withOwnPattern(), library, PATTERN);
+  const entry = savableEntry(withOwnPattern(), library);
   assert.equal(suggestName([], entry), 'My pattern');
   const other = stored({ ...entry, drawing: { kind: 'bitmap', columns: 2, rows: 1, cells: '+-' } }, 'My pattern', 'saved:o');
   assert.equal(suggestName([other], entry), 'My pattern 2');
@@ -220,42 +219,38 @@ test('Save offers the name to update: the same drawing\'s, or the drawing\'s own
   // Saved as Zigzag and drawn on since: Save offers Zigzag again, to update it.
   const drawnOn = { ...entry, name: 'zigzag', drawing: { kind: 'bitmap', columns: 2, rows: 2, cells: '+-0+' } };
   assert.equal(suggestName([other, same], drawnOn), 'Zigzag');
-  assert.equal(entryNamed([other, same], 'pattern', '  zigzag '), same);
-  assert.equal(entryNamed([same], 'pattern', '   '), null);
+  assert.equal(entryNamed([other, same], '  zigzag '), same);
+  assert.equal(entryNamed([same], '   '), null);
 });
 
 test('the design\'s own copy takes the saved name; a starter keeps its own', () => {
   const d = withOwnPattern();
-  const key = drawingKey('pattern', ZIGZAG);
-  assert.equal(nameDrawing(d, PATTERN, key, 'Zigzag'), true);
+  const key = drawingKey(ZIGZAG);
+  assert.equal(nameDrawing(d, key, 'Zigzag'), true);
   assert.equal(d.assets[d.pattern.drawing].name, 'Zigzag');
-  assert.equal(nameDrawing(d, PATTERN, key, 'Zigzag'), false);           // already so named
-  assert.equal(nameDrawing(d, PATTERN, drawingKey('pattern', GRID), 'Grid'), false);
+  assert.equal(nameDrawing(d, key, 'Zigzag'), false);           // already so named
+  assert.equal(nameDrawing(d, drawingKey(GRID), 'Grid'), false);
   const k = classic();
   setLayerPattern(k, findLayerEntry(library, 'lib:knit@1'));
-  assert.equal(nameDrawing(k, PATTERN, targetKey(k, library, PATTERN), 'My knit'), false);
+  assert.equal(nameDrawing(k, shownKey(k, library), 'My knit'), false);
 });
 
-test('deleting an entry: the design keeps a copy it draws with, an unused copy goes', () => {
-  const pattern = stored(savableEntry(withOwnPattern(), library, PATTERN), 'Zigzag');
+test('deleting an entry: whether the design draws with it, so it keeps its own copy', () => {
+  const pattern = stored(savableEntry(withOwnPattern(), library), 'Zigzag');
   const d = classic();
   assert.equal(drawsWith(d, library, pattern), false);
   applyPatternEntry(d, pattern);
   assert.equal(drawsWith(d, library, pattern), true);
-  assert.deepEqual(unusedCopies(d, pattern), []);
-  // Another drawing goes on while the copy stays in the design's assets: the copy lingers, unused.
-  const copy = d.assets[d.pattern.drawing];
+  // Another drawing goes on while the copy stays in the design's assets.
   d.pattern.drawing = 'lib:knit@1';
   assert.equal(drawsWith(d, library, pattern), false);
-  assert.deepEqual(unusedCopies(d, pattern), [drawingId(ZIGZAG)]);
-  assert.ok(copy);
 });
 
 test('a drawing edited from a saved one is a new drawing; the entry keeps its own', () => {
-  const entry = stored(savableEntry(withOwnPattern(), library, PATTERN), 'Zigzag');
+  const entry = stored(savableEntry(withOwnPattern(), library), 'Zigzag');
   const d = classic();
   applyPatternEntry(d, entry);
-  const start = editorStart(d, library, PATTERN, 'edit');
+  const start = editorStart(d, library, 'edit');
   assert.equal(start.name, 'Zigzag');
   const g = paintCell(gridOf(start.recipe), 0, 0, 0);
   writeEditorDrawing(d, start, recipeOf(g));
@@ -266,7 +261,7 @@ test('a drawing edited from a saved one is a new drawing; the entry keeps its ow
 });
 
 test('a setup saved with a slant in cells, before #19, applies as the degrees that lean as far on this pot', () => {
-  const entry = stored(savableEntry(withOwnPattern(), library, PATTERN), 'Zigzag');
+  const entry = stored(savableEntry(withOwnPattern(), library), 'Zigzag');
   const old = normaliseSavedPattern({ ...entry, settings: { ...entry.settings, slant: { cells: 1, perFacet: false, toCells: 0 } } });
   assert.deepEqual(old.settings.slant, { cells: 1, perFacet: false, toCells: 0 }, 'kept as saved: degrees need a pot');
   const d = classic();

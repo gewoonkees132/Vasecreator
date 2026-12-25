@@ -26,7 +26,7 @@ import { LIMITS } from '../../core/design.js';
 import { BLEND_OPTIONS, SITS_OPTIONS, SITS_NOTES, depthLine } from '../dock-tools.js';
 import {
   findLayerEntry, layerMineEntries, rangeText, topLayer, pickLayerPattern, drawLayerEntry, readoutOf, densityText, softenText, slantText, wholeText, densityLimits, setDensityFace,
-  openEditor, editableEntry, savableEntry, saveEntry, pickSavedPattern, targetKey, savedSpacingMm, drawsWith,
+  openEditor, editableEntry, savableEntry, saveEntry, pickSavedPattern, shownKey, savedSpacingMm, drawsWith,
 } from '../pattern-actions.js';
 import { listPatterns, deletePattern, onPatternsChanged } from '../../store/assets.js';
 import { createSaveForm, createDeleteConfirm } from '../my-patterns.js';
@@ -34,7 +34,6 @@ import { labelIcon } from '../press-label.js';
 import { ICONS } from '../icons.js';
 
 const SWATCH = 52;
-const TARGET = { kind: 'pattern' };
 const PARTS = ['drawing', 'depth', 'density', 'range', 'fade', 'soften', 'slant'];
 const SLANT = LIMITS.slantDeg;
 // A turn a layer, in steps of a tenth of a degree, landing on halves (#19).
@@ -95,7 +94,7 @@ const section = {
       const btn = labelIcon(h('button', { type: 'button', class: 'swatch swatch-action' }, [mark, h('span', { class: 'swatch-name', text: name })]), label);
       btn.addEventListener('click', () => {
         editorMsg.hidden = true;
-        openEditor(ctx, { kind: 'pattern' }, { mode, returnFocus: btn }).catch((err) => {
+        openEditor(ctx, { mode, returnFocus: btn }).catch((err) => {
           console.warn('Editor not loaded', err);
           editorMsg.textContent = 'The editor didn’t load. Reload the page to try again.';
           editorMsg.hidden = false;
@@ -109,7 +108,7 @@ const section = {
     // ---- My patterns (D48): Save with a name, apply in one tap, × deletes ----
     let saved = [];
     const refreshSaved = () =>
-      Promise.resolve(listPatterns('pattern'))
+      Promise.resolve(listPatterns())
         .then((list) => {
           saved = Array.isArray(list) ? list : [];
           update(store.state);
@@ -124,9 +123,8 @@ const section = {
     saveMark.innerHTML = ICONS.keep;
     const saveBtn = labelIcon(h('button', { type: 'button', class: 'swatch swatch-action' }, [saveMark, h('span', { class: 'swatch-name', text: 'Save' })]), 'Save the pattern to My patterns');
     const saveForm = createSaveForm({
-      kind: 'pattern',
-      build: () => savableEntry(store.state.design, library, TARGET),
-      save: (entry, name, list) => saveEntry(ctx, TARGET, entry, name, list),
+      build: () => savableEntry(store.state.design, library),
+      save: (entry, name, list) => saveEntry(ctx, entry, name, list),
       onClose: (result) => {
         if (result) say(result.replaced ? `Updated “${result.entry.name}” in My patterns.` : `Saved “${result.entry.name}” to My patterns.`);
         if (saveBtn.isConnected && !saveBtn.hidden) saveBtn.focus({ preventScroll: true });
@@ -320,13 +318,13 @@ const section = {
         mineGrid.replaceChildren(...mineTiles.map((t) => t.el), makeBtn, editBtn, saveBtn);
         if (confirm.pending && !saved.some((e) => e.id === confirm.pending.entry.id)) confirm.close();
       }
-      const editable = editableEntry(d, library, TARGET);
+      const editable = editableEntry(d, library);
       editBtn.hidden = !editable;
       saveBtn.hidden = !editable;
       if (editable) {
         labelIcon(editBtn, editable.own ? `Edit ${editable.name}` : `Edit a copy of ${editable.name}`);
       }
-      const onKey = targetKey(d, library, TARGET);
+      const onKey = shownKey(d, library);
       for (const t of mineTiles) {
         const on = t.entry.saved ? t.entry.key === onKey : t.id === current;
         t.btn.setAttribute('aria-pressed', String(on));
