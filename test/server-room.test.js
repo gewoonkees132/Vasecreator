@@ -329,6 +329,28 @@ test('a person\'s step in the middle of an AI\'s burst splits it (C70)', () => {
   // Two hands on different fields both win.
   assert.deepEqual([again.state.design.form.twist.degrees, again.state.design.base.hole.diameter], [40, 20]);
 });
+test('a burst takes in each change; the browsers hear of that change alone', () => {
+  const first = change(start(), AI, { form: { height: 5000 } }, 1_001_000, { summary: 'Taller' });
+  const renamed = { ...AI, by: { kind: 'ai', name: 'New name' } };
+  const again = change(first.state, renamed, { base: { hole: { diameter: 20 } } }, 1_002_000, { summary: '' });
+  const step = again.state.steps.at(-1);
+  assert.deepEqual([step.id, step.firstSeq, step.lastSeq, step.parts], [2, 2, 3, ['shape', 'base']]);
+  // A change without a name of its own leaves the burst's; the hand goes by what it is called now.
+  assert.deepEqual([step.summary, step.by.name, step.corrections.map((c) => c.path)], ['Taller', 'New name', ['form.height']]);
+  const [event] = again.events;
+  assert.deepEqual([event.fields, event.corrections], [[{ path: 'base.hole.diameter', value: 20 }], []]);
+});
+test('an undo is a closed step of its own, also while the hand that asks has a drag going', () => {
+  let s = change(start(), AI, { form: { twist: { degrees: 90 } } }, 1_001_000, { done: true }).state;
+  s = set(s, ME, [{ path: 'base.hole.diameter', value: 20 }], 1_002_000, { done: false }).state;
+  const mine = runOp(s, 'undoStep', { ...ME, step: 2 }, env(1_003_000));
+  assert.deepEqual(kinds(mine.events), ['closed 3', 'change 4', 'closed 4']);
+  // Nothing undoes an undo, so not even the AI's keeps the pot from before it.
+  for (const r of [mine, runOp(s, 'undo', AI, env(1_003_000))]) {
+    const step = r.state.steps.at(-1);
+    assert.deepEqual([step.kind, step.open, step.parts, step.before], ['undo', false, ['shape'], undefined]);
+  }
+});
 test('a quiet burst closes on the tick, and the alarm is set for it', () => {
   const s = change(start(), AI, { form: { twist: { degrees: 30 } } }, 1_001_000).state;
   assert.equal(nextAlarm(s), 1_001_000 + QUIET_MS + 1);
