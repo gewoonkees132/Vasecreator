@@ -271,25 +271,11 @@ function closedOf(step, withAfter = false) {
   return out;
 }
 
-// Only the AI's work comes with an undo (spec §7.7), so only its steps keep the pot they started from.
+// Only the AI's work comes with an undo (spec §7.7), so only its bursts keep the pot they started from.
 function closeStep(step, events) {
   step.open = false;
-  if (step.by.kind !== 'ai') delete step.before;
+  if (step.by.kind !== 'ai' || step.kind !== 'burst') delete step.before;
   events.push({ t: 'closed', step: closedOf(step) });
-}
-
-const closeOpen = (s, except, events) => {
-  for (const step of s.steps) if (step.open && step !== except) closeStep(step, events);
-};
-
-// One change to the pot, as every browser in the room hears it.
-function changeEvent(s, step, hand, before, open, corrections = []) {
-  return {
-    t: 'change', seq: s.seq, hand,
-    step: { id: step.id, by: { ...step.by }, kind: step.kind, summary: step.summary, open },
-    fields: fieldsBetween(before, s.design),
-    corrections: corrections.map((c) => c.text),
-  };
 }
 
 // Who is here, for a browser: whether an AI has been, who made the newest step, and the AI's open one.
@@ -308,6 +294,37 @@ function openBurst(s, hand, now) {
   const live = last && last.kind === 'burst' && last.hand === hand && last.open && !last.undone
     && now - last.lastAt <= QUIET_MS && last.before && last.after;
   return live ? last : null;
+}
+
+// Every change to the pot lands here: on the burst the hand has going, or as a step of its own,
+// which an undo always is. An undo is a step even when every field was kept: the others' `since`
+// then says the work was taken back.
+function land(s, args, { kind, summary, design, corrections = [] }, env, events) {
+  const now = env.now;
+  const before = s.design;
+  const burst = kind === 'burst' ? openBurst(s, args.hand, now) : null;
+  const ends = kind === 'undo' || args.done === true;
+  s.seq += 1;
+  // Another hand's step, or this hand's earlier quiet one, ends here (C70).
+  for (const other of s.steps) if (other.open && other !== burst) closeStep(other, events);
+  const step = burst ?? newStep(s, { hand: args.hand, kind, summary, firstSeq: s.seq, startedAt: now, open: true, before });
+  if (summary) step.summary = summary;
+  Object.assign(step, {
+    by: { ...s.hands[args.hand].by }, lastSeq: s.seq, lastAt: now, after: design,
+    parts: changedParts(step.before, design), lines: describeChange(step.before, design, namesFor(env)),
+    corrections: [...step.corrections, ...corrections].slice(-MAX_STEP_CORRECTIONS),
+  });
+  s.design = design;
+  s.touched = now;
+  // As every browser in the room hears it.
+  events.push({
+    t: 'change', seq: s.seq, hand: args.hand,
+    step: { id: step.id, by: { ...step.by }, kind, summary: step.summary, open: !ends },
+    fields: fieldsBetween(before, design), corrections: corrections.map((c) => c.text),
+  });
+  if (ends) closeStep(step, events);
+  trim(s);
+  return step;
 }
 
 function sinceFor(s, hand, seen, now) {
@@ -367,16 +384,15 @@ function get(state, args, env) {
 function change(state, args, env) {
   const s = structuredClone(state);
   const events = [];
-  const { hand, changed } = register(s, args, events);
+  const { changed } = register(s, args, events);
   const before = s.design;
   const { design, corrections } = applyPatch(before, incoming(args.partial), { size: isObject(args.size) ? args.size : undefined });
-  const names = namesFor(env);
   const now = env.now;
   const summary = cleanText(args.summary, SUMMARY_MAX);
-  let burst = openBurst(s, args.hand, now);
 
   if (leafDiff(before, design).length === 0) {
     // Nothing changed: no step and no count, but the name still updates and `done` still ends the hand's burst.
+    const burst = openBurst(s, args.hand, now);
     const ends = burst && args.done === true;
     if (ends) {
       if (summary) burst.summary = summary;
@@ -389,32 +405,10 @@ function change(state, args, env) {
   const recent = s.recent.filter((t) => now - t < MINUTE_MS);
   if (recent.length >= MAX_CHANGES_PER_MINUTE) return { state, answer: { error: 'too-fast' }, events: [] };
   s.recent = [...recent, now];
-
-  s.seq += 1;
-  // Another hand's step, or this hand's earlier quiet one, ends here (C70).
-  closeOpen(s, burst, events);
-  const kept = keepCorrections(corrections);
-  if (burst) {
-    Object.assign(burst, { by: { ...hand.by }, lastSeq: s.seq, lastAt: now, after: design });
-    if (summary) burst.summary = summary;
-    burst.corrections = [...burst.corrections, ...kept].slice(-MAX_STEP_CORRECTIONS);
-  } else {
-    burst = newStep(s, {
-      hand: args.hand, by: { ...hand.by }, kind: 'burst', summary, firstSeq: s.seq, lastSeq: s.seq,
-      startedAt: now, lastAt: now, open: true, corrections: kept, before, after: design,
-    });
-  }
-  burst.parts = changedParts(burst.before, burst.after);
-  burst.lines = describeChange(burst.before, burst.after, names);
-  s.design = design;
-  s.touched = now;
-  const ends = args.done === true;
-  events.push(changeEvent(s, burst, args.hand, before, !ends, kept));
-  if (ends) closeStep(burst, events);
-  trim(s);
+  const burst = land(s, args, { kind: 'burst', summary, design, corrections: keepCorrections(corrections) }, env, events);
   return {
     state: s,
-    answer: { ...pot(s, env), applied: describeChange(before, design, names), corrections, burst: { open: burst.open } },
+    answer: { ...pot(s, env), applied: describeChange(before, design, namesFor(env)), corrections, burst: { open: burst.open } },
     events,
   };
 }
@@ -441,45 +435,23 @@ function set(state, args, env) {
   if (!fields) return { state, answer: { error: 'bad-fields' }, events: [] };
   const s = structuredClone(state);
   const events = [];
-  const { hand, changed } = register(s, args, events);
-  const before = s.design;
-  const design = applyFields(before, incomingFields(fields));
-  const now = env.now;
+  const { changed } = register(s, args, events);
+  const design = applyFields(s.design, incomingFields(fields));
   const label = cleanText(args.label, SUMMARY_MAX);
-  const ends = args.done === true;
 
-  if (leafDiff(before, design).length === 0) {
+  if (leafDiff(s.design, design).length === 0) {
     // Nothing changed: no step, but `done` still ends the hand's drag, whenever it began.
-    const open = ends ? s.steps.filter((step) => step.open && step.hand === args.hand) : [];
+    const open = args.done === true ? s.steps.filter((step) => step.open && step.hand === args.hand) : [];
     for (const step of open) {
       // The drag's name comes with its end: while it moved, the browser did not know it yet.
       if (label) step.summary = label;
       closeStep(step, events);
     }
-    const out = changed || open.length ? { ...s, touched: now } : state;
+    const out = changed || open.length ? { ...s, touched: env.now } : state;
     return { state: out, answer: { seq: out.seq, same: true }, events };
   }
 
-  let burst = openBurst(s, args.hand, now);
-  s.seq += 1;
-  closeOpen(s, burst, events);
-  if (burst) {
-    Object.assign(burst, { by: { ...hand.by }, lastSeq: s.seq, lastAt: now, after: design });
-    if (label) burst.summary = label;
-  } else {
-    burst = newStep(s, {
-      hand: args.hand, by: { ...hand.by }, kind: 'burst', summary: label, firstSeq: s.seq, lastSeq: s.seq,
-      startedAt: now, lastAt: now, open: true, before, after: design,
-    });
-  }
-  const names = namesFor(env);
-  burst.parts = changedParts(burst.before, burst.after);
-  burst.lines = describeChange(burst.before, burst.after, names);
-  s.design = design;
-  s.touched = now;
-  events.push(changeEvent(s, burst, args.hand, before, !ends));
-  if (ends) closeStep(burst, events);
-  trim(s);
+  land(s, args, { kind: 'burst', summary: label, design }, env, events);
   return { state: s, answer: { seq: s.seq, same: false }, events };
 }
 
@@ -559,30 +531,11 @@ function takeBack(current, target, wants, refit) {
   return { design, kept };
 }
 
-// The step an undo adds, and what the browsers hear of it. A step even when every field was
-// kept: the others' `since` then says the work was taken back.
-function undoStepFor(s, args, hand, summary, design, env, events) {
-  const current = s.design;
-  closeOpen(s, null, events);
-  s.seq += 1;
-  const step = newStep(s, {
-    hand: args.hand, by: { ...hand.by }, kind: 'undo', summary, firstSeq: s.seq, lastSeq: s.seq,
-    startedAt: env.now, lastAt: env.now, parts: changedParts(current, design),
-    lines: describeChange(current, design, namesFor(env)), after: design,
-  });
-  s.design = design;
-  s.touched = env.now;
-  events.push(changeEvent(s, step, args.hand, current, false));
-  closeStep(step, events);
-  trim(s);
-  return step;
-}
-
 // Undo of the AI's own work (C69): its newest burst that is not undone, whatever is left of it.
 function undo(state, args, env) {
   const s = structuredClone(state);
   const events = [];
-  const { hand, changed } = register(s, args, events);
+  const { changed } = register(s, args, events);
   const target = s.steps.findLast((step) => step.kind === 'burst' && step.hand === args.hand && !step.undone);
   if (!target || !target.before || !target.after) {
     const out = changed ? { ...s, touched: env.now } : state;
@@ -594,7 +547,7 @@ function undo(state, args, env) {
   const { design, kept } = takeBack(s.design, target, (path) => !done.includes(partOf(path)), false);
   target.undone = true;
   target.undoneParts = [...target.parts];
-  const step = undoStepFor(s, args, hand, 'Undo', design, env, events);
+  const step = land(s, args, { kind: 'undo', summary: 'Undo', design }, env, events);
   return { state: s, answer: { ...pot(s, env), undone: step.lines, kept }, events };
 }
 
@@ -610,13 +563,13 @@ function undoStep(state, args, env) {
 
   const s = structuredClone(state);
   const events = [];
-  const { hand } = register(s, args, events);
+  register(s, args, events);
   const mine = s.steps.find((step) => step.id === target.id);
   const { design, kept } = takeBack(s.design, mine, (path) => parts.includes(partOf(path)), !parts.includes('pattern'));
   mine.undoneParts = PARTS.filter((p) => done.includes(p) || parts.includes(p));
   mine.undone = mine.parts.every((p) => mine.undoneParts.includes(p));
   const undone = mine.undone;
-  undoStepFor(s, args, hand, `Undo: ${parts.map((p) => PART_NAMES[p]).join(', ')}`, design, env, events);
+  land(s, args, { kind: 'undo', summary: `Undo: ${parts.map((p) => PART_NAMES[p]).join(', ')}`, design }, env, events);
   return { state: s, answer: { seq: s.seq, step: target.id, parts, undone, kept }, events };
 }
 
