@@ -13,9 +13,8 @@ const INFILLS = [
 ];
 const infillOf = (b) => INFILLS.find((i) => i.value === b.pattern) || INFILLS[0];
 
-const section = {
+export default {
   id: 'base',
-  title: 'Base',
 
   summary(design) {
     const b = design.base;
@@ -88,6 +87,3 @@ const section = {
     return { update };
   },
 };
-
-export default section;
-export const { id, title, summary, applies, mount } = section;

@@ -40,9 +40,9 @@ function show(btn, text) {
   bubble.style.top = `${at.top}px`;
 }
 
-function hideSoon(ms = SHOW_MS) {
+function hideSoon() {
   clearTimeout(hideTimer);
-  hideTimer = setTimeout(() => bubble?.remove(), ms);
+  hideTimer = setTimeout(() => bubble?.remove(), SHOW_MS);
 }
 
 /**

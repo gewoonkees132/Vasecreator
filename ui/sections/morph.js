@@ -104,9 +104,8 @@ function setLabel(root, text) {
 
 const fmtMm = (v) => `${Math.round((Number(v) || 0) * 10) / 10} mm`;
 
-const section = {
+export default {
   id: 'morph',
-  title: 'Geometry morph',
 
   summary(design) {
     const m = design.form?.morph;
@@ -306,6 +305,3 @@ const section = {
     return { update };
   },
 };
-
-export default section;
-export const { id, title, summary, mount } = section;

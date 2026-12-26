@@ -275,11 +275,8 @@
   cursor: pointer;
   white-space: nowrap;
 }
-.seg-btn:hover:not([aria-checked="true"]):not(:disabled) { background: var(--c-card); }
+.seg-btn:hover:not([aria-checked="true"]) { background: var(--c-card); }
 .seg-btn[aria-checked="true"] { background: var(--c-input-bg); box-shadow: var(--shadow-1), 0 0 0 1px var(--c-input-border); font-weight: 600; }
-.seg-btn:disabled { color: var(--c-text-2); cursor: default; }
-.seg-group:has(.seg-btn:only-child) { align-self: flex-start; }
-.seg-btn:only-child { flex: none; padding: 0 var(--space-4); }
 .seg--many .seg-group { flex-wrap: wrap; }
 .seg--many .seg-btn { flex: 1 1 calc(33.3% - 2px); }
 
@@ -1086,7 +1083,6 @@
 }
 .dock-swatch-add svg { width: 26px; height: 26px; }
 .dock-swatch--action:hover .dock-swatch-add { border-color: var(--c-primary-light); color: var(--c-text); }
-.dock-swatch--action:disabled { opacity: .5; cursor: progress; }
 
 /* ---- An open group in the tool row ---- */
 .dock-lead { flex: none; display: flex; align-items: center; gap: 6px; }

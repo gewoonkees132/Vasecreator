@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  emptyGrid, gridOf, recipeOf, sameGrid, wrapCell, cellIndex, cellValue, diagonalLength, selectionMask, wholeTile,
+  emptyGrid, gridOf, recipeOf, sameGrid, wrapCell, cellIndex, diagonalLength, selectionMask, wholeTile,
   paintCell, setCells, invertCells, shiftRow, shiftColumn, shiftTile, mirrorTile, insertRow, removeRow,
   insertColumn, removeColumn, doubleRows, fillSize, quickFill, lineCells,
 } from '../core/bitmap.js';
@@ -61,8 +61,8 @@ test('every coordinate wraps into the tile, also from the repeats on either side
   assert.deepEqual(wrapCell(g, 9, 7), { c: 1, r: 1 });
   assert.equal(cellIndex(g, 5, 4), cellIndex(g, 1, 1));
   const p = paintCell(g, -3, 5, 1);    // a cell in a repeat up and to the left
-  assert.equal(cellValue(p, 1, 2), 1);
-  assert.equal(cellValue(p, 1 + 4, 2 - 3), 1);
+  assert.equal(p.cells[cellIndex(p, 1, 2)], 1);
+  assert.equal(p.cells[cellIndex(p, 1 + 4, 2 - 3)], 1);
 });
 
 test('sameGrid compares size and cells', () => {

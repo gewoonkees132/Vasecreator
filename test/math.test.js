@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { clamp, dcos, derf, dsin, frac, lerp, smoothstep } from '../core/math.js';
+import { clamp, dcos, derf, dsin, frac, smoothstep } from '../core/math.js';
 
 test('dsin and dcos agree with Math.sin and Math.cos to within rounding', () => {
   for (let i = -6000; i <= 6000; i++) {
@@ -36,7 +36,6 @@ test('helpers', () => {
   assert.equal(frac(2.25), 0.25);
   assert.equal(frac(-0.25), 0.75);
   assert.equal(clamp(5, 0, 1), 1);
-  assert.equal(lerp(2, 4, 0.5), 3);
   assert.equal(smoothstep(0, 1, 0.5), 0.5);
   assert.equal(smoothstep(1, 0, 0.25), smoothstep(0, 1, 0.75));
   assert.equal(smoothstep(0, 1, -3), 0);

@@ -67,8 +67,6 @@ html.is-editing #panel { display: none !important; }
 .ed-group.is-tab { display: flex; }
 .ed-group-title { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--c-text-2); white-space: nowrap; }
 .ed-row { display: flex; gap: 4px; }
-.ed-group .seg { gap: 0; }
-.ed-group .seg-btn { min-height: 38px; }
 
 .ed-btn {
   position: relative;
@@ -116,7 +114,6 @@ html.is-editing #panel { display: none !important; }
 
 @media (pointer: coarse) {
   .ed-btn { width: 44px; height: 44px; }
-  .ed-group .seg-btn { min-height: 44px; }
 }
 
 /* ---------- Phone: the lower part of the screen; the pot stays live above ---------- */

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { LIMITS, MAX_ASSETS, defaultDesign, designsEqual, normaliseDesign } from '../core/design.js';
 import { computePreview, computePrint, emitGcode } from '../core/engine.js';
 import { MORPH_MAPS, evaluateMorphMap } from '../core/morph.js';
-import { hashRaster, printableResolution, rasterFromRGBA } from '../core/raster.js';
+import { hashRaster, rasterFromRGBA } from '../core/raster.js';
 import { buildToolpath, createWallModel } from '../core/toolpath.js';
 import { cylinder, library } from './support/fixtures.js';
 
@@ -177,7 +177,7 @@ test('an image morph is blurred, clamped in v and seamless', () => {
   assert.ok(hi - lo < 10, `blurred noise is gentle: ${lo}…${hi}`);
 });
 
-test('rasters: luminance, downscaling, hash and printable resolution', () => {
+test('rasters: luminance, downscaling and hash', () => {
   const rgba = new Uint8Array(4 * 4 * 2);
   for (let i = 0; i < 8; i++) rgba.set(i < 4 ? [255, 255, 255, 0] : [0, 0, 0, 255], 4 * i);
   const r = rasterFromRGBA(rgba, 4, 2);
@@ -201,11 +201,6 @@ test('rasters: luminance, downscaling, hash and printable resolution', () => {
   assert.equal(hashRaster(raster), h.toString(16).padStart(16, '0'));
   assert.match(hashRaster(raster), /^[0-9a-f]{16}$/);
   assert.notEqual(hashRaster(noise(11, 37)), hashRaster(raster));
-  // Research §6.3: ⌀100 mm, 4 tiles around, H 150, w 4, h 1.5 → ~39 × 100.
-  assert.deepEqual(
-    printableResolution({ repeats: 4, tileHeightMm: 150 }, 100 * 3.141592653589793, { beadWidthMm: 4, layerHeightMm: 1.5 }),
-    { around: 39, up: 100 },
-  );
 });
 
 test('the same design with an image morph writes the same G-code twice', () => {

@@ -9,7 +9,7 @@ import { pxPerStep, dragPosition, snapToStep, wrapNear, wrap, typedValue, dragVa
 import { DOCK_TOOLS, toolsFor, currentTool, drawingInfo, chipValue, openGroup, depthLine, depthReach, forgetHeldBack } from '../ui/dock-tools.js';
 import { computePreview } from '../core/engine.js';
 import { findLayerEntry, setLayerPattern, rangeText, readoutOf, slantText, slantAngle, layerStartMm, layerTopMm } from '../ui/pattern-actions.js';
-import { shapeOnly } from '../ui/steps.js';
+import { STEP_LIST, shapeOnly } from '../ui/steps.js';
 import { twistPastNote } from '../ui/sections/shape.js';
 import { library, presets, cylinder } from './support/fixtures.js';
 
@@ -73,6 +73,13 @@ test('dial: a wrapped angle takes the short way round', () => {
   assert.equal(wrapNear(90, 80, 360), 90);
   assert.equal(wrap(-5, 360), 355);
   assert.equal(wrap(725, 360), 5);
+});
+
+test('steps: every tab is described, by its step\'s first section, on every preset', () => {
+  for (const preset of presets) {
+    const design = normaliseDesign(preset);
+    for (const step of STEP_LIST) assert.ok(step.sections[0].summary(design, { library }), `${preset.meta.name} ${step.id}`);
+  }
 });
 
 // ---------- The tools per step ----------

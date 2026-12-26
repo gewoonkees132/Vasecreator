@@ -240,7 +240,7 @@ export function frameOf(look, view) {
  * @param {keyof typeof POT_VIEWS} view
  * @returns {Rgb}
  */
-export function potView(look, view, { side = VIEW_SIDE, frame = null } = {}) {
+export function potView(look, view, { frame = null } = {}) {
   const spec = POT_VIEWS[view];
   if (!spec) throw new TypeError(`no view called ${view}`);
   const preview = safePreview(look.preview);
@@ -250,9 +250,9 @@ export function potView(look, view, { side = VIEW_SIDE, frame = null } = {}) {
   const key = keyLinesOf(look.marks);
   const top = PAD + LINE_PX * (2 + Math.max(key.length, ext.keyLines ?? 0)) + PAD;
   const spanX = Math.max(ext.maxX - ext.minX, 1), spanY = Math.max(ext.maxY - ext.minY, 1);
-  const scale = Math.min((side - LEFT - RIGHT) / spanX, (side - top - BOTTOM) / spanY);
-  const width = Math.min(side, Math.max(MIN_WIDTH, Math.ceil(spanX * scale) + LEFT + RIGHT));
-  const height = Math.min(side, Math.max(MIN_HEIGHT, Math.ceil(spanY * scale) + top + BOTTOM));
+  const scale = Math.min((VIEW_SIDE - LEFT - RIGHT) / spanX, (VIEW_SIDE - top - BOTTOM) / spanY);
+  const width = Math.min(VIEW_SIDE, Math.max(MIN_WIDTH, Math.ceil(spanX * scale) + LEFT + RIGHT));
+  const height = Math.min(VIEW_SIDE, Math.max(MIN_HEIGHT, Math.ceil(spanY * scale) + top + BOTTOM));
   const boxW = width - LEFT - RIGHT, boxH = height - top - BOTTOM;
   // The pixel the axis at the bed lands on.
   const ox = LEFT + (boxW - spanX * scale) / 2 - ext.minX * scale;
@@ -323,7 +323,7 @@ export function potView(look, view, { side = VIEW_SIDE, frame = null } = {}) {
  * @param {ReturnType<typeof lookOf>} look
  * @returns {Rgb}
  */
-export function wallView(look, { side = VIEW_SIDE } = {}) {
+export function wallView(look) {
   const preview = safePreview(look.preview);
   const pos = preview.positions, kinds = preview.kinds;
   const n = Math.min(kinds.length, Math.floor(pos.length / 3));
@@ -331,11 +331,11 @@ export function wallView(look, { side = VIEW_SIDE } = {}) {
   const heightMm = Math.max(positive(preview.size?.heightMm, 0), h);
   const key = keyLinesOf(look.marks);
   const top = PAD + LINE_PX * (2 + key.length) + PAD;
-  const stripW = side - LEFT - RIGHT;
+  const stripW = VIEW_SIDE - LEFT - RIGHT;
   // As tall as the pot is against its widest round, within reason.
   const round = PI * Math.max(positive((preview.size?.widthMm + preview.size?.depthMm) / 2, 1), 1);
-  const stripH = Math.round(Math.min(side - top - BOTTOM, Math.max(200, (stripW * heightMm) / round)));
-  const width = side, height = top + stripH + BOTTOM;
+  const stripH = Math.round(Math.min(VIEW_SIDE - top - BOTTOM, Math.max(200, (stripW * heightMm) / round)));
+  const width = VIEW_SIDE, height = top + stripH + BOTTOM;
   const img = newRgb(width, height, WHITE);
   const sx = LEFT, sy = top + stripH; // the strip's bottom left
   const pxPerMm = stripH / heightMm;

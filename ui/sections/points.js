@@ -14,13 +14,8 @@ import { labelIcon } from '../press-label.js';
 const SHARP_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 2.5 13.5 8 8 13.5 2.5 8Z" fill="currentColor"/></svg>';
 const ROUND_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
 
-const section = {
+export default {
   id: 'points',
-  title: 'Profile points',
-
-  summary(design) {
-    return `${design.form.profile.knots.length} points`;
-  },
 
   mount(el, ctx) {
     const { store } = ctx;
@@ -173,6 +168,3 @@ const section = {
     return { update };
   },
 };
-
-export default section;
-export const { id, title, summary, mount } = section;

@@ -145,22 +145,6 @@ function fnv64() {
   };
 }
 
-/**
- * How many beads one tile of a pattern prints at (research §6.3): around at
- * a bead spacing of w/2, up at one sample per layer. "Prints at ~39 × 100".
- * @param {{ repeats: number, tileHeightMm: number }} slot
- * @param {number} perimeterMm the wall's perimeter
- * @param {{ beadWidthMm: number, layerHeightMm: number }} layers
- * @returns {{ around: number, up: number }}
- */
-export function printableResolution(slot, perimeterMm, layers) {
-  const repeats = Math.max(1, slot.repeats);
-  return {
-    around: Math.max(1, Math.round(perimeterMm / repeats / (layers.beadWidthMm / 2))),
-    up: Math.max(1, Math.round(slot.tileHeightMm / layers.layerHeightMm)),
-  };
-}
-
 // ---------------------------------------------------------------------------
 // Blur and sampling
 
@@ -246,31 +230,22 @@ export function rasterValues(raster) {
 
 /**
  * Bilinear sampler over a grid with row 0 at the top. x and y are tile
- * coordinates in [0, 1] (y = 0 at the bottom); x always wraps, y wraps or
- * clamps.
+ * coordinates in [0, 1] (y = 0 at the bottom); x wraps, y clamps.
  */
-export function gridSampler(grid, width, height, wrapY) {
+export function gridSampler(grid, width, height) {
   return function sample(x, y) {
     const px = (x - Math.floor(x)) * width - 0.5;
-    const yy = wrapY ? y - Math.floor(y) : y < 0 ? 0 : y > 1 ? 1 : y;
+    const yy = y < 0 ? 0 : y > 1 ? 1 : y;
     let py = (1 - yy) * height - 0.5;
-    if (!wrapY) py = py < 0 ? 0 : py > height - 1 ? height - 1 : py;
+    py = py < 0 ? 0 : py > height - 1 ? height - 1 : py;
     const ix = Math.floor(px);
     const iy = Math.floor(py);
     const tx = px - ix;
     const ty = py - iy;
     const x0 = ix < 0 ? ix + width : ix;
     const x1 = x0 + 1 >= width ? x0 + 1 - width : x0 + 1;
-    let y0 = iy;
-    let y1 = iy + 1;
-    if (wrapY) {
-      if (y0 < 0) y0 += height;
-      if (y1 >= height) y1 -= height;
-    } else if (y1 > height - 1) {
-      y1 = height - 1;
-    }
-    const r0 = y0 * width;
-    const r1 = y1 * width;
+    const r0 = iy * width;
+    const r1 = Math.min(iy + 1, height - 1) * width;
     const top = grid[r0 + x0] + (grid[r0 + x1] - grid[r0 + x0]) * tx;
     const bottom = grid[r1 + x0] + (grid[r1 + x1] - grid[r1 + x0]) * tx;
     return top + (bottom - top) * ty;
@@ -334,9 +309,8 @@ const prepared = new WeakMap();
  * @param {{ width: number, height: number, data: Uint8Array }} raster
  * @param {number} sigmaX
  * @param {number} sigmaY
- * @param {boolean} wrapY
  */
-export function preparedRaster(raster, sigmaX, sigmaY, wrapY) {
+export function preparedRaster(raster, sigmaX, sigmaY) {
   const sx = quantiseSigma(sigmaX);
   const sy = quantiseSigma(sigmaY);
   let byBlur = prepared.get(raster);
@@ -344,12 +318,12 @@ export function preparedRaster(raster, sigmaX, sigmaY, wrapY) {
     byBlur = new Map();
     prepared.set(raster, byBlur);
   }
-  const key = `${sx}|${sy}|${wrapY ? 1 : 0}`;
+  const key = `${sx}|${sy}`;
   let entry = byBlur.get(key);
   if (!entry) {
     const { width, height } = raster;
-    const grid = blurGrid(rasterValues(raster), width, height, sx, sy, wrapY);
-    entry = { grid, width, height, sample: gridSampler(grid, width, height, wrapY), features: gridFeatures(grid, width, height) };
+    const grid = blurGrid(rasterValues(raster), width, height, sx, sy, false);
+    entry = { grid, width, height, sample: gridSampler(grid, width, height), features: gridFeatures(grid, width, height) };
     if (byBlur.size >= 8) byBlur.delete(byBlur.keys().next().value);
     byBlur.set(key, entry);
   }

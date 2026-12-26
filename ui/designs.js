@@ -125,10 +125,6 @@ export function mountDesigns(dialog, ctx, { lastDesign = null } = {}) {
 
   // ---------- Tiles ----------
 
-  function thumbImg(url, loading) {
-    return el('img', { class: `tile-thumb${loading ? ' is-loading' : ''}`, alt: '', draggable: 'false', ...(url ? { src: url } : {}) });
-  }
-
   // Thumbnails are rendered one at a time: the engine answers the newest
   // request only, so a queue keeps tiles from cancelling each other.
   let queue = Promise.resolve();
@@ -148,7 +144,7 @@ export function mountDesigns(dialog, ctx, { lastDesign = null } = {}) {
   }
 
   function tile({ name, sub, onOpen, extraClass = '', label }) {
-    const img = thumbImg(null, false);
+    const img = el('img', { class: 'tile-thumb', alt: '', draggable: 'false' });
     const openBtn = el('button', {
       type: 'button', class: 'tile-open', 'aria-label': label || `Open ${name}`, onclick: onOpen,
     }, [img, el('span', { class: 'tile-text' }, [

@@ -143,7 +143,6 @@ export function createWallModel(design, library, { images } = {}) {
   const layerCount = Math.max(1, Math.round(H / h));
   // Whole pairs only (D76): in on one layer, back out to the seam on the next.
   const baseLayers = wholePairs(base.layers, layerCount);
-  const baseTop = baseLayers * h;
   const profile = createProfile(form.profile);
   const plan = createPlan(form.plan);
   const twistPerMm = radians(form.twist.degrees) / H;
@@ -183,8 +182,6 @@ export function createWallModel(design, library, { images } = {}) {
 
   /** The wall layer a height lies on: layer i runs from i·h up to its top at (i + 1)·h. */
   const layerAt = (z) => Math.max(0, Math.ceil(z / h - 1e-6) - 1);
-  /** The Pattern's displacement in mm on wall layer i at u (0 outside its range). */
-  const patternAt = lp ? lp.at : () => 0;
 
   /**
    * The displacement D in mm at height z, position u: the Pattern of
@@ -256,9 +253,9 @@ export function createWallModel(design, library, { images } = {}) {
   }
 
   const model = {
-    design, h, w, H, layerCount, baseLayers, baseTop, profile, plan, twistPerMm, rMin,
+    design, h, w, layerCount, baseLayers, profile, plan, twistPerMm, rMin,
     missing, missingImages, stepLimit, supportLimit,
-    patternAt, displacement, layerAt, twistAt, centrePoint,
+    displacement, twistAt, centrePoint,
     morph: morphOn ? morph : null, morphAmp, morphAt, morphRange,
     /** The Pattern (core/layer-pattern.js) when it prints, else null. */
     pattern: lp,

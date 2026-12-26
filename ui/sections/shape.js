@@ -96,9 +96,8 @@ const isLocked = depthLocked;
 const twistHidden = (d) => d.form.plan.footprint === 'circle' && (d.form.plan.depthRatio ?? 1) === 1 && !d.form.morph?.map
   && !d.pattern;
 
-const section = {
+export default {
   id: 'shape',
-  title: 'Shape',
 
   /** @param {object} design */
   summary(design) {
@@ -201,6 +200,3 @@ const section = {
     return { update };
   },
 };
-
-export default section;
-export const { id, title, summary, mount } = section;
