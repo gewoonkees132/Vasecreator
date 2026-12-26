@@ -22,7 +22,7 @@
 import { BASE_START_LAYERS, LIMITS, setHeight, setWidth, setDepth } from '../core/design.js';
 import { DEPTH_BEADS } from '../core/layer-pattern.js';
 import { choicesOf, formatNumber } from '../core/fields.js';
-import { footprintAt, depthLocked, TWIST_SNAP, TWIST_TRACK } from './sections/shape.js';
+import { footprintAt, depthLocked, twistHidden, TWIST_SNAP, TWIST_TRACK } from './sections/shape.js';
 import morph from './sections/morph.js';
 import { findLayerEntry, readoutOf, densityText, softenText, slantText, densityLimits, seamStepDeg, wrapAngle, layerText, layerStartMm, layerTopMm, topLayer, changeLayerHeight } from './pattern-actions.js';
 import { FACETS_MAP } from '../core/morph.js';
@@ -32,11 +32,6 @@ const fmt = (v, decimals = 1) => {
   const f = 10 ** decimals;
   return String(Math.round(v * f) / f + 0);
 };
-
-// Twist turns corners, the morph and the patterns; on a plain round pot there
-// is nothing to turn (C30).
-const twistHidden = (d) => d.form.plan.footprint === 'circle' && (d.form.plan.depthRatio ?? 1) === 1
-  && !d.form.morph?.map && !d.pattern;
 
 const labelIn = (options, value) => options.find((o) => o.value === value).label;
 // An options tool, whose chip shows the label of the one chosen.
@@ -86,10 +81,11 @@ export function depthLine(pattern, deepestMm) {
 }
 
 const FADES = choicesOf('pattern.fade.shape');
-// Where the amount shows most, for the notes.
-const BLEND_WHERE = { fadesUp: 'At the top: ', fadesDown: 'At the bottom: ', middle: 'Halfway up: ', diagonal: 'In the band: ' };
+const FADE_WHERE = { fadesUp: 'At the top: ', fadesDown: 'At the bottom: ', middle: 'Halfway up: ', diagonal: 'In the band: ' };
+/** Amount's line: how deep the Pattern still is where the Fade takes the most. */
+export const fadeText = (fade) => `${FADE_WHERE[fade.shape] ?? ''}${100 - Math.round(fade.amount * 100)} % of the depth`;
 
-function layerNote(layers) {
+export function layerNote(layers) {
   const ratio = layers.layerHeightMm / layers.beadWidthMm;
   return ratio < 0.3 || ratio > 0.65 ? 'Unusual for this bead (0.3–0.65 × bead width)' : '';
 }
@@ -118,11 +114,12 @@ const MORPH_TOOL = {
 
 const hasPattern = (s) => !!s.design.pattern;
 const pat = (s) => s.design.pattern;
-const deepest = (d) => Math.floor(DEPTH_BEADS.max * d.layers.beadWidthMm * 100) / 100;
+/** The most Depth goes to (D61). */
+export const deepest = (d) => Math.floor(DEPTH_BEADS.max * d.layers.beadWidthMm * 100) / 100;
 const facetsOn = (s) => s.design.form.morph?.map === FACETS_MAP;
 const eachFacet = (s) => facetsOn(s) && !!pat(s).slant?.perFacet;
-// A turn a layer (#19), to a tenth of a degree.
-const slantDeg = (v) => Math.round(Math.min(Math.max(v, LIMITS.slantDeg.min), LIMITS.slantDeg.max) * 10) / 10;
+/** A turn a layer (#19), to a tenth of a degree. */
+export const slantDeg = (v) => Math.round(Math.min(Math.max(v, LIMITS.slantDeg.min), LIMITS.slantDeg.max) * 10) / 10;
 // Where the Pattern holds back (D114), "at 110–200 mm", for Depth's note (W11), read as the panel
 // reads it: from the preview once it is of this design, not of its shape alone; else the last one
 // read, kept in env, so the note doesn't jump while a new preview is on its way.
@@ -233,11 +230,10 @@ const PATTERN_TOOLS = [
     id: 'fadeAmount', name: 'Amount', kind: 'dial',
     applies: (s) => hasPattern(s) && pat(s).fade.shape !== 'even',
     value: (s) => `${Math.round(pat(s).fade.amount * 100)} %`,
-    dial: (s) => {
-      const f = pat(s).fade;
-      const a = Math.round(f.amount * 100);
-      return { label: 'Fade amount', unit: '%', min: 0, max: 100, step: 5, decimals: 0, value: a, note: `${BLEND_WHERE[f.shape] ?? ''}${100 - a} % of the depth` };
-    },
+    dial: (s) => ({
+      label: 'Fade amount', unit: '%', min: 0, max: 100, step: 5, decimals: 0, value: Math.round(pat(s).fade.amount * 100),
+      note: fadeText(pat(s).fade),
+    }),
     set: (d, v) => { if (d.pattern) d.pattern.fade.amount = Math.min(1, Math.max(0, v / 100)); },
   },
   {

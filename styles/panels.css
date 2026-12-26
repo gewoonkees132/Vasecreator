@@ -938,7 +938,7 @@
 .dial-mid { display: flex; flex-direction: column; min-width: 0; }
 .dial-value-row { position: relative; display: flex; align-items: center; justify-content: center; height: 28px; }
 .dial-extra { position: absolute; left: 0; top: 50%; transform: translateY(-50%); display: flex; }
-.dial-extra .dock-lock { width: 36px; height: 36px; }
+.dial-extra .lock-btn { width: 36px; height: 36px; }
 .dial-value {
   min-height: 28px;
   padding: 0 var(--space-2);

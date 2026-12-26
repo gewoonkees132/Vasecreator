@@ -14,27 +14,23 @@
 // Every edit goes through the store like the sheet's controls. Buttons that
 // do one task are icons, named by ui/press-label.js labelIcon.
 
-import { h } from './controls.js';
+import { h, keepInView, tabKeys } from './controls.js';
 import { createDial } from './dial.js';
 import { labelIcon } from './press-label.js';
 import { ICONS } from './icons.js';
 import { toolsFor, currentTool, toolName, drawingInfo, chipValue, openGroup, forgetHeldBack } from './dock-tools.js';
-import { depthLocked } from './sections/shape.js';
-import { listPatterns, onPatternsChanged } from '../store/assets.js';
+import { depthLock } from './sections/shape.js';
 import {
   openEditor,
-  pickLayerPattern, layerMineEntries, drawLayerEntry, readoutOf, setDensityFace, editableEntry,
-  pickSavedPattern, shownKey, savedSpacingMm, savableEntry, saveEntry,
+  pickLayerPattern, layerMineEntries, drawLayerEntry, readoutOf, setDensityFace, syncEditTiles, syncPatternTiles, tilesKey,
+  pickSavedPattern, savableEntry, saveEntry,
 } from './pattern-actions.js';
-import { createSaveForm } from './my-patterns.js';
+import { createSaveForm, savedWords, watchPatterns } from './my-patterns.js';
 
-const SWATCH = 52;
 const CHIP_SWATCH = 26;
 const MSG_MS = 4500;
 const SWIPE_PX = 24;
 
-const LOCK_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor"/><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
-const UNLOCK_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor"/><path d="M5 7V5a3 3 0 0 1 5.8-1" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
 const SHEET_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const BACK_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
@@ -113,22 +109,7 @@ export function mountDock(el, ctx, frame) {
   const dialLabel = (t) => t.dial(store.state, env).label;
 
   // The depth lock sits left of the value (Depth only).
-  const lock = h('button', { type: 'button', class: 'icon-btn lock-btn dock-lock' });
-  lock.addEventListener('click', () => {
-    if (depthLocked(store.state)) {
-      store.setView({ sizeLocked: false });
-    } else {
-      if ((store.state.design.form.plan.depthRatio ?? 1) !== 1) store.apply('Depth', (d) => { d.form.plan.depthRatio = 1; });
-      store.setView({ sizeLocked: true });
-    }
-  });
-  function syncLock(state) {
-    const locked = depthLocked(state);
-    if (lock.getAttribute('aria-pressed') === String(locked)) return;
-    lock.setAttribute('aria-pressed', String(locked));
-    labelIcon(lock, locked ? 'Depth follows width. Unlock it' : 'Lock depth to width');
-    lock.innerHTML = locked ? LOCK_ICON : UNLOCK_ICON;
-  }
+  const lock = depthLock(store, (locked) => [locked ? 'Depth follows width. Unlock it' : 'Lock depth to width']);
 
   // The density's two faces (D40) sit left of the value: spacing in mm or points per layer.
   const faceButtons = [['spacing', 'mm', 'Set the spacing in mm'], ['points', 'pts', 'Set the points per layer']].map(([by, text, label]) => {
@@ -175,7 +156,6 @@ export function mountDock(el, ctx, frame) {
   const noneTile = (onPick) => {
     const none = swatchTile(null, 'None', 'dock-swatch--none', onPick);
     none.canvas.replaceWith(h('span', { class: 'dock-swatch-none', 'aria-hidden': 'true' }));
-    none.canvas = null;
     return none;
   };
   // A tile that does something rather than pick a swatch: an icon where the
@@ -200,12 +180,7 @@ export function mountDock(el, ctx, frame) {
   const editDrawingTile = actionTile('dock-swatch--edit', 'edit', 'Edit', 'Edit the pattern', () => edit('edit', editDrawingTile));
   // Save to My patterns (D48): the name form takes the adjuster's place.
   const saveDrawingTile = actionTile('dock-swatch--keep', 'keep', 'Save', 'Save the pattern to My patterns', startNaming);
-  /** Edit and Save show only when the Pattern has a drawing; Edit is named for what it edits. */
-  function syncDrawingTiles(d) {
-    const e = editableEntry(d, library);
-    editDrawingTile.hidden = saveDrawingTile.hidden = !e;
-    if (e) labelIcon(editDrawingTile, e.own ? `Edit ${e.name}` : `Edit a copy of ${e.name}`);
-  }
+
   // ---------- The Pattern's carousel (§3.8): the starters, None, your own ----------
 
   const drawings = h('div', { class: 'dock-carousel dock-carousel--drawings', role: 'group', 'aria-label': 'Patterns' });
@@ -215,8 +190,7 @@ export function mountDock(el, ctx, frame) {
   function renderDrawings(state) {
     const d = state.design;
     const mine = layerMineEntries(library, d, saved);
-    // A replaced entry keeps its id and name; its time rebuilds the tile, so a tap applies what was saved last.
-    const key = mine.map((e) => `${e.id}|${e.name}|${e.saved?.updated ?? 0}`).join(';');
+    const key = tilesKey(mine);
     if (key !== drawingsKey || !drawingTiles.length) {
       drawingsKey = key;
       drawingTiles = [];
@@ -233,38 +207,14 @@ export function mountDock(el, ctx, frame) {
       drawingTiles.push(...mineTiles);
       drawings.replaceChildren(...drawingTiles.map((t) => t.btn), makeDrawingTile, editDrawingTile, saveDrawingTile);
     }
-    syncDrawingTiles(d);
-    const current = d.pattern?.drawing ?? null;
-    const onKey = shownKey(d, library);
-    const r = readoutOf(d, library);
-    let selected = null;
-    for (const t of drawingTiles) {
-      const on = t.entry?.saved ? t.entry.key === onKey : t.id === current;
-      t.btn.setAttribute('aria-pressed', String(on));
-      if (on) selected = t.btn;
-      // The one on the pot at its own spacing, the others at their defaults (a saved one at its own).
-      if (t.canvas && t.entry) drawLayerEntry(t, t.entry, d, SWATCH, on && r ? r.spacingMm : t.entry.saved ? savedSpacingMm(d, t.entry.saved) : undefined);
-    }
-    return selected;
+    syncEditTiles(editDrawingTile, saveDrawingTile, d, library);
+    return syncPatternTiles(drawingTiles, d, library);
   }
 
-  function keepInView(row, b) {
-    if (!b || row.scrollWidth <= row.clientWidth) return;
-    const left = b.offsetLeft - row.offsetLeft;
-    if (left < row.scrollLeft || left + b.offsetWidth > row.scrollLeft + row.clientWidth) {
-      row.scrollLeft = Math.max(0, left - (row.clientWidth - b.offsetWidth) / 2);
-    }
-  }
-
-  const refreshSaved = () =>
-    Promise.resolve(listPatterns())
-      .then((list) => {
-        saved = Array.isArray(list) ? list : [];
-        if (active) update(store.state);
-      })
-      .catch((err) => console.warn('My patterns not loaded', err));
-  refreshSaved();
-  onPatternsChanged(refreshSaved);
+  watchPatterns((list) => {
+    saved = list;
+    if (active) update(store.state);
+  });
 
   // ---------- Save to My patterns (D48): the name form in the adjuster ----------
 
@@ -288,7 +238,7 @@ export function mountDock(el, ctx, frame) {
       update(store.state);
     }
     // The new tile shows picked in the carousel; the words go to screen readers.
-    if (result) live.textContent = result.replaced ? `Updated “${result.entry.name}” in My patterns.` : `Saved “${result.entry.name}” to My patterns.`;
+    if (result) live.textContent = `${savedWords(result)}.`;
     if (saveDrawingTile.isConnected) saveDrawingTile.focus({ preventScroll: true });
   }
   /** Lets go of the name form without saving, when the dock moves on. */
@@ -351,16 +301,7 @@ export function mountDock(el, ctx, frame) {
     store.setView({ tools: { ...(store.state.view.tools || {}), [g ? g.key : step]: t.id } });
   }
 
-  tabs.addEventListener('keydown', (e) => {
-    const list = [...tabs.querySelectorAll('.dock-chip')];
-    const i = list.indexOf(document.activeElement);
-    if (i < 0) return;
-    const to = { ArrowRight: list[(i + 1) % list.length], ArrowLeft: list[(i + list.length - 1) % list.length], Home: list[0], End: list[list.length - 1] }[e.key];
-    if (!to) return;
-    e.preventDefault();
-    to.focus();
-    to.click();
-  });
+  tabKeys(tabs, () => [...tabs.querySelectorAll('.dock-chip')], (chip) => chip.click());
 
   function clearSwatch(sw) {
     if (!sw.drawn) return;
@@ -428,8 +369,8 @@ export function mountDock(el, ctx, frame) {
       const spec = safeSpec(t, state);
       dial.configure(spec);
       configuredLabel = spec.label;
-      dial.setExtra(t.lock ? lock : t.face ? face : null);
-      if (t.lock) syncLock(state);
+      dial.setExtra(t.lock ? lock.el : t.face ? face : null);
+      if (t.lock) lock.update(state);
       if (t.face) syncFace(state);
       adjust.replaceChildren(dial.el);
     } else if (t.kind === 'options') {
@@ -463,7 +404,7 @@ export function mountDock(el, ctx, frame) {
         dial.setNote(spec.note || '');
         dial.setDisabled(!!spec.disabled);
       }
-      if (t.lock) syncLock(state);
+      if (t.lock) lock.update(state);
       if (t.face) syncFace(state);
     } else if (t.kind === 'options') {
       renderOptions(state);

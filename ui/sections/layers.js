@@ -4,15 +4,10 @@
 // main.js shows the seam marker while that step is open.
 
 import { h, numberField, segmented } from '../controls.js';
-import { SEAM_STYLE_NOTES } from '../dock-tools.js';
+import { SEAM_STYLE_NOTES, layerNote } from '../dock-tools.js';
 import { LIMITS } from '../../core/design.js';
 import { choicesOf, fieldAt } from '../../core/fields.js';
 import { changeLayerHeight, seamStepDeg, wrapAngle } from '../pattern-actions.js';
-
-function layerInfo(layers) {
-  const ratio = layers.layerHeightMm / layers.beadWidthMm;
-  return ratio < 0.3 || ratio > 0.65 ? 'Unusual for this bead (0.3–0.65 × bead width)' : '';
-}
 
 export default {
   id: 'layers',
@@ -35,7 +30,7 @@ export default {
     });
     const layer = numberField({
       label: 'Layer height', unit: 'mm', ...LIMITS.layerHeightMm, decimals: 2,
-      value: l0.layerHeightMm, info: layerInfo(l0),
+      value: l0.layerHeightMm, info: layerNote(l0),
       onInput: (v) => store.change('Layer height', (d) => changeLayerHeight(d, v, store.state.design)),
       onCommit: commit,
     });
@@ -74,7 +69,7 @@ export default {
       const l = state.design.layers;
       bead.set(l.beadWidthMm);
       layer.set(l.layerHeightMm);
-      layer.setInfo(layerInfo(l));
+      layer.setInfo(layerNote(l));
       ramp.set(l.seam.rampPoints);
       style.set(l.seam.style);
       styleNote.textContent = SEAM_STYLE_NOTES[l.seam.style];

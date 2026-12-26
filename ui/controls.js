@@ -39,6 +39,35 @@ function el(tag, props = {}, children = []) {
 export { el as h };
 
 /**
+ * The keys of a row of tabs: the arrows, Home and End move along it and pick
+ * the tab they land on.
+ * @param {HTMLElement} row
+ * @param {() => HTMLElement[]} tabs the tabs that show now
+ * @param {(tab: HTMLElement) => void} pick
+ */
+export function tabKeys(row, tabs, pick) {
+  row.addEventListener('keydown', (e) => {
+    const list = tabs();
+    const i = list.indexOf(document.activeElement);
+    if (i < 0) return;
+    const to = { ArrowRight: list[(i + 1) % list.length], ArrowLeft: list[(i + list.length - 1) % list.length], Home: list[0], End: list[list.length - 1] }[e.key];
+    if (!to) return;
+    e.preventDefault();
+    to.focus();
+    pick(to);
+  });
+}
+
+/** Scrolls a row sideways until `item` is in the middle, when part of it is out of sight. */
+export function keepInView(row, item) {
+  if (!item || row.scrollWidth <= row.clientWidth) return;
+  const left = item.offsetLeft - row.offsetLeft;
+  if (left < row.scrollLeft || left + item.offsetWidth > row.scrollLeft + row.clientWidth) {
+    row.scrollLeft = left - (row.clientWidth - item.offsetWidth) / 2;
+  }
+}
+
+/**
  * Parses what a person typed: accepts a decimal comma, a typographic minus,
  * a trailing unit and spaces ("2,5 mm" → 2.5). Returns NaN when nothing numeric is there.
  * @param {string} text
