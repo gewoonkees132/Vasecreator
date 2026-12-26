@@ -20,27 +20,22 @@
 // in a swatch is what prints.
 
 import { h, slider, numberField, segmented, toggle } from '../controls.js';
-import { DEPTH_BEADS, SPACING_BEADS } from '../../core/layer-pattern.js';
+import { SPACING_BEADS } from '../../core/layer-pattern.js';
 import { FACETS_MAP } from '../../core/morph.js';
 import { LIMITS } from '../../core/design.js';
 import { choicesOf } from '../../core/fields.js';
-import { SITS_NOTES, depthLine } from '../dock-tools.js';
+import { SITS_NOTES, deepest, depthLine, fadeText, slantDeg } from '../dock-tools.js';
 import {
-  findLayerEntry, layerMineEntries, rangeText, topLayer, pickLayerPattern, drawLayerEntry, readoutOf, densityText, softenText, slantText, wholeText, densityLimits, setDensityFace,
-  openEditor, editableEntry, savableEntry, saveEntry, pickSavedPattern, shownKey, savedSpacingMm, drawsWith,
+  findLayerEntry, layerMineEntries, rangeText, topLayer, pickLayerPattern, readoutOf, densityText, softenText, slantText, wholeText, densityLimits, setDensityFace,
+  openEditor, savableEntry, saveEntry, pickSavedPattern, drawsWith, syncEditTiles, syncPatternTiles, tilesKey,
 } from '../pattern-actions.js';
-import { listPatterns, deletePattern, onPatternsChanged } from '../../store/assets.js';
-import { createSaveForm, createDeleteConfirm } from '../my-patterns.js';
+import { deletePattern } from '../../store/assets.js';
+import { createSaveForm, createDeleteConfirm, savedWords, watchPatterns } from '../my-patterns.js';
 import { labelIcon } from '../press-label.js';
 import { ICONS } from '../icons.js';
 
-const SWATCH = 52;
 const PARTS = ['drawing', 'depth', 'density', 'range', 'fade', 'soften', 'slant'];
 const SLANT = LIMITS.slantDeg;
-// A turn a layer, in steps of a tenth of a degree, landing on halves (#19).
-const slantDeg = (v) => Math.round(Math.min(SLANT.max, Math.max(SLANT.min, v)) * 10) / 10;
-const FADE_WHERE = { fadesUp: 'At the top: ', fadesDown: 'At the bottom: ', middle: 'Halfway up: ', diagonal: 'In the band: ' };
-const deepest = (d) => Math.floor(DEPTH_BEADS.max * d.layers.beadWidthMm * 100) / 100;
 const fmt = (v, decimals = 2) => String(Math.round(v * 10 ** decimals) / 10 ** decimals);
 
 export default {
@@ -107,13 +102,6 @@ export default {
 
     // ---- My patterns (D48): Save with a name, apply in one tap, × deletes ----
     let saved = [];
-    const refreshSaved = () =>
-      Promise.resolve(listPatterns())
-        .then((list) => {
-          saved = Array.isArray(list) ? list : [];
-          update(store.state);
-        })
-        .catch((err) => console.warn('My patterns not loaded', err));
     const mineMsg = h('p', { class: 'panel-note image-msg', role: 'status', hidden: true });
     const say = (text) => {
       mineMsg.textContent = text;
@@ -126,7 +114,7 @@ export default {
       build: () => savableEntry(store.state.design, library),
       save: (entry, name, list) => saveEntry(ctx, entry, name, list),
       onClose: (result) => {
-        if (result) say(result.replaced ? `Updated “${result.entry.name}” in My patterns.` : `Saved “${result.entry.name}” to My patterns.`);
+        if (result) say(`${savedWords(result)}.`);
         if (saveBtn.isConnected && !saveBtn.hidden) saveBtn.focus({ preventScroll: true });
       },
     });
@@ -308,41 +296,24 @@ export default {
       return t;
     }
 
-    function renderMine(d, current, r) {
+    function renderMine(d) {
       const list = layerMineEntries(library, d, saved);
-      // A replaced entry keeps its id and name; its time rebuilds the tile, so a tap applies what was saved last.
-      const key = list.map((e) => `${e.id}|${e.name}|${e.saved?.updated ?? 0}`).join(';');
+      const key = tilesKey(list);
       if (key !== mineKey) {
         mineKey = key;
         mineTiles = list.map(mineTile);
         mineGrid.replaceChildren(...mineTiles.map((t) => t.el), makeBtn, editBtn, saveBtn);
         if (confirm.pending && !saved.some((e) => e.id === confirm.pending.entry.id)) confirm.close();
       }
-      const editable = editableEntry(d, library);
-      editBtn.hidden = !editable;
-      saveBtn.hidden = !editable;
-      if (editable) {
-        labelIcon(editBtn, editable.own ? `Edit ${editable.name}` : `Edit a copy of ${editable.name}`);
-      }
-      const onKey = shownKey(d, library);
-      for (const t of mineTiles) {
-        const on = t.entry.saved ? t.entry.key === onKey : t.id === current;
-        t.btn.setAttribute('aria-pressed', String(on));
-        drawLayerEntry(t, t.entry, d, SWATCH, on ? r?.spacingMm : t.entry.saved ? savedSpacingMm(d, t.entry.saved) : undefined);
-      }
+      syncEditTiles(editBtn, saveBtn, d, library);
     }
 
     const update = (state) => {
       const d = state.design;
       const p = d.pattern;
-      const current = p?.drawing ?? null;
       const r = readoutOf(d, library);
-      for (const t of tiles) {
-        t.btn.setAttribute('aria-pressed', String(t.id === current));
-        // The one on the pot at its own spacing, the others at their defaults.
-        if (t.entry) drawLayerEntry(t, t.entry, d, SWATCH, t.id === current && r ? r.spacingMm : undefined);
-      }
-      renderMine(d, current, r);
+      renderMine(d);
+      syncPatternTiles([...tiles, ...mineTiles], d, library);
       const entry = p ? findLayerEntry(library, p.drawing, d.assets) : null;
       about.textContent = !p
         ? 'Pick a pattern to put it on the pot. Each row prints as one layer and each cell as one point around, so what you see is what prints.'
@@ -382,7 +353,7 @@ export default {
       const even = p.fade.shape === 'even';
       amount.el.hidden = even;
       amount.set(Math.round(p.fade.amount * 100));
-      amount.setInfo(even ? '' : `${FADE_WHERE[p.fade.shape] ?? ''}${100 - Math.round(p.fade.amount * 100)} % of the depth`);
+      amount.setInfo(even ? '' : fadeText(p.fade));
       fadeNote.textContent = {
         even: 'The Pattern prints in full from From to To.',
         fadesUp: 'Full at the bottom, fading towards the top.',
@@ -407,8 +378,10 @@ export default {
         : facets ? 'Moves the drawing along a little every layer, so stripes lean. With Facets, each facet can lean its own way.' : 'Moves the drawing along a little every layer, so stripes lean.';
     };
     update(store.state);
-    refreshSaved();
-    onPatternsChanged(refreshSaved);
+    const refreshSaved = watchPatterns((list) => {
+      saved = list;
+      update(store.state);
+    });
 
     return { update };
   },

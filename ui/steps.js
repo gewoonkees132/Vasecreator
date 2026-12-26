@@ -24,7 +24,7 @@
 // A section can also say which of its parts apply right now (`applies`):
 // a part that doesn't apply isn't shown, on either layout.
 
-import { h } from './controls.js';
+import { h, keepInView, tabKeys } from './controls.js';
 import shape from './sections/shape.js';
 import curve from './sections/curve.js';
 import points from './sections/points.js';
@@ -170,16 +170,7 @@ export function mountSteps(panel, ctx) {
     tabRow.append(tab);
     tabs.set(step.id, { tab, desc, text: null });
   }
-  tabRow.addEventListener('keydown', (e) => {
-    const list = [...tabs.values()].map((t) => t.tab);
-    const i = list.indexOf(document.activeElement);
-    if (i < 0) return;
-    const next = arrowTarget(e.key, i, list);
-    if (!next) return;
-    e.preventDefault();
-    next.focus();
-    go(next.id.replace('step-tab-', ''), { focus: false });
-  });
+  tabKeys(tabRow, () => [...tabs.values()].map((t) => t.tab), (tab) => go(tab.id.replace('step-tab-', '')));
 
   // ---- Phone header: ⌄ (back to the pot) and the step's full name ----
   const headTitle = h('h2', { class: 'step-title' });
@@ -221,17 +212,8 @@ export function mountSteps(panel, ctx) {
     partRow.append(group);
     partGroups.set(step.id, group);
   }
-  partRow.addEventListener('keydown', (e) => {
-    const group = partGroups.get(store.state.view.step);
-    const list = [...group.querySelectorAll('.part-tab')].filter((b) => !b.hidden);
-    const i = list.indexOf(document.activeElement);
-    if (i < 0) return;
-    const next = arrowTarget(e.key, i, list);
-    if (!next) return;
-    e.preventDefault();
-    next.focus();
-    pickPart(store.state.view.step, next.dataset.part);
-  });
+  tabKeys(partRow, () => [...partGroups.get(store.state.view.step).querySelectorAll('.part-tab')].filter((b) => !b.hidden),
+    (b) => pickPart(store.state.view.step, b.dataset.part));
 
   // ---- Pages: one per step, holding its section hosts ----
   /** Per section: its host (never moved), the step it belongs to, its parts and the mounted instance. */
@@ -319,14 +301,6 @@ export function mountSteps(panel, ctx) {
   function pickPart(stepId, partId) {
     if (store.state.view.parts?.[stepId] === partId) return;
     store.setView({ parts: { ...(store.state.view.parts || {}), [stepId]: partId } });
-  }
-
-  function arrowTarget(key, i, list) {
-    if (key === 'ArrowRight') return list[(i + 1) % list.length];
-    if (key === 'ArrowLeft') return list[(i + list.length - 1) % list.length];
-    if (key === 'Home') return list[0];
-    if (key === 'End') return list[list.length - 1];
-    return null;
   }
 
   const stepOf = (state) => STEP_LIST.find((s) => s.id === state.view.step) ?? STEP_LIST[0];
@@ -439,7 +413,7 @@ export function mountSteps(panel, ctx) {
     // A new step or part starts at the top of its controls.
     if (shownStep !== step.id || (phone && shownPart.get(step.id) !== part)) {
       scroll.scrollTop = 0;
-      if (phone && part) keepInView(partButtons.get(`${step.id}/${part}`));
+      if (phone && part) keepInView(partRow, partButtons.get(`${step.id}/${part}`));
     }
     shownStep = step.id;
     shownPart.set(step.id, part);
@@ -452,16 +426,6 @@ export function mountSteps(panel, ctx) {
     collapse.hidden = !canCollapse();
     dock.grabber.setAttribute('aria-expanded', String(sheet));
     dock.setActive(phone && !sheet);
-  }
-
-  // The part row scrolls sideways; keep the chosen part in sight.
-  function keepInView(b) {
-    const row = partRow;
-    if (!b || row.scrollWidth <= row.clientWidth) return;
-    const left = b.offsetLeft - row.offsetLeft;
-    if (left < row.scrollLeft || left + b.offsetWidth > row.scrollLeft + row.clientWidth) {
-      row.scrollLeft = left - (row.clientWidth - b.offsetWidth) / 2;
-    }
   }
 
   // Each step's tab describes it with its section's summary, as the closed

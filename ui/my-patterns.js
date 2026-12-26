@@ -1,18 +1,34 @@
-// My patterns in the UI (pattern studio D48, §3.9): the name form Save
-// opens, and the confirmation before an entry is deleted. The Pattern step,
-// the phone dock and the 2D editor share them.
+// My patterns in the UI (pattern studio D48, §3.9): the list as it changes, the
+// name form Save opens, and the confirmation before an entry is deleted. The
+// Pattern step, the phone dock and the 2D editor share them.
 //
-// Both open in place, never over the pot (D22): under the swatches, in the
-// dock's adjuster, or under the editor's head. Save itself is an icon
-// (labelIcon, D49); the form's Cancel and Save confirm and keep their words
-// (§11.5). What saving does is ui/pattern-actions.js (savableEntry,
+// The form and the confirmation open in place, never over the pot (D22): under
+// the swatches, in the dock's adjuster, or under the editor's head. Save itself
+// is an icon (labelIcon, D49); the form's Cancel and Save confirm and keep
+// their words (§11.5). What saving does is ui/pattern-actions.js (savableEntry,
 // suggestName, saveEntry); this is only the asking.
 
 import { h } from './controls.js';
-import { listPatterns } from '../store/assets.js';
+import { listPatterns, onPatternsChanged } from '../store/assets.js';
 import { entryNamed, suggestName } from './pattern-actions.js';
 
 let uid = 0;
+
+/**
+ * Hands the list of My patterns (listPatterns: an empty one when there are
+ * none) to `show`, once it is read and after every change to it.
+ * @param {(saved: object[]) => void} show
+ * @returns {() => Promise<void>} reads it again at once
+ */
+export function watchPatterns(show) {
+  const read = () => listPatterns().then(show).catch((err) => console.warn('My patterns not loaded', err));
+  read();
+  onPatternsChanged(read);
+  return read;
+}
+
+/** What Save says when it is done. */
+export const savedWords = ({ entry, replaced }) => (replaced ? `Updated “${entry.name}” in My patterns` : `Saved “${entry.name}” to My patterns`);
 
 /**
  * Brings a form that just opened into view inside the nearest area that

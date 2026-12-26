@@ -13,7 +13,7 @@ import { normaliseSavedPattern, listPatterns, savePattern, deletePattern, useDb,
 import {
   savableEntry, applyPatternEntry, drawingKey, shownKey, layerMineEntries,
   entryNamed, suggestName, nameDrawing, drawsWith, patternSettings, savedSpacingMm,
-  setLayerPattern, findLayerEntry, editorStart, writeEditorDrawing,
+  setLayerPattern, findLayerEntry, editorStart, writeEditorDrawing, readoutOf, syncPatternTiles, tilesKey,
 } from '../ui/pattern-actions.js';
 import { shapeOnly } from '../ui/steps.js';
 import { library, presets } from './support/fixtures.js';
@@ -208,6 +208,35 @@ test('a saved Pattern shows at its own spacing', () => {
 });
 
 // ---------- Names ----------
+
+// The panel's grid and the phone's carousel show the same tiles.
+test('the drawing on the pot is the marked tile, at the pot\'s spacing; the others show at their own', (t) => {
+  const canvas = () => ({ style: {}, getContext: () => ({ fillRect() {}, clearRect() {}, drawImage() {} }) });
+  globalThis.document = { createElement: canvas };
+  t.after(() => { delete globalThis.document; });
+  const d = withOwnPattern();
+  const saved = [stored(savableEntry(d, library), 'Mine'), stored({ ...savableEntry(d, library), drawing: GRID, settings: { ...patternSettings(d.pattern), density: { by: 'spacing', spacingMm: 11, points: 60 } } }, 'Other')];
+  const entries = [library.layerPatterns[0], null, ...layerMineEntries(library, d, saved)];
+  const tiles = entries.map((entry) => ({ id: entry?.id ?? null, entry, canvas: canvas(), drawn: '', btn: { setAttribute(name, value) { this[name] = value; } } }));
+  const marked = syncPatternTiles(tiles, d, library);
+  assert.equal(marked, tiles[2].btn, 'the saved entry of the drawing on the pot');
+  assert.deepEqual(tiles.map((x) => x.btn['aria-pressed']), ['false', 'false', 'true', 'false']);
+  const spacing = (x) => x.drawn.split('|')[3];
+  assert.equal(spacing(tiles[2]), readoutOf(d, library).spacingMm.toFixed(2));
+  assert.equal(spacing(tiles[3]), '11.00');
+  assert.equal(spacing(tiles[0]), d.layers.beadWidthMm.toFixed(2), 'a starter: the standard spacing, one bead');
+  assert.equal(tiles[1].drawn, '', 'None draws nothing');
+  // Without a Pattern None is the one marked.
+  assert.equal(syncPatternTiles(tiles, { ...d, pattern: null }, library), tiles[1].btn);
+});
+
+test('the tiles of My patterns are made again when an entry is replaced under its name', () => {
+  const d = withOwnPattern();
+  const e = stored(savableEntry(d, library), 'Mine');
+  const key = (entry) => tilesKey(layerMineEntries(library, d, [entry]));
+  assert.equal(key(e), key({ ...e }));
+  assert.notEqual(key(e), key({ ...e, updated: 2 }));
+});
 
 test('Save offers the name to update: the same drawing\'s, or the drawing\'s own; a default name never replaces', () => {
   const entry = savableEntry(withOwnPattern(), library);

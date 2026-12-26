@@ -10,6 +10,7 @@ import { DOCK_TOOLS, toolsFor, currentTool, drawingInfo, chipValue, openGroup, d
 import { computePreview } from '../core/engine.js';
 import { FACETS_MAP } from '../core/morph.js';
 import { findLayerEntry, setLayerPattern, rangeText, readoutOf, slantText, slantAngle, layerStartMm, layerTopMm } from '../ui/pattern-actions.js';
+import { keepInView, tabKeys } from '../ui/controls.js';
 import { STEP_LIST, shapeOnly } from '../ui/steps.js';
 import { twistPastNote } from '../ui/sections/shape.js';
 import { library, presets, cylinder } from './support/fixtures.js';
@@ -81,6 +82,39 @@ test('steps: every tab is described, by its step\'s first section, on every pres
     const design = normaliseDesign(preset);
     for (const step of STEP_LIST) assert.ok(step.sections[0].summary(design, { library }), `${preset.meta.name} ${step.id}`);
   }
+});
+
+// ---------- Rows of tabs: the steps, a step's parts, the dock's tools ----------
+
+test('tabs: the arrows go round, Home and End go to the ends, and any other key is left alone', (t) => {
+  globalThis.document = { activeElement: null };
+  t.after(() => { delete globalThis.document; });
+  const tabs = ['a', 'b', 'c'].map((id) => ({ id, focus() { document.activeElement = this; } }));
+  const picked = [];
+  let onKey;
+  tabKeys({ addEventListener: (type, fn) => { onKey = fn; } }, () => tabs, (tab) => picked.push(tab.id));
+  const press = (key) => {
+    let taken = false;
+    onKey({ key, preventDefault() { taken = true; } });
+    return taken;
+  };
+  assert.equal(press('ArrowRight'), false, 'nothing while no tab has the focus');
+  tabs[0].focus();
+  for (const key of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft', 'Home', 'End']) assert.equal(press(key), true, key);
+  assert.deepEqual(picked, ['b', 'c', 'a', 'c', 'a', 'c']);
+  assert.equal(press('ArrowDown'), false);
+  assert.equal(document.activeElement, tabs[2]);
+});
+
+test('tabs: a row scrolls until a tab that is cut off is in the middle, and leaves one in sight where it is', () => {
+  const row = { scrollWidth: 900, clientWidth: 300, scrollLeft: 0, offsetLeft: 10 };
+  keepInView(row, { offsetLeft: 110, offsetWidth: 80 });
+  assert.equal(row.scrollLeft, 0);
+  keepInView(row, { offsetLeft: 290, offsetWidth: 80 });
+  assert.equal(row.scrollLeft, 170);
+  const all = { ...row, scrollWidth: 300, scrollLeft: 0 };
+  keepInView(all, { offsetLeft: 290, offsetWidth: 80 });
+  assert.equal(all.scrollLeft, 0, 'a row that shows all of its tabs');
 });
 
 // ---------- The tools per step ----------

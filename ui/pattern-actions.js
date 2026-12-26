@@ -20,6 +20,7 @@ import { setLayerHeight } from '../core/design.js';
 import { DEPTH_BEADS, MAX_NODES, NO_SLANT, SPACING_BEADS, defaultPatternRange, defaultSpacingMm, drawingDefaults, layerCounts, newPattern, patternReadout, slantDegreesOfCells } from '../core/layer-pattern.js';
 import { formatNumber } from '../core/fields.js';
 import { drawingId } from '../core/bitmap.js';
+import { labelIcon } from './press-label.js';
 import { drawBitmapSwatch } from './swatch.js';
 import { savePattern, SAVED_NAME } from '../store/assets.js';
 
@@ -387,6 +388,38 @@ export function drawLayerEntry(target, entry, design, size, spacingMm) {
     id: entry.own ? undefined : entry.id, size, cellWidthMm: spacing, cellHeightMm: h, windowMm: LAYER_SWATCH_BEADS * w,
   });
 }
+
+const TILE_PX = 52;
+
+/**
+ * Brings a grid's or a carousel's tiles in step with the pot: the drawing on
+ * the pot is marked and shown at its own spacing, the others at their
+ * defaults, a saved one at its own.
+ * @param {{ id: string | null, btn: HTMLElement, canvas: HTMLCanvasElement, entry?: object | null, drawn: string }[]} tiles
+ * @returns {HTMLElement | null} the last marked tile's button: a starter and its saved copy can both be marked
+ */
+export function syncPatternTiles(tiles, design, library) {
+  const key = shownKey(design, library);
+  const r = readoutOf(design, library);
+  let marked = null;
+  for (const t of tiles) {
+    const on = t.entry?.saved ? t.entry.key === key : t.id === (design.pattern?.drawing ?? null);
+    t.btn.setAttribute('aria-pressed', String(on));
+    if (on) marked = t.btn;
+    if (t.entry) drawLayerEntry(t, t.entry, design, TILE_PX, on && r ? r.spacingMm : t.entry.saved ? savedSpacingMm(design, t.entry.saved) : undefined);
+  }
+  return marked;
+}
+
+/** Edit and Save show only when the Pattern has a drawing; Edit is named for what it edits. */
+export function syncEditTiles(editBtn, saveBtn, design, library) {
+  const e = editableEntry(design, library);
+  editBtn.hidden = saveBtn.hidden = !e;
+  if (e) labelIcon(editBtn, e.own ? `Edit ${e.name}` : `Edit a copy of ${e.name}`);
+}
+
+/** When this changes, your own Patterns' tiles are made again. A replaced entry keeps its id and name, so its time counts too: a tap applies what was saved last. */
+export const tilesKey = (entries) => entries.map((e) => `${e.id}|${e.name}|${e.saved?.updated ?? 0}`).join(';');
 
 // ---------- The 2D editor (D45, D46) ----------
 

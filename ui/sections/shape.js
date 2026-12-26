@@ -90,11 +90,38 @@ export const twistPastNote = (degrees) => (Math.abs(degrees) > TWIST_TRACK
 
 /** Depth follows width: the lock is on and the footprint is round or square. Shared with the size chip. */
 export const depthLocked = (state) => state.view.sizeLocked !== false && (state.design.form.plan.depthRatio ?? 1) === 1;
-const isLocked = depthLocked;
 
-// Twist turns corners, the morph and the Pattern; on a plain round pot it has
-// nothing to turn, so say why the pot doesn't change (C30).
-const twistHidden = (d) => d.form.plan.footprint === 'circle' && (d.form.plan.depthRatio ?? 1) === 1 && !d.form.morph?.map
+/**
+ * The lock beside Depth, in the panel and on the phone's dial: a toggle
+ * button, whose aria-pressed carries the state. Locking makes the depth the width again.
+ * @param {object} store
+ * @param {(locked: boolean) => string[]} words labelIcon's label and tooltip
+ * @returns {{ el: HTMLElement, update(state: object): void }}
+ */
+export function depthLock(store, words) {
+  const el = h('button', { type: 'button', class: 'icon-btn lock-btn' });
+  el.addEventListener('click', () => {
+    const locked = depthLocked(store.state);
+    if (!locked && (store.state.design.form.plan.depthRatio ?? 1) !== 1) store.apply('Depth', (d) => { d.form.plan.depthRatio = 1; });
+    store.setView({ sizeLocked: !locked });
+  });
+  return {
+    el,
+    update(state) {
+      const locked = depthLocked(state);
+      if (el.getAttribute('aria-pressed') === String(locked)) return;
+      el.setAttribute('aria-pressed', String(locked));
+      labelIcon(el, ...words(locked));
+      el.innerHTML = locked ? LOCK_ICON : UNLOCK_ICON;
+    },
+  };
+}
+
+/**
+ * Twist turns corners, the morph and the Pattern; on a plain round pot it has
+ * nothing to turn, so say why the pot doesn't change (C30).
+ */
+export const twistHidden = (d) => d.form.plan.footprint === 'circle' && (d.form.plan.depthRatio ?? 1) === 1 && !d.form.morph?.map
   && !d.pattern;
 
 export default {
@@ -139,19 +166,8 @@ export default {
       onInput: (v) => store.change('Depth', (d) => setDepth(d, v)),
       onCommit: commit,
     });
-    // A toggle button: the name stays put and aria-pressed carries the state.
-    const lock = labelIcon(h('button', { type: 'button', class: 'icon-btn lock-btn' }), 'Lock depth to width');
-    lock.addEventListener('click', () => {
-      if (isLocked(store.state)) {
-        store.setView({ sizeLocked: false });
-      } else {
-        if ((store.state.design.form.plan.depthRatio ?? 1) !== 1) {
-          store.apply('Depth', (d) => { d.form.plan.depthRatio = 1; });
-        }
-        store.setView({ sizeLocked: true });
-      }
-    });
-    depth.el.insertBefore(lock, depth.el.querySelector('.nf-box'));
+    const lock = depthLock(store, (locked) => ['Lock depth to width', locked ? 'Depth follows width. Click to set it apart' : 'Lock depth to width']);
+    depth.el.insertBefore(lock.el, depth.el.querySelector('.nf-box'));
 
     const fp = footprintControls(store, { hideLabel: true });
     // A slider from −180° to 180° that snaps every 5° (#16); typing takes any whole degree in the same range (D119).
@@ -184,13 +200,8 @@ export default {
       width.set(round1(size.widthMm));
       depth.set(round1(size.depthMm));
       depth.setLimits({ min: round1(size.widthMm * LIMITS.depthRatio.min), max: round1(size.widthMm * LIMITS.depthRatio.max) });
-      const locked = isLocked(state);
-      depth.setDisabled(locked);
-      if (lock.getAttribute('aria-pressed') !== String(locked)) {
-        lock.setAttribute('aria-pressed', String(locked));
-        labelIcon(lock, 'Lock depth to width', locked ? 'Depth follows width. Click to set it apart' : 'Lock depth to width');
-        lock.innerHTML = locked ? LOCK_ICON : UNLOCK_ICON;
-      }
+      depth.setDisabled(depthLocked(state));
+      lock.update(state);
       fp.update(d);
       twist.set(d.form.twist.degrees);
       twist.setInfo(twistPastNote(d.form.twist.degrees));

@@ -35,7 +35,7 @@
 import { h } from './controls.js';
 import { attachPressLabel, labelIcon } from './press-label.js';
 import { ICONS } from './icons.js';
-import { createSaveForm } from './my-patterns.js';
+import { createSaveForm, savedWords } from './my-patterns.js';
 import { savePattern } from '../store/assets.js';
 import {
   CELL_STATES, gridOf, recipeOf, sameGrid, selectionMask, wholeTile, paintCell, setCells, invertCells,
@@ -473,7 +473,7 @@ function createSession(ctx, mode, returnFocus) {
     onClose: (result) => {
       host.classList.remove('is-naming');
       if (closed) return;
-      if (result) say(result.replaced ? `Updated “${result.entry.name}” in My patterns` : `Saved “${result.entry.name}” to My patterns`);
+      if (result) say(savedWords(result));
       update();
       saveBtn.focus({ preventScroll: true });
     },
