@@ -49,9 +49,11 @@ test('every limit the controls read is one the core has', () => {
 // Most are asked for when a part mounts, where a path the catalogue doesn't have would leave the part empty.
 test('every choice the controls take from the catalogue is an option field, each value with its label', () => {
   assert.deepEqual(choicesOf('form.plan.footprint'), [{ value: 'circle', label: 'Circle' }, { value: 'rectangle', label: 'Rectangle' }]);
+  // The phone has less room for a word.
+  assert.deepEqual(choicesOf('layers.seam.position', { fixed: 'Fixed' }).map((c) => c.label), ['Fixed', 'Follows twist', 'Hidden']);
   const ui = new URL('../ui/', import.meta.url);
   const paths = new Set(readdirSync(ui, { recursive: true }).filter((name) => name.endsWith('.js'))
-    .flatMap((file) => [...readFileSync(new URL(file, ui), 'utf8').matchAll(/\bchoicesOf\('([^']+)'\)/g)].map((m) => m[1])));
+    .flatMap((file) => [...readFileSync(new URL(file, ui), 'utf8').matchAll(/\bchoicesOf\('([^']+)'/g)].map((m) => m[1])));
   for (const path of paths) {
     assert.equal(fieldAt(path)?.type, 'option', path);
     assert.deepEqual(choicesOf(path).map((c) => c.value), [...fieldAt(path).options], path);

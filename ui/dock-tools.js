@@ -364,7 +364,7 @@ export const DOCK_TOOLS = {
   layers: [
     choice({
       id: 'seam', name: 'Seam',
-      options: [{ value: 'fixed', label: 'Fixed' }, { value: 'followTwist', label: 'Follows twist' }, { value: 'hidden', label: 'Hidden' }],
+      options: choicesOf('layers.seam.position', { fixed: 'Fixed' }),
       current: (s) => s.design.layers.seam.position,
       note: (s) => (s.design.layers.seam.position === 'hidden'
         ? 'In a Pattern’s quietest column, else the corner nearest the grip'

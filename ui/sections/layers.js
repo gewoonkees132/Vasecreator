@@ -6,10 +6,8 @@
 import { h, numberField, segmented } from '../controls.js';
 import { SEAM_STYLE_NOTES } from '../dock-tools.js';
 import { LIMITS } from '../../core/design.js';
-import { choicesOf } from '../../core/fields.js';
+import { choicesOf, fieldAt } from '../../core/fields.js';
 import { changeLayerHeight, seamStepDeg, wrapAngle } from '../pattern-actions.js';
-
-const SEAM_LABELS = { fixed: 'fixed angle', followTwist: 'follows twist', hidden: 'hidden' };
 
 function layerInfo(layers) {
   const ratio = layers.layerHeightMm / layers.beadWidthMm;
@@ -21,7 +19,7 @@ export default {
 
   summary(design) {
     const l = design.layers;
-    return `bead ${l.beadWidthMm} mm · layer ${l.layerHeightMm} mm · seam ${SEAM_LABELS[l.seam.position] ?? l.seam.position}`;
+    return `bead ${l.beadWidthMm} mm · layer ${l.layerHeightMm} mm · seam ${fieldAt('layers.seam.position').optionLabels[l.seam.position].toLowerCase()}`;
   },
 
   mount(el, ctx) {
