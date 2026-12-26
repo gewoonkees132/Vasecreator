@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { FIELDS, fieldAt, leafPaths, partOf } from '../core/fields.js';
+import { FIELDS, choicesOf, fieldAt, leafPaths, partOf } from '../core/fields.js';
 import { DESIGN_VERSION, INTERPS, LIMITS, SEAM_POSITIONS, SEAM_STYLES, normaliseDesign } from '../core/design.js';
 import { newPattern } from '../core/layer-pattern.js';
 import { FACETS_MAP } from '../core/morph.js';
@@ -45,6 +45,21 @@ test('every limit the controls read is one the core has', () => {
   }
   for (const axis of Object.keys(SIZE_AXES)) has(LIMITS, axis, 'chips.js');
   assert.ok(read > 50, `only ${read} limits found`);
+});
+// Most are asked for when a part mounts, where a path the catalogue doesn't have would leave the part empty.
+test('every choice the controls take from the catalogue is an option field, each value with its label', () => {
+  assert.deepEqual(choicesOf('form.plan.footprint'), [{ value: 'circle', label: 'Circle' }, { value: 'rectangle', label: 'Rectangle' }]);
+  // The phone has less room for a word.
+  assert.deepEqual(choicesOf('layers.seam.position', { fixed: 'Fixed' }).map((c) => c.label), ['Fixed', 'Follows twist', 'Hidden']);
+  const ui = new URL('../ui/', import.meta.url);
+  const paths = new Set(readdirSync(ui, { recursive: true }).filter((name) => name.endsWith('.js'))
+    .flatMap((file) => [...readFileSync(new URL(file, ui), 'utf8').matchAll(/\bchoicesOf\('([^']+)'/g)].map((m) => m[1])));
+  for (const path of paths) {
+    assert.equal(fieldAt(path)?.type, 'option', path);
+    assert.deepEqual(choicesOf(path).map((c) => c.value), [...fieldAt(path).options], path);
+    for (const c of choicesOf(path)) assert.ok(c.label, `${path} ${c.value}`);
+  }
+  assert.equal(paths.size, FIELDS.filter((f) => f.type === 'option').length, 'every option field has a control');
 });
 test('parts', () => {
   assert.equal(partOf('form.profile.knots'), 'shape');

@@ -7,17 +7,14 @@
 
 import { slider, numberField, segmented, h } from '../controls.js';
 import { LIMITS } from '../../core/design.js';
+import { choicesOf } from '../../core/fields.js';
 
-const TYPES = [
-  { value: 'smooth', interp: 'catmullRomCentripetal', label: 'Smooth', note: 'Flows through the points. Tension sets how round it is.' },
-  { value: 'gentle', interp: 'monotone', label: 'Gentle', note: 'Flows through the points without bulging past them.' },
-  { value: 'angular', interp: 'linear', label: 'Angular', note: 'Straight lines between the points, with rounded corners.' },
-];
-
-/** Smooth, Gentle or Angular for a profile. */
-export function curveType(profile) {
-  return TYPES.find((t) => t.interp === profile.interp)?.value ?? 'smooth';
-}
+const TYPES = choicesOf('form.profile.interp');
+const NOTES = {
+  catmullRomCentripetal: 'Flows through the points. Tension sets how round it is.',
+  monotone: 'Flows through the points without bulging past them.',
+  linear: 'Straight lines between the points, with rounded corners.',
+};
 
 export default {
   id: 'curve',
@@ -29,12 +26,9 @@ export default {
     const kind = segmented({
       label: 'Profile curve',
       hideLabel: true,
-      options: TYPES.map((t) => ({ value: t.value, label: t.label })),
-      value: curveType(p0),
-      onChange: (v) => {
-        const type = TYPES.find((t) => t.value === v);
-        store.apply(`${type.label} curve`, (d) => { d.form.profile.interp = type.interp; });
-      },
+      options: TYPES,
+      value: p0.interp,
+      onChange: (v) => store.apply(`${TYPES.find((t) => t.value === v).label} curve`, (d) => { d.form.profile.interp = v; }),
     });
     const note = h('p', { class: 'panel-note' });
     const tension = slider({
@@ -57,11 +51,10 @@ export default {
 
     const update = (state) => {
       const p = state.design.form.profile;
-      const type = curveType(p);
-      kind.set(type);
-      note.textContent = TYPES.find((t) => t.value === type).note;
-      tension.el.hidden = type !== 'smooth';
-      corner.el.hidden = type !== 'angular';
+      kind.set(p.interp);
+      note.textContent = NOTES[p.interp];
+      tension.el.hidden = p.interp !== 'catmullRomCentripetal';
+      corner.el.hidden = p.interp !== 'linear';
       tension.set(p.tension ?? 0.5);
       corner.set(p.cornerMm ?? 0);
       const own = p.knots.slice(1, -1).some((k) => Number.isFinite(k.corner));

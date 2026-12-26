@@ -5,6 +5,7 @@
 
 import { numberField, slider, segmented, h } from '../controls.js';
 import { LIMITS, setHeight, setWidth, setDepth, controlSize } from '../../core/design.js';
+import { choicesOf } from '../../core/fields.js';
 import { labelIcon } from '../press-label.js';
 
 const round1 = (v) => Math.round(v * 10) / 10;
@@ -39,7 +40,7 @@ export function footprintControls(store, opts = {}) {
   const footprint = segmented({
     label: 'Footprint',
     hideLabel: opts.hideLabel,
-    options: [{ value: 'circle', label: 'Circle' }, { value: 'rectangle', label: 'Rectangle' }],
+    options: choicesOf('form.plan.footprint'),
     value: store.state.design.form.plan.footprint,
     onChange: (v) => store.apply('Footprint', (d) => { d.form.plan.footprint = v; }),
   });
