@@ -304,6 +304,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   flex-direction: column;
   border-radius: var(--radius-card);
 }
+#panel > .steps { flex: 1 1 auto; }
 
 #chips {
   position: fixed;
