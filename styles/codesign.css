@@ -8,7 +8,6 @@
 :root {
   /* The colour of "made by an AI" (C96): the badge, the note's dot and the notice's title. */
   --ai: #7c5cff;
-  --ai-bg: rgba(124, 92, 255, .12);
 }
 
 /* ---------- The button ---------- */

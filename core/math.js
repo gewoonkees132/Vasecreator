@@ -90,11 +90,6 @@ export function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-/** @param {number} a @param {number} b @param {number} t @returns {number} */
-export function lerp(a, b, t) {
-  return a + (b - a) * t;
-}
-
 /**
  * Hermite step from 0 at e0 to 1 at e1. Works with e0 > e1 for a falling step.
  * @param {number} e0 @param {number} e1 @param {number} x @returns {number}

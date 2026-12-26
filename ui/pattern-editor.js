@@ -207,10 +207,9 @@ export function describeSelection(sel) {
 
 const svg = (body) => `<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
 // A 3 × 3 grid with some cells filled ([column, row] from the top left).
-const gridIcon = (cells, extra = '') => svg(
+const gridIcon = (cells) => svg(
   `${cells.map(([c, r]) => `<rect x="${3 + c * 14 / 3}" y="${3 + r * 14 / 3}" width="${14 / 3}" height="${14 / 3}" fill="currentColor" stroke="none" opacity=".85"/>`).join('')}`
-  + '<rect x="3" y="3" width="14" height="14" rx="1.5"/><path d="M7.67 3v14M12.33 3v14M3 7.67h14M3 12.33h14" stroke-width="1" opacity=".55"/>'
-  + extra,
+  + '<rect x="3" y="3" width="14" height="14" rx="1.5"/><path d="M7.67 3v14M12.33 3v14M3 7.67h14M3 12.33h14" stroke-width="1" opacity=".55"/>',
 );
 // A 4 × 4 preview of a quick fill (rows of 0/1 from the top).
 const fillIcon = (rows) => svg(

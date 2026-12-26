@@ -152,7 +152,7 @@ function aroundHole(t, endU) {
   const { holeR: R, inner, centre, step, out, pointStep } = t;
   if (!(R > 0)) return endU;
   // On a round floor the last lap is the hole's lap already.
-  const closingLap = polygon(t, inner, 24);
+  const closingLap = polygon(t, inner);
   let round = true;
   for (let i = 0; i < closingLap.M && round; i++) {
     round = Math.abs(hypot(closingLap.pts[2 * i], closingLap.pts[2 * i + 1]) - R) < 1e-6 * R;
@@ -170,7 +170,7 @@ function aroundHole(t, endU) {
   const lobes = [];
   const angleOf = (x, y) => datan2(y, x);
   for (let j = 0; j < deltas.length; j++) {
-    const { pts, M } = polygon(t, deltas[j], 24);
+    const { pts, M } = polygon(t, deltas[j]);
     const outside = (i) => hypot(pts[2 * i], pts[2 * i + 1]) > R;
     let start = -1;
     for (let i = 0; i < M; i++) if (!outside(i) && outside((i + 1) % M)) { start = i; break; }
@@ -244,8 +244,8 @@ function aroundHole(t, endU) {
 }
 
 // A closed curve as M points, point i at outline position uS + i / M.
-function polygon(t, delta, min) {
-  const even = Math.min(Math.max(Math.ceil(t.perimeter(delta) / t.pointStep), min), 2880);
+function polygon(t, delta) {
+  const even = Math.min(Math.max(Math.ceil(t.perimeter(delta) / t.pointStep), 24), 2880);
   const us = [];
   for (let i = 0; i < even; i++) us.push(i / even);
   // Sharp corners are points of their own, so the curve isn't cut short there.
@@ -307,7 +307,7 @@ function lap(out, poly, a) {
 function lines(t) {
   const { first, step, out, layer } = t;
   trace(t, 0, 1, () => first);
-  const outer = polygon(t, first + (0.5 - TIP_OVERLAP) * t.w, 24);
+  const outer = polygon(t, first + (0.5 - TIP_OVERLAP) * t.w);
   const hole = t.holeR > 0 ? circle(t) : null;
   const polys = hole ? [outer, hole] : [outer];
 

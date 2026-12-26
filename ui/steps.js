@@ -61,7 +61,6 @@ const CHEVRON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="tr
 // Prepare print as the Print step's one section; its four cards are the parts.
 const printSection = {
   id: 'print',
-  title: 'Print',
   summary: () => 'walls, printer, check and export',
   mount(el, ctx) {
     mountPrintPanel(el, ctx);

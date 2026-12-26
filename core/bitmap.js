@@ -62,10 +62,6 @@ export function cellIndex(grid, c, r) {
   return mod(r, grid.rows) * grid.columns + mod(c, grid.columns);
 }
 
-export function cellValue(grid, c, r) {
-  return grid.cells[cellIndex(grid, c, r)];
-}
-
 /** How many tile cells a diagonal visits before it closes: lcm(columns, rows). */
 export function diagonalLength(columns, rows) {
   return (columns / gcd(columns, rows)) * rows;

@@ -42,9 +42,8 @@ const FADE_WHERE = { fadesUp: 'At the top: ', fadesDown: 'At the bottom: ', midd
 const deepest = (d) => Math.floor(DEPTH_BEADS.max * d.layers.beadWidthMm * 100) / 100;
 const fmt = (v, decimals = 2) => String(Math.round(v * 10 ** decimals) / 10 ** decimals);
 
-const section = {
+export default {
   id: 'pattern',
-  title: 'Pattern',
 
   summary(design, ctx) {
     const p = design.pattern;
@@ -413,6 +412,3 @@ const section = {
     return { update };
   },
 };
-
-export default section;
-export const { id, title, summary, applies, mount } = section;

@@ -412,7 +412,7 @@ function blobs(x, v) {
  * @param {number} H
  * @param {{ around: number, rows: number, stagger: boolean, irregularity: number, seed: number,
  *   rimMm: number, softnessMm: number, blend: number }} o
- * @returns {{ at(z: number, u: number): number, facetAt(z: number, u: number): number, faces: number }}
+ * @returns {{ at(z: number, u: number): number, facetAt(z: number, u: number): number }}
  *   u is the share of a turn (θ = 2πu); facetAt gives the face whose plane is nearest, row · around + i
  */
 export function createFacets(radiusAt, H, o) {
@@ -489,7 +489,6 @@ export function createFacets(radiusAt, H, o) {
   }
 
   return {
-    faces: faces.length,
     at(z, u) {
       const zz = nearest(z, u);
       if (bestFace < 0) return 0;
@@ -617,7 +616,7 @@ export function createMorph(design, { images, perimeterMm }) {
     const { values, width, height } = sigmaMm >= SHARP_BELOW_MM
       ? softenedLevels(asset.rows, grid, sigmaMm / Math.max(widestRoundMm(design), 1e-6), sigmaMm / H)
       : { values: grid.values, width: grid.columns, height: grid.rows };
-    const sample = gridSampler(values, width, height, false);
+    const sample = gridSampler(values, width, height);
     return {
       amplitude, repeats: 1, featuresAround: Math.max(1, gridFeatures(values, width, height).around), missingImage: false,
       // Once round from u = 0, up from the foot (v 0) to the rim (v 1, the top row).
@@ -629,7 +628,7 @@ export function createMorph(design, { images, perimeterMm }) {
   if (!raster) return { amplitude: 0, repeats, featuresAround: 0, missingImage: String(morph.map).startsWith('img:'), at: () => 0 };
   const sigmaMm = morph.softnessMm / 2;
   const tileWidthMm = Math.max(perimeterMm / repeats, 1e-6);
-  const image = preparedRaster(raster, (sigmaMm * raster.width) / tileWidthMm, (sigmaMm * raster.height) / H, false);
+  const image = preparedRaster(raster, (sigmaMm * raster.width) / tileWidthMm, (sigmaMm * raster.height) / H);
   return {
     amplitude, repeats, featuresAround: Math.max(1, image.features.around), missingImage: false,
     at: (z, u) => amplitude * image.sample(repeats * u, z / H),

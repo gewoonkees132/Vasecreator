@@ -102,12 +102,11 @@ function newId() {
   return `s${Date.now().toString(36)}${idCounter.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
-function readLocal(name, fallback) {
+function readLocal(name) {
   try {
-    const raw = localStorage.getItem(name);
-    return raw == null ? fallback : JSON.parse(raw);
+    return JSON.parse(localStorage.getItem(name));
   } catch {
-    return fallback;
+    return null;
   }
 }
 
@@ -118,14 +117,13 @@ function writeLocal(name, value) {
 // A reload comes back to the step you were on; every step starts on its first
 // part, and on a phone its first dock tool (both last the session only).
 function defaultView() {
-  const saved = readLocal(LS_STEP, null);
+  const saved = readLocal(LS_STEP);
   const step = STEPS.includes(saved) ? saved : 'shape';
   return {
     step,
     parts: {},
     tools: {},
     mode: modeOf(step),
-    slot: 'a',
     selectedKnot: null,
     highlight: null,
     designsOpen: false,

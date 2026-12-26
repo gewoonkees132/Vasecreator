@@ -434,15 +434,14 @@ export function snapTo(v, min, max, snap, decimals) {
  * Same options as numberField, plus `snap`: dragging the thumb moves in steps
  * of `snap`, shown as tick marks under the track (when there are few enough
  * to read), and holding Shift drags in the finer `step`. Arrow keys and the
- * number field always use `step`. `fieldMin` and `fieldMax` let the number
- * field take values past the ends of the track: the thumb then rests at the
- * end. A value set() past the field's own ends shows as it is (a saved twist
- * of 400° on the ±180° Twist control, D119), with the thumb at the end.
+ * number field always use `step`. `fieldMax` lets the number field take values
+ * past the end of the track: the thumb then rests at the end. A value set()
+ * past the field's own ends shows as it is (a saved twist of 400° on the
+ * ±180° Twist control, D119), with the thumb at the end.
  * @param {object} o see numberField
  * @param {number} [o.snap] coarse step for dragging the thumb
- * @param {number} [o.fieldMin] the least the number field takes (default: min)
  * @param {number} [o.fieldMax] the most the number field takes (default: max)
- * @returns {{ el: HTMLElement, set(v: number): void, setInfo(text: string): void, setDisabled(d: boolean): void }}
+ * @returns {{ el: HTMLElement, set(v: number): void, setInfo(text: string): void, setLimits(limits: { min?: number, max?: number }): void }}
  */
 export function slider(o) {
   const step = o.step ?? 1;
@@ -476,7 +475,7 @@ export function slider(o) {
   const field = numberField({
     label: o.label,
     unit: o.unit,
-    min: o.fieldMin ?? o.min,
+    min: o.min,
     max: o.fieldMax ?? o.max,
     step,
     decimals,
@@ -569,10 +568,6 @@ export function slider(o) {
       infoEl.textContent = text || '';
       infoEl.hidden = !text;
     },
-    setDisabled(d) {
-      range.disabled = !!d;
-      field.setDisabled(d);
-    },
     /** New ends (a limit that follows the design, such as half a bead); the snap marks follow. */
     setLimits({ min = o.min, max = o.max } = {}) {
       if (min === o.min && max === o.max) return;
@@ -580,7 +575,7 @@ export function slider(o) {
       o.max = max;
       range.min = String(min);
       range.max = String(max);
-      field.setLimits({ min: o.fieldMin ?? min, max: o.fieldMax ?? max });
+      field.setLimits({ min, max: o.fieldMax ?? max });
       marks.splice(0, marks.length, ...snapMarks(min, max, o.snap, decimals));
       ticks?.replaceChildren(...marks.map((m) => el('option', { value: String(m) })));
       range.value = String(value);
@@ -593,7 +588,7 @@ export function slider(o) {
  * move the choice (and call onChange), Home/End jump to the ends.
  * @param {object} o
  * @param {string} o.label
- * @param {{ value: any, label: string, disabled?: boolean }[]} o.options
+ * @param {{ value: any, label: string }[]} o.options
  * @param {any} o.value
  * @param {(v: any) => void} [o.onChange]
  * @param {boolean} [o.hideLabel] keep the label for screen readers only
@@ -604,7 +599,7 @@ export function segmented(o) {
   const labelId = nextId('seg');
   const group = el('div', { class: 'seg-group', role: 'radiogroup', 'aria-labelledby': labelId });
   const buttons = o.options.map((opt) => {
-    const b = el('button', { type: 'button', class: 'seg-btn', role: 'radio', text: opt.label, disabled: !!opt.disabled });
+    const b = el('button', { type: 'button', class: 'seg-btn', role: 'radio', text: opt.label });
     b.dataset.value = String(opt.value);
     b.addEventListener('click', () => choose(opt.value, false));
     group.append(b);
@@ -636,14 +631,13 @@ export function segmented(o) {
     o.onChange?.(v);
   };
   group.addEventListener('keydown', (e) => {
-    const enabled = o.options.filter((opt) => !opt.disabled);
-    if (!enabled.length) return;
-    const i = Math.max(0, enabled.findIndex((opt) => opt.value === value));
+    const { options } = o;
+    const i = Math.max(0, options.findIndex((opt) => opt.value === value));
     let next = null;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = enabled[(i + 1) % enabled.length];
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = enabled[(i + enabled.length - 1) % enabled.length];
-    else if (e.key === 'Home') next = enabled[0];
-    else if (e.key === 'End') next = enabled[enabled.length - 1];
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = options[(i + 1) % options.length];
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = options[(i + options.length - 1) % options.length];
+    else if (e.key === 'Home') next = options[0];
+    else if (e.key === 'End') next = options[options.length - 1];
     if (!next) return;
     e.preventDefault();
     choose(next.value, true);

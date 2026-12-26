@@ -19,23 +19,8 @@ export function curveType(profile) {
   return TYPES.find((t) => t.interp === profile.interp)?.value ?? 'smooth';
 }
 
-const interior = (knots) => knots.slice(1, -1);
-
-const section = {
+export default {
   id: 'curve',
-  title: 'Profile curve',
-
-  summary(design) {
-    const p = design.form.profile;
-    const type = curveType(p);
-    if (type === 'angular') {
-      const own = interior(p.knots).some((k) => Number.isFinite(k.corner) && k.corner !== (p.cornerMm ?? 0));
-      return own ? 'angular · corners vary' : `angular · corners ${p.cornerMm ?? 0} mm`;
-    }
-    const sharp = interior(p.knots).filter((k) => k.sharp).length;
-    const extra = sharp ? ` · ${sharp} sharp point${sharp === 1 ? '' : 's'}` : '';
-    return type === 'gentle' ? `gentle${extra}` : `smooth · tension ${p.tension ?? 0.5}${extra}`;
-  },
 
   mount(el, ctx) {
     const { store } = ctx;
@@ -79,7 +64,7 @@ const section = {
       corner.el.hidden = type !== 'angular';
       tension.set(p.tension ?? 0.5);
       corner.set(p.cornerMm ?? 0);
-      const own = interior(p.knots).some((k) => Number.isFinite(k.corner));
+      const own = p.knots.slice(1, -1).some((k) => Number.isFinite(k.corner));
       corner.setInfo(own
         ? 'Some points have their own corner (Profile points). Changing this sets every corner.'
         : 'Every corner. Profile points can set one corner on its own.');
@@ -89,6 +74,3 @@ const section = {
     return { update };
   },
 };
-
-export default section;
-export const { id, title, summary, mount } = section;

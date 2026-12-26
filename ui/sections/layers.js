@@ -15,9 +15,8 @@ function layerInfo(layers) {
   return ratio < 0.3 || ratio > 0.65 ? 'Unusual for this bead (0.3–0.65 × bead width)' : '';
 }
 
-const section = {
+export default {
   id: 'layers',
-  title: 'Layers & seam',
 
   summary(design) {
     const l = design.layers;
@@ -90,6 +89,3 @@ const section = {
     return { update };
   },
 };
-
-export default section;
-export const { id, title, summary, mount } = section;

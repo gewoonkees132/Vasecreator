@@ -145,10 +145,9 @@ const MAX_DEPTH = 6;
  * at arrays (the points are one leaf), at each entry of assets and at six
  * keys deep (what lies deeper is one leaf, so hostile nesting is harmless).
  * @param {unknown} value
- * @param {string} [prefix]
  * @returns {string[]}
  */
-export function leafPaths(value, prefix = '') {
+export function leafPaths(value) {
   const out = [];
   const walk = (v, path, depth) => {
     if (depth >= MAX_DEPTH) out.push(path);
@@ -158,7 +157,7 @@ export function leafPaths(value, prefix = '') {
       for (const [k, child] of Object.entries(v)) walk(child, path ? `${path}.${k}` : k, depth + 1);
     } else out.push(path);
   };
-  walk(value, prefix, 0);
+  walk(value, '', 0);
   return out;
 }
 
