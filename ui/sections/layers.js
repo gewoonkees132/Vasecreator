@@ -4,8 +4,9 @@
 // main.js shows the seam marker while that step is open.
 
 import { h, numberField, segmented } from '../controls.js';
-import { SEAM_STYLE_NOTES, SEAM_STYLE_OPTIONS } from '../dock-tools.js';
+import { SEAM_STYLE_NOTES } from '../dock-tools.js';
 import { LIMITS } from '../../core/design.js';
+import { choicesOf } from '../../core/fields.js';
 import { changeLayerHeight, seamStepDeg, wrapAngle } from '../pattern-actions.js';
 
 const SEAM_LABELS = { fixed: 'fixed angle', followTwist: 'follows twist', hidden: 'hidden' };
@@ -48,7 +49,7 @@ export default {
     });
     const position = segmented({
       label: 'Seam position',
-      options: [{ value: 'fixed', label: 'Fixed angle' }, { value: 'followTwist', label: 'Follows twist' }, { value: 'hidden', label: 'Hidden' }],
+      options: choicesOf('layers.seam.position'),
       value: l0.seam.position,
       onChange: (v) => store.apply('Seam position', (d) => { d.layers.seam.position = v; }),
     });
@@ -62,7 +63,7 @@ export default {
     });
     // How the layers climb at the seam (D129).
     const style = segmented({
-      label: 'Seam style', options: SEAM_STYLE_OPTIONS, value: l0.seam.style,
+      label: 'Seam style', options: choicesOf('layers.seam.style'), value: l0.seam.style,
       onChange: (v) => store.apply('Seam style', (d) => { d.layers.seam.style = v; }),
     });
     const styleNote = h('p', { class: 'panel-note' });

@@ -12,6 +12,7 @@
 import { numberField, segmented, select, h } from './controls.js';
 import { defaultPrinter, normalisePrinter, PRINTER_LIMITS } from '../core/printer.js';
 import { LIMITS } from '../core/design.js';
+import { choicesOf } from '../core/fields.js';
 import { designFileBlob } from './design-file.js';
 
 const CHECK_DELAY = 300;
@@ -149,7 +150,7 @@ export function mountPrintPanel(el, ctx) {
   });
   const inner = segmented({
     label: 'Inner wall',
-    options: [{ value: 'smooth', label: 'Smooth' }, { value: 'followPattern', label: 'Follows pattern' }],
+    options: choicesOf('finish.innerWall'),
     value: d0.finish?.innerWall ?? 'smooth',
     onChange: (v) => store.apply('Inner wall', (d) => { d.finish.innerWall = v; }),
   });

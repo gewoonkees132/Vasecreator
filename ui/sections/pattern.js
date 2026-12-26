@@ -23,7 +23,8 @@ import { h, slider, numberField, segmented, toggle } from '../controls.js';
 import { DEPTH_BEADS, SPACING_BEADS } from '../../core/layer-pattern.js';
 import { FACETS_MAP } from '../../core/morph.js';
 import { LIMITS } from '../../core/design.js';
-import { BLEND_OPTIONS, SITS_OPTIONS, SITS_NOTES, depthLine } from '../dock-tools.js';
+import { choicesOf } from '../../core/fields.js';
+import { SITS_NOTES, depthLine } from '../dock-tools.js';
 import {
   findLayerEntry, layerMineEntries, rangeText, topLayer, pickLayerPattern, drawLayerEntry, readoutOf, densityText, softenText, slantText, wholeText, densityLimits, setDensityFace,
   openEditor, editableEntry, savableEntry, saveEntry, pickSavedPattern, shownKey, savedSpacingMm, drawsWith,
@@ -181,7 +182,7 @@ export default {
 
     // ---- Sits: the plain wall on the Pattern's middle, outside or inside (D78) ----
     const sits = segmented({
-      label: 'Sits', options: SITS_OPTIONS, value: 'centre',
+      label: 'Sits', options: choicesOf('pattern.sits'), value: 'centre',
       onChange: (v) => store.apply('Pattern sits', (d) => { if (d.pattern) d.pattern.sits = v; }),
     });
     const sitsNote = h('p', { class: 'panel-note' });
@@ -190,7 +191,7 @@ export default {
     // ---- Density: spacing in mm or points per layer (D40) ----
     const face = segmented({
       label: 'Density as',
-      options: [{ value: 'spacing', label: 'Spacing' }, { value: 'points', label: 'Points per layer' }],
+      options: choicesOf('pattern.density.by'),
       value: 'spacing',
       onChange: (by) => {
         const r = readoutOf(store.state.design, library);
@@ -247,7 +248,7 @@ export default {
 
     // ---- Fade ----
     const fade = segmented({
-      label: 'Fade', options: BLEND_OPTIONS, value: 'even',
+      label: 'Fade', options: choicesOf('pattern.fade.shape'), value: 'even',
       onChange: (v) => store.apply('Fade', (d) => { if (d.pattern) d.pattern.fade.shape = v; }),
     });
     const amount = slider({

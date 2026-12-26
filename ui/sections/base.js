@@ -5,13 +5,13 @@
 
 import { numberField, segmented, toggle, h } from '../controls.js';
 import { BASE_START_LAYERS, LIMITS } from '../../core/design.js';
+import { choicesOf } from '../../core/fields.js';
 import { setBase } from '../dock-tools.js';
 
-const INFILLS = [
-  { value: 'spiral', label: 'Spiral', note: 'In to the middle on one layer, back out to the seam on the next' },
-  { value: 'lines', label: 'Lines', note: 'Straight lines across the floor, turned 90° on every layer' },
-];
-const infillOf = (b) => INFILLS.find((i) => i.value === b.pattern) || INFILLS[0];
+const INFILL_NOTES = {
+  spiral: 'In to the middle on one layer, back out to the seam on the next',
+  lines: 'Straight lines across the floor, turned 90° on every layer',
+};
 
 export default {
   id: 'base',
@@ -20,7 +20,7 @@ export default {
     const b = design.base;
     if (!(b.layers > 0)) return 'no base';
     const hole = b.hole?.diameter > 0 ? `hole ${b.hole.diameter} mm` : 'no hole';
-    return `${b.layers} base layers · ${infillOf(b).label.toLowerCase()} · ${hole}`;
+    return `${b.layers} base layers · ${b.pattern} · ${hole}`;
   },
 
   /** Only the switch until there is a base; then the Hole too (C34, #13). */
@@ -45,11 +45,11 @@ export default {
     });
     const infill = segmented({
       label: 'Infill',
-      options: INFILLS.map(({ value, label }) => ({ value, label })),
-      value: infillOf(b0).value,
+      options: choicesOf('base.pattern'),
+      value: b0.pattern,
       onChange: (v) => store.apply('Infill', (d) => { d.base.pattern = v; }),
     });
-    const hint = h('p', { class: 'panel-note', text: infillOf(b0).note });
+    const hint = h('p', { class: 'panel-note', text: INFILL_NOTES[b0.pattern] });
     const hole = numberField({
       label: 'Hole', unit: 'mm', ...LIMITS.holeDiameter, decimals: 1,
       value: b0.hole?.diameter ?? 0, info: '',
@@ -70,8 +70,8 @@ export default {
       // Off, the base's own settings wait out of sight; they are kept for when it is turned on again.
       for (const e of [layers.el, infill.el, hint, hole.el]) e.hidden = !has;
       if (has) layers.set(b.layers);
-      infill.set(infillOf(b).value);
-      hint.textContent = infillOf(b).note;
+      infill.set(b.pattern);
+      hint.textContent = INFILL_NOTES[b.pattern];
       const dia = b.hole?.diameter ?? 0;
       hole.set(dia);
       // Design §9.4: under two bead widths the hole may close up (checked again in Prepare print).

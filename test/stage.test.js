@@ -8,6 +8,7 @@ import { normaliseDesign, cloneDesign, setHeight } from '../core/design.js';
 import { pxPerStep, dragPosition, snapToStep, wrapNear, wrap, typedValue, dragValue } from '../ui/dial.js';
 import { DOCK_TOOLS, toolsFor, currentTool, drawingInfo, chipValue, openGroup, depthLine, depthReach, forgetHeldBack } from '../ui/dock-tools.js';
 import { computePreview } from '../core/engine.js';
+import { FACETS_MAP } from '../core/morph.js';
 import { findLayerEntry, setLayerPattern, rangeText, readoutOf, slantText, slantAngle, layerStartMm, layerTopMm } from '../ui/pattern-actions.js';
 import { STEP_LIST, shapeOnly } from '../ui/steps.js';
 import { twistPastNote } from '../ui/sections/shape.js';
@@ -146,6 +147,36 @@ test('dock: every chip has a value to show, the Pattern\'s drawing chip its draw
       assert.ok(typeof value === 'string' && value.length > 0, `${step}.${t.id}: ${value}`);
     }
   }
+});
+
+test('dock: a choice takes every option it offers, and its chip says the one chosen', () => {
+  const d = normaliseDesign({ ...presets[0], form: { ...presets[0].form, morph: { map: FACETS_MAP } } });
+  setLayerPattern(d, findLayerEntry(library, 'lib:knit@1'));
+  const said = {};
+  for (const tools of Object.values(DOCK_TOOLS)) {
+    for (const t of tools.filter((x) => x.kind === 'options')) {
+      said[t.id] = t.options.map((o) => {
+        const made = cloneDesign(d);
+        t.choose(made, o.value);
+        const s = state(normaliseDesign(made));
+        assert.equal(t.current(s), o.value, `${t.id} ${o.value}`);
+        return t.value(s);
+      });
+    }
+  }
+  assert.deepEqual(said, {
+    footprint: ['Circle', 'Rectangle'],
+    curve: ['Smooth', 'Gentle', 'Angular'],
+    sits: ['Centred', 'Inset', 'Offset'],
+    fade: ['None', 'Fades up', 'Fades down', 'Middle', 'Diagonal'],
+    slantFacets: ['Even', 'Each facet'],
+    seam: ['Fixed', 'Follows twist', 'Hidden'],
+    style: ['Planar', 'Spiral ends'],
+    base: ['Off', 'On'],
+  });
+  // The step the history shows.
+  const curve = DOCK_TOOLS.shape.find((t) => t.id === 'curve');
+  assert.deepEqual(curve.options.map((o) => curve.label(o.value)), ['Smooth curve', 'Gentle curve', 'Angular curve']);
 });
 
 test('dock: every dial starts inside its own range on every preset', () => {

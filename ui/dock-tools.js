@@ -21,9 +21,8 @@
 
 import { BASE_START_LAYERS, LIMITS, setHeight, setWidth, setDepth } from '../core/design.js';
 import { DEPTH_BEADS } from '../core/layer-pattern.js';
-import { formatNumber } from '../core/fields.js';
+import { choicesOf, formatNumber } from '../core/fields.js';
 import { footprintAt, depthLocked, TWIST_SNAP, TWIST_TRACK } from './sections/shape.js';
-import { curveType } from './sections/curve.js';
 import morph from './sections/morph.js';
 import { findLayerEntry, readoutOf, densityText, softenText, slantText, densityLimits, seamStepDeg, wrapAngle, layerText, layerStartMm, layerTopMm, topLayer, changeLayerHeight } from './pattern-actions.js';
 import { FACETS_MAP } from '../core/morph.js';
@@ -39,23 +38,24 @@ const fmt = (v, decimals = 1) => {
 const twistHidden = (d) => d.form.plan.footprint === 'circle' && (d.form.plan.depthRatio ?? 1) === 1
   && !d.form.morph?.map && !d.pattern;
 
-const CURVE_NOTES = {
-  smooth: 'Flows through the points',
-  gentle: 'Never bulges past the points',
-  angular: 'Straight lines, rounded corners',
-};
-const CURVE_INTERP = { smooth: 'catmullRomCentripetal', gentle: 'monotone', angular: 'linear' };
+const labelIn = (options, value) => options.find((o) => o.value === value).label;
+// An options tool, whose chip shows the label of the one chosen.
+const choice = (tool) => ({ kind: 'options', value: (s) => labelIn(tool.options, tool.current(s)), ...tool });
 
-/** The Pattern's Fade words (D42, D54). */
+const CURVES = choicesOf('form.profile.interp');
+const CURVE_NOTES = {
+  catmullRomCentripetal: 'Flows through the points',
+  monotone: 'Never bulges past the points',
+  linear: 'Straight lines, rounded corners',
+};
+
 // Where the Pattern lies against the plain wall above and below it (D78).
-export const SITS_OPTIONS = [{ value: 'centre', label: 'Centred' }, { value: 'inset', label: 'Inset' }, { value: 'offset', label: 'Offset' }];
 export const SITS_NOTES = {
   centre: 'The Pattern goes in and out of the plain wall above and below it.',
   inset: 'The Pattern is cut into the wall: the plain wall lies on its outside.',
   offset: 'The Pattern stands out of the wall: the plain wall lies on its inside.',
 };
 // How the layers climb at the seam (D129): every layer level, or D113's climbing ends.
-export const SEAM_STYLE_OPTIONS = [{ value: 'planar', label: 'Planar' }, { value: 'spiralEnds', label: 'Spiral ends' }];
 export const SEAM_STYLE_NOTES = {
   planar: 'Every layer level, with a ramp at the seam',
   spiralEnds: 'The first layer grows and the top one thins',
@@ -85,11 +85,7 @@ export function depthLine(pattern, deepestMm) {
   return pattern.depthMm > 0 ? `${depthReach(pattern)} · Depth goes up to ${fmt(deepestMm, 2)} mm, ⅔ of a bead` : FLAT;
 }
 
-export const BLEND_OPTIONS = [
-  { value: 'even', label: 'Even' }, { value: 'fadesUp', label: 'Fades up' }, { value: 'fadesDown', label: 'Fades down' },
-  { value: 'middle', label: 'Middle' }, { value: 'diagonal', label: 'Diagonal' },
-];
-const blendLabel = (v) => BLEND_OPTIONS.find((o) => o.value === v)?.label ?? '';
+const FADES = choicesOf('pattern.fade.shape');
 // Where the amount shows most, for the notes.
 const BLEND_WHERE = { fadesUp: 'At the top: ', fadesDown: 'At the bottom: ', middle: 'Halfway up: ', diagonal: 'In the band: ' };
 
@@ -155,16 +151,15 @@ const PATTERN_TOOLS = [
     },
     set: (d, v) => { if (d.pattern) d.pattern.depthMm = Math.min(Math.max(0, v), deepest(d)); },
   },
-  {
-    id: 'sits', name: 'Sits', kind: 'options',
+  choice({
+    id: 'sits', name: 'Sits',
     applies: hasPattern,
-    options: SITS_OPTIONS,
+    options: choicesOf('pattern.sits'),
     current: (s) => pat(s).sits,
-    value: (s) => SITS_OPTIONS.find((o) => o.value === pat(s).sits)?.label ?? 'Centred',
     note: (s) => SITS_NOTES[pat(s).sits],
     choose: (d, v) => { if (d.pattern) d.pattern.sits = v; },
     label: () => 'Pattern sits',
-  },
+  }),
   {
     id: 'density', name: 'Density', kind: 'dial', face: true,
     applies: hasPattern,
@@ -221,19 +216,19 @@ const PATTERN_TOOLS = [
     }),
     set: (d, v) => { if (d.pattern) d.pattern.toLayer = Math.min(topLayer(d), Math.max(Math.round(v), d.pattern.fromLayer)); },
   },
-  {
-    id: 'fade', name: 'Fade', kind: 'options',
+  choice({
+    id: 'fade', name: 'Fade',
     applies: hasPattern,
-    options: BLEND_OPTIONS,
+    options: FADES,
     current: (s) => pat(s).fade.shape,
-    value: (s) => (pat(s).fade.shape === 'even' ? 'None' : blendLabel(pat(s).fade.shape)),
+    value: (s) => (pat(s).fade.shape === 'even' ? 'None' : labelIn(FADES, pat(s).fade.shape)),
     note: (s) => ({
       even: 'Even: the Pattern prints in full from From to To',
       diagonal: 'A band without the Pattern winds round the pot',
     })[pat(s).fade.shape] ?? 'Where the Pattern fades out, bottom to top',
     choose: (d, v) => { if (d.pattern) d.pattern.fade.shape = v; },
     label: () => 'Fade',
-  },
+  }),
   {
     id: 'fadeAmount', name: 'Amount', kind: 'dial',
     applies: (s) => hasPattern(s) && pat(s).fade.shape !== 'even',
@@ -265,16 +260,15 @@ const PATTERN_TOOLS = [
     }),
     set: (d, v) => { if (d.pattern) d.pattern.slant.degrees = slantDeg(v); },
   },
-  {
-    id: 'slantFacets', name: 'Slant on', kind: 'options',
+  choice({
+    id: 'slantFacets', name: 'Slant on',
     applies: (s) => hasPattern(s) && facetsOn(s),
     options: [{ value: 'even', label: 'Even' }, { value: 'facet', label: 'Each facet' }],
     current: (s) => (pat(s).slant.perFacet ? 'facet' : 'even'),
-    value: (s) => (pat(s).slant.perFacet ? 'Each facet' : 'Even'),
     note: (s) => (pat(s).slant.perFacet ? 'Each facet leans its own way, between Slant and To' : 'The whole Pattern leans the same way'),
     choose: (d, v) => { if (d.pattern) d.pattern.slant.perFacet = v === 'facet'; },
     label: () => 'Slant on',
-  },
+  }),
   {
     id: 'slantTo', name: 'Slant to', kind: 'dial',
     applies: (s) => hasPattern(s) && eachFacet(s),
@@ -325,13 +319,12 @@ export const DOCK_TOOLS = {
       },
       set: (d, v) => setDepth(d, v),
     },
-    {
-      id: 'footprint', name: 'Footprint', kind: 'options',
-      options: [{ value: 'circle', label: 'Circle' }, { value: 'rectangle', label: 'Rectangle' }],
+    choice({
+      id: 'footprint', name: 'Footprint',
+      options: choicesOf('form.plan.footprint'),
       current: (s) => s.design.form.plan.footprint,
-      value: (s) => (s.design.form.plan.footprint === 'rectangle' ? 'Rectangle' : 'Circle'),
       choose: (d, v) => { d.form.plan.footprint = v; },
-    },
+    }),
     {
       id: 'corners', name: 'Corners', kind: 'dial',
       applies: (s) => s.design.form.plan.footprint === 'rectangle',
@@ -355,32 +348,30 @@ export const DOCK_TOOLS = {
       }),
       set: (d, v) => { d.form.twist.degrees = Math.min(TWIST_TRACK, Math.max(-TWIST_TRACK, v)); },
     },
-    {
-      id: 'curve', name: 'Curve', kind: 'options',
-      options: [{ value: 'smooth', label: 'Smooth' }, { value: 'gentle', label: 'Gentle' }, { value: 'angular', label: 'Angular' }],
-      current: (s) => curveType(s.design.form.profile),
-      value: (s) => ({ smooth: 'Smooth', gentle: 'Gentle', angular: 'Angular' })[curveType(s.design.form.profile)],
-      note: (s) => CURVE_NOTES[curveType(s.design.form.profile)],
-      choose: (d, v) => { d.form.profile.interp = CURVE_INTERP[v]; },
-      label: (v) => `${({ smooth: 'Smooth', gentle: 'Gentle', angular: 'Angular' })[v]} curve`,
-    },
+    choice({
+      id: 'curve', name: 'Curve',
+      options: CURVES,
+      current: (s) => s.design.form.profile.interp,
+      note: (s) => CURVE_NOTES[s.design.form.profile.interp],
+      choose: (d, v) => { d.form.profile.interp = v; },
+      label: (v) => `${labelIn(CURVES, v)} curve`,
+    }),
     MORPH_TOOL,
   ],
 
   pattern: PATTERN_TOOLS,
 
   layers: [
-    {
-      id: 'seam', name: 'Seam', kind: 'options',
+    choice({
+      id: 'seam', name: 'Seam',
       options: [{ value: 'fixed', label: 'Fixed' }, { value: 'followTwist', label: 'Follows twist' }, { value: 'hidden', label: 'Hidden' }],
       current: (s) => s.design.layers.seam.position,
-      value: (s) => ({ fixed: 'Fixed', followTwist: 'Follows twist', hidden: 'Hidden' })[s.design.layers.seam.position],
       note: (s) => (s.design.layers.seam.position === 'hidden'
         ? 'In a Pattern’s quietest column, else the corner nearest the grip'
         : 'Drag the grip on the pot to move it'),
       choose: (d, v) => { d.layers.seam.position = v; },
       label: () => 'Seam position',
-    },
+    }),
     {
       id: 'angle', name: 'Angle', kind: 'dial',
       value: (s) => `${Math.round(s.design.layers.seam.angleDeg)}°`,
@@ -400,15 +391,14 @@ export const DOCK_TOOLS = {
       }),
       set: (d, v) => { d.layers.seam.rampPoints = Math.round(v); },
     },
-    {
-      id: 'style', name: 'Style', kind: 'options',
-      options: SEAM_STYLE_OPTIONS,
+    choice({
+      id: 'style', name: 'Style',
+      options: choicesOf('layers.seam.style'),
       current: (s) => s.design.layers.seam.style,
-      value: (s) => SEAM_STYLE_OPTIONS.find((o) => o.value === s.design.layers.seam.style).label,
       note: (s) => SEAM_STYLE_NOTES[s.design.layers.seam.style],
       choose: (d, v) => { d.layers.seam.style = v; },
       label: () => 'Seam style',
-    },
+    }),
     {
       id: 'bead', name: 'Bead', kind: 'dial',
       value: (s) => `${fmt(s.design.layers.beadWidthMm)} mm`,
@@ -428,15 +418,14 @@ export const DOCK_TOOLS = {
 
   base: [
     // A pot has no base until it is turned on (#13); the layers and the hole show once it is.
-    {
-      id: 'base', name: 'Base', kind: 'options',
+    choice({
+      id: 'base', name: 'Base',
       options: [{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }],
       current: (s) => (hasBase(s) ? 'on' : 'off'),
-      value: (s) => (hasBase(s) ? 'On' : 'Off'),
       note: (s) => (hasBase(s) ? 'The pot has a floor' : 'No base: the pot is open at the bottom'),
       choose: (d, v) => setBase(d, v === 'on'),
       label: (v) => (v === 'on' ? 'Base on' : 'Base off'),
-    },
+    }),
     {
       id: 'floor', name: 'Floor', kind: 'dial',
       applies: hasBase,

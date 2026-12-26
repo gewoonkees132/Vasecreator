@@ -1,6 +1,6 @@
 // The field catalogue: every field of a design with its name, part and unit.
-// One list that the JSON schema, the correction report and the change
-// descriptions of co-design are built from, so they cannot drift apart.
+// One list that the controls' choices, the JSON schema, the correction report
+// and the change descriptions of co-design are built from, so they cannot drift apart.
 // Pure data: it reads the core's own limits and option lists and copies none.
 
 import { DESIGN_VERSION, FOOTPRINTS, INNER_WALLS, INTERPS, SEAM_POSITIONS, SEAM_STYLES } from './design.js';
@@ -125,6 +125,12 @@ export const withUnit = (n, unit) => (unit === 'mm' || unit === '%' ? `${formatN
 /** The field at this exact path, else the 'points' or 'assets' field it lies in, else null. */
 export function fieldAt(path) {
   return BY_PATH.get(path) ?? OPEN.find((x) => path.startsWith(`${x.path}.`)) ?? null;
+}
+
+/** What an option field can be, as a control takes it: every value with its label. */
+export function choicesOf(path) {
+  const { options, optionLabels } = fieldAt(path);
+  return options.map((value) => ({ value, label: optionLabels[value] }));
 }
 
 /** The part a path belongs to; null for the design's own envelope and for a path nothing knows. */
