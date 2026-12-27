@@ -7,15 +7,12 @@
 // and re-projected after every render. Raw drag values go out; the caller
 // applies the editing rules (moveKnot) and calls update() again.
 
-import * as THREE from 'three';
+import { createFacingPlane, injectStyle, svgElement } from './overlay.js';
 
-const STYLE_ID = 'vc-profile-handles-style';
 const LONG_PRESS_MS = 500;
 const TAP_SLOP_PX = 6;
 const DRAG_SLOP_PX = 3;
-const SVG_NS = 'http://www.w3.org/2000/svg';
 
-// Injected once: the stylesheets belong to the UI, these rules only to this overlay.
 const CSS = `
 .vc-ph-root { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .vc-ph-root[hidden] { display: none; }
@@ -72,18 +69,15 @@ const CSS = `
  */
 export function createProfileHandles(renderer, overlayEl, callbacks = {}) {
   const { onDrag, onCommit, onAdd, onRemove, onSelect } = callbacks;
-  injectStyle();
+  injectStyle('vc-profile-handles-style', CSS);
   overlayEl.style.pointerEvents = 'none';
 
   const root = document.createElement('div');
   root.className = 'vc-ph-root';
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('class', 'vc-ph-svg');
+  const svg = svgElement('svg', 'vc-ph-svg');
   svg.setAttribute('aria-hidden', 'true');
-  const curve = document.createElementNS(SVG_NS, 'polyline');
-  curve.setAttribute('class', 'vc-ph-curve');
-  const hit = document.createElementNS(SVG_NS, 'polyline');
-  hit.setAttribute('class', 'vc-ph-hit');
+  const curve = svgElement('polyline', 'vc-ph-curve');
+  const hit = svgElement('polyline', 'vc-ph-hit');
   svg.append(curve, hit);
   const removeBtn = document.createElement('button');
   removeBtn.type = 'button';
@@ -102,57 +96,22 @@ export function createProfileHandles(renderer, overlayEl, callbacks = {}) {
   /** @type {HTMLElement[]} */
   const els = [];
 
-  // The facing plane, refreshed on every layout: s = screen-right direction
-  // in XY, n = horizontal plane normal.
-  const s = new THREE.Vector3(1, 0, 0);
-  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  const ray = new THREE.Ray();
-  const hitPoint = new THREE.Vector3();
-  const tmp = new THREE.Vector3();
-  const proj = { x: 0, y: 0, behind: false };
-  let offset = { x: 0, y: 0 };
-
-  function updatePlane() {
-    const cam = renderer.camera;
-    cam.updateMatrixWorld();
-    s.setFromMatrixColumn(cam.matrixWorld, 0);
-    s.z = 0;
-    if (s.lengthSq() < 1e-10) s.set(1, 0, 0);
-    s.normalize();
-    plane.normal.set(-s.y, s.x, 0);
-    plane.constant = 0;
-  }
-
-  /** (z, r) on the facing plane under a client position, or null. */
-  function profileAt(clientX, clientY) {
-    renderer.rayFromClient(clientX, clientY, ray);
-    if (!ray.intersectPlane(plane, hitPoint)) return null;
-    return { z: hitPoint.z, r: hitPoint.x * s.x + hitPoint.y * s.y };
-  }
-
-  function toScreen(r, z) {
-    renderer.worldToCanvas(tmp.set(s.x * r, s.y * r, z), proj);
-    return proj;
-  }
+  const facing = createFacingPlane(renderer, overlayEl);
 
   function layout() {
     if (!visible) return;
-    updatePlane();
-    const cr = renderer.canvas.getBoundingClientRect();
-    const or = overlayEl.getBoundingClientRect();
-    offset = { x: cr.left - or.left, y: cr.top - or.top };
+    facing.refresh();
     for (let i = 0; i < els.length; i++) {
-      const k = knots[i];
-      const p = toScreen(k.r, k.z);
+      const p = facing.place(knots[i].r, knots[i].z);
       els[i].hidden = p.behind;
-      els[i].style.transform = `translate(${(p.x + offset.x).toFixed(1)}px, ${(p.y + offset.y).toFixed(1)}px)`;
-      if (i === removeIndex) placeRemove(p.x + offset.x, p.y + offset.y);
+      els[i].style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
+      if (i === removeIndex) placeRemove(p.x, p.y);
     }
     let pts = '';
     if (line && line.length >= 4) {
       for (let i = 0; i + 1 < line.length; i += 2) {
-        const p = toScreen(line[i], line[i + 1]);
-        if (!p.behind) pts += `${(p.x + offset.x).toFixed(1)},${(p.y + offset.y).toFixed(1)} `;
+        const p = facing.place(line[i], line[i + 1]);
+        if (!p.behind) pts += `${p.x.toFixed(1)},${p.y.toFixed(1)} `;
       }
     }
     curve.setAttribute('points', pts);
@@ -207,8 +166,8 @@ export function createProfileHandles(renderer, overlayEl, callbacks = {}) {
       el.focus({ preventScroll: true });
       pointerFocus = false;
       onSelect?.(i);
-      updatePlane();
-      const at = profileAt(e.clientX, e.clientY);
+      facing.refresh();
+      const at = facing.at(e.clientX, e.clientY);
       const k = knots[i];
       drag = {
         id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, longPressed: false,
@@ -235,7 +194,7 @@ export function createProfileHandles(renderer, overlayEl, callbacks = {}) {
         clearTimeout(pressTimer);
         el.classList.add('is-dragging');
       }
-      const at = profileAt(e.clientX, e.clientY);
+      const at = facing.at(e.clientX, e.clientY);
       if (!at) return;
       const value = { z: at.z + drag.dz, r: at.r + drag.dr };
       const i = idx();
@@ -317,8 +276,8 @@ export function createProfileHandles(renderer, overlayEl, callbacks = {}) {
     const p = linePress;
     linePress = null;
     if (!p || p.id !== e.pointerId || Math.hypot(e.clientX - p.x, e.clientY - p.y) > TAP_SLOP_PX) return;
-    updatePlane();
-    const at = profileAt(e.clientX, e.clientY);
+    facing.refresh();
+    const at = facing.at(e.clientX, e.clientY);
     if (at) onAdd?.(at);
   });
 
@@ -381,14 +340,6 @@ export function createProfileHandles(renderer, overlayEl, callbacks = {}) {
       else layout();
     },
   };
-}
-
-function injectStyle() {
-  if (document.getElementById(STYLE_ID)) return;
-  const style = document.createElement('style');
-  style.id = STYLE_ID;
-  style.textContent = CSS;
-  document.head.append(style);
 }
 
 /** Whole millimetres where it's whole, else one decimal. */

@@ -104,7 +104,7 @@ Still open:
     wire.js                             a change as the fields it touched: the wire format of live co-design
     discovery.js discovery-pages.js     discovery (slice 4): the switch DISCOVERY_ON, the site's addresses, the registry entry, the card, the catalog, llms.txt; the three pages for people
     discovery-words.js                  the set-up lines the Co-design card and the page for people share
-  worker/ render/ store/                engine.worker.js client.js · beads.js handles.js gizmos.js · store.js db.js assets.js
+  worker/ render/ store/                engine.worker.js client.js · beads.js handles.js gizmos.js overlay.js · store.js db.js assets.js
                                         store/room-sync.js room-client.js   the app's side of a room and its socket (co-design)
   ui/                   controls.js steps.js swatch.js topbar.js chips.js size-fit.js history.js ask.js designs.js designs-tip.js print.js
                         pattern-editor.js (the 2D editor) press-label.js icons.js (icon buttons, D49) image-swatch.js design-file.js pattern-actions.js
@@ -299,8 +299,8 @@ export class BeadRenderer {
   fitCamera({ keepDirection = false } = {})  // only on load, double-click, opening a design and layout changes (D20)
   resize(), requestRender()                  // resize also runs from a ResizeObserver; renders coalesce to one frame
   onAfterRender(fn)                          // after each on-screen render, camera current
-  rayFromClient(clientX, clientY, out?): THREE.Ray
-  worldToCanvas(v, out?): { x, y, behind }   // CSS px from the canvas' top-left corner, camera of the last render
+  rayFromClient(clientX, clientY): THREE.Ray // reused by the next call
+  worldToCanvas(v): { x, y, behind }         // CSS px from the canvas' top-left corner, camera of the last render
   thumbnail(result = current, size = 192): Promise<Blob>   // white beads, fixed 3/4 view, transparent; drawn at 2× and averaged down
   get canvas, get camera, get controls, get scene
   get region                                 // the free region the pot is fitted in (the viewport, clamped to the canvas), CSS px
@@ -309,9 +309,11 @@ export class BeadRenderer {
 
 `render/handles.js`: `createProfileHandles(renderer, overlayEl, { onDrag(index, {z, r}), onCommit(), onAdd({z, r}), onRemove(index), onSelect(index) })` returns `{ update(design, profileLine), setSelected(index), setVisible(bool) }`. `setSelected(null)` or `setSelected(-1)` clears the selection. Raw values go out; the caller applies `moveKnot`, `insertKnot` or `deleteKnot` and calls `update()`.
 
-`render/gizmos.js` (stage M7, M8; pattern studio D41): `createGizmos(renderer, overlayEl, { onRange(target, which, zMm), onSeam(angleDeg), onCommit() })` returns `{ setMode('pattern' | 'seam' | null), update(design, result) }`. *detail* is a dark dashed bracket on the screen-left side of the wall, clear of the profile handles, from `form.detail.fromMm` to `toMm`; *pattern* is the same bracket in blue on the screen-right side for `design.pattern`'s range. Each has a *From* and a *To* handle dragged up and down on the facing plane (as the profile handles), and `onRange` says which range (`'detail'` or `'pattern'`). The offset clears the silhouette, the depths of the Detailed morph and the Pattern, and a morph. *seam* is a grip at the top of `result.seamLine`, dragged around the pot: the change in angle on the horizontal plane through the grip is added to the seam angle, so it works for every seam position. It fades when the seam is on the far side. Both are focusable sliders with arrow keys (1 mm or 1°, Shift 10 mm or 15°) and stay inside `renderer.region`. `main.js` shows *detail* in Shape once the Detailed morph has a swatch, *pattern* in Pattern once there is a Pattern and *seam* in Layers & seam, never in Print, and applies the values with `store.change` and one `store.commit` per drag.
+`render/gizmos.js` (stage M7, M8; pattern studio D41): `createGizmos(renderer, overlayEl, { onRange(target, which, wallLayer), onSeam(angleDeg), onCommit() })` returns `{ setMode('pattern' | 'seam' | null), update(design, result) }`. *pattern* is a blue dashed bracket on the screen-right side of the wall for `design.pattern`'s range. It has a *From* and a *To* handle dragged up and down on the facing plane (as the profile handles), and `onRange` gives the range (`'pattern'`), the end (`'from'` or `'to'`) and its wall layer. The offset clears the silhouette, the Pattern's depth and a morph. *seam* is a grip at the top of `result.seamLine`, dragged around the pot: the change in angle on the horizontal plane through the grip is added to the seam angle, so it works for every seam position. It fades when the seam is on the far side. Both are focusable sliders with arrow keys (a layer, with Shift 10; the seam 1°, or a point of a Pattern that prints where that is more and the seam isn't Hidden, with Shift further) and stay inside `renderer.region`. `main.js` shows *pattern* in Pattern once there is a Pattern and *seam* in Layers & seam, never in Print or while the 2D editor is open, and applies the values with `store.change` and one `store.commit` per drag.
 
-Handles sit in the vertical plane through the axis that faces the camera, on the screen-right side (C17). The module sets `overlayEl` to `pointer-events: none` itself, so the view still orbits; only the handles and the line's hit stroke take events. Handles are focusable DOM elements (44 px on touch), and the line is SVG, re-placed in `onAfterRender`. Input uses Pointer Events with capture. Tap the line to add a point. Delete, Backspace, right-click or a long-press offers Remove. Arrow keys nudge 1 mm (Shift: 10), with one commit per nudge.
+`render/overlay.js` holds what the two share: `createFacingPlane(renderer, overlayEl)`, the vertical plane through the axis that faces the camera, with the place in it under a pointer (`at`) and where a place in it or in space shows (`place`, `toScreen`); `svgElement(name, cls)`; and `injectStyle(id, css)` for a module's own rules.
+
+The profile's handles sit in the facing plane, on the screen-right side (C17). `handles.js` sets `overlayEl` to `pointer-events: none` itself, so the view still orbits; only the handles and the line's hit stroke take events. Handles are focusable DOM elements (44 px on touch), and the line is SVG, re-placed in `onAfterRender`. Input uses Pointer Events with capture. Tap the line to add a point. Delete, Backspace, right-click or a long-press offers Remove. Arrow keys nudge 1 mm (Shift: 10), with one commit per nudge.
 
 ## Store
 
