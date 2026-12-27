@@ -30,7 +30,7 @@
 // normalised design: knots sorted, a layer height apart, radii above the
 // minimum, every field present and in range.
 
-import { DENSITY_FACES, DEFAULT_POINTS, DEFAULT_SITS, DEPTH_BEADS, FADE_SHAPES, NO_SLANT, PATTERN_SITS, SPACING_BEADS, defaultPatternRange, defaultSpacingMm, layerCounts, layersOfRange, slantDegreesOfCells } from './layer-pattern.js';
+import { DENSITY_FACES, DEFAULT_POINTS, DEFAULT_SITS, DEPTH_BEADS, FADE_SHAPES, NO_SLANT, PATTERN_SITS, SPACING_BEADS, defaultPatternRange, defaultSpacingMm, layerCounts, layersOfRange, slantDegreesOfCells, topLayer } from './layer-pattern.js';
 
 export { layerCounts, layersOfRange };
 import { createProfile } from './profile.js';
@@ -346,11 +346,10 @@ function normaliseSlant(input, d, pattern) {
 // and gets the layers they printed on (#20); each end on its own, so a
 // change that names one layer keeps the other end as it was.
 function normaliseRange(input, d, fallback, old) {
-  const { wall } = layerCounts(d);
+  const top = topLayer(d);
   const was = old && (Number.isFinite(input.fromMm) || Number.isFinite(input.toMm))
     ? layersOfRange(d, Number.isFinite(input.fromMm) ? input.fromMm : 0, Number.isFinite(input.toMm) ? input.toMm : d.form.height)
     : fallback;
-  const top = Math.max(wall, 1);
   let fromLayer = Math.min(num(input.fromLayer, was.fromLayer, LIMITS.fromLayer, true), top);
   let toLayer = Math.min(num(input.toLayer, was.toLayer, LIMITS.toLayer, true), top);
   if (fromLayer > toLayer) [fromLayer, toLayer] = [toLayer, fromLayer];
@@ -561,7 +560,7 @@ export function designsEqual(a, b) {
 function clampRanges(d) {
   const range = d.pattern;
   if (!range) return;
-  const top = Math.max(layerCounts(d).wall, 1);
+  const top = topLayer(d);
   range.toLayer = Math.min(Math.max(range.toLayer, 1), top);
   range.fromLayer = Math.min(Math.max(range.fromLayer, 1), range.toLayer);
 }
@@ -676,6 +675,12 @@ export function setLayerHeight(d, mm, was = d) {
     d.pattern.toLayer = p.toLayer < wall ? nearest(base + p.toLayer) - now.base : now.wall;
   }
   clampRanges(d);
+}
+
+/** An angle wrapped into 0–360°, to the hundredth of a degree (a node's angle is seldom whole, #17). */
+export function wrapAngle(v) {
+  const a = Math.round((((v % 360) + 360) % 360) * 100) / 100;
+  return a >= 360 ? 0 : a;
 }
 
 /**

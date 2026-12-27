@@ -23,7 +23,7 @@ import { gridOf } from './bitmap.js';
 import { createProfile } from './profile.js';
 import { createPlan } from './plan.js';
 import { PI, TAU, datan2, radians } from './math.js';
-import { cameraOf, drawBeads, extentOf } from './shade.js';
+import { cameraOf, drawBeads, extentOf, isBead } from './shade.js';
 import { drawText, fillBox, line, newRgb, textWidth } from './pixels.js';
 
 /** @typedef {{ width: number, height: number, data: Uint8Array }} Gray one byte per pixel, 0 black … 255 white, rows top-down */
@@ -108,7 +108,6 @@ const MIN_LAYER_PX = 2.5;
 const STEP_PX = 1.5;
 const POINT_BUDGET = 120_000;
 
-const isBead = (k) => k >= KIND.outer && k <= KIND.connector;
 const gray = (v) => [v, v, v];
 const finite = (v, or) => (Number.isFinite(v) ? v : or);
 const positive = (v, or) => (Number.isFinite(v) && v > 0 ? v : or);

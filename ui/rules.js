@@ -3,6 +3,7 @@
 // (ui/chips.js). No DOM here, so the card's layout can be tested.
 
 import { LIMITS, leanLimitDeg } from '../core/design.js';
+import { roundTo } from './controls.js';
 
 /**
  * One rule per check that has a threshold, in the order the design checks
@@ -37,11 +38,6 @@ export const RULES = Object.freeze([
   },
 ]);
 
-const round = (v, decimals) => {
-  const f = 10 ** decimals;
-  return Math.round(v * f) / f;
-};
-
 /** The rule whose check gives this warning id, or undefined. */
 export function ruleFor(warningId) {
   return RULES.find((r) => r.warning === warningId);
@@ -50,7 +46,7 @@ export function ruleFor(warningId) {
 /** A field's { min, max, step } as shown (LIMITS times its scale). */
 export function ruleLimits(field) {
   const l = LIMITS[field.key];
-  return { min: round(l.min * field.scale, 6), max: round(l.max * field.scale, 6), step: round(l.step * field.scale, 6) };
+  return { min: roundTo(l.min * field.scale, 6), max: roundTo(l.max * field.scale, 6), step: roundTo(l.step * field.scale, 6) };
 }
 
 /** A field's line of help for this design. */
@@ -65,7 +61,7 @@ export function counted(warnings) {
 
 /** A rule's value as its field shows it. */
 export function shownRule(design, field) {
-  return round(design.rules[field.key] * field.scale, field.decimals);
+  return roundTo(design.rules[field.key] * field.scale, field.decimals);
 }
 
 /**
@@ -74,7 +70,7 @@ export function shownRule(design, field) {
  */
 export function setRule(draft, field, shown) {
   const l = LIMITS[field.key];
-  let v = round(shown / field.scale, 6);
+  let v = roundTo(shown / field.scale, 6);
   if (Number.isInteger(l.step) && Number.isInteger(l.min)) v = Math.round(v);
   draft.rules[field.key] = Math.min(Math.max(v, l.min), l.max);
 }

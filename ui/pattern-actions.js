@@ -15,9 +15,10 @@
 // go by content ids (core/bitmap.js drawingId), so a design's copy and its
 // saved entry are the same drawing by id.
 
+import { clamp } from '../core/math.js';
 import { makeBitmap } from '../core/patterns.js';
 import { setLayerHeight } from '../core/design.js';
-import { DEPTH_BEADS, MAX_NODES, NO_SLANT, SPACING_BEADS, defaultPatternRange, defaultSpacingMm, drawingDefaults, layerCounts, newPattern, patternReadout, slantDegreesOfCells } from '../core/layer-pattern.js';
+import { DEPTH_BEADS, MAX_NODES, NO_SLANT, SPACING_BEADS, defaultPatternRange, defaultSpacingMm, drawingDefaults, layerStartMm, layerTopMm, newPattern, patternReadout, slantDegreesOfCells, topLayer } from '../core/layer-pattern.js';
 import { formatNumber } from '../core/fields.js';
 import { drawingId } from '../core/bitmap.js';
 import { labelIcon } from './press-label.js';
@@ -150,31 +151,6 @@ export function seamStepDeg(design, library) {
   return Math.max(1, 360 / r.nodes);
 }
 
-/** An angle wrapped into 0–360°, to the hundredth of a degree (a node's angle is seldom whole, #17). */
-export function wrapAngle(v) {
-  const a = Math.round((((v % 360) + 360) % 360) * 100) / 100;
-  return a >= 360 ? 0 : a;
-}
-
-/**
- * Where a wall layer starts, its bottom, in mm from the bottom of the pot
- * (D125): what the Pattern's From shows beside its layer, where the blue
- * bracket starts.
- * @param {object} design @param {number} wallLayer from 1
- */
-export function layerStartMm(design, wallLayer) {
-  return (layerCounts(design).base + wallLayer - 1) * design.layers.layerHeightMm;
-}
-
-/**
- * Where a wall layer ends, its top, in mm from the bottom of the pot (#20):
- * what the Pattern's To shows beside its layer, where the bracket ends.
- * @param {object} design @param {number} wallLayer from 1
- */
-export function layerTopMm(design, wallLayer) {
-  return (layerCounts(design).base + wallLayer) * design.layers.layerHeightMm;
-}
-
 // The design a run of Layer height changes started from, by each design the run
 // made (#44). The store makes a new design for every change, so a design found
 // here is one nothing else has changed since.
@@ -217,12 +193,8 @@ export function rangeText(design) {
   return from === to ? `Wall layer ${from} ${of}, ${at}` : `Wall layers ${from} to ${to} ${of}, ${at}`;
 }
 
-/** The top wall layer, the most From and To can be (#20). */
-export function topLayer(design) {
-  return Math.max(layerCounts(design).wall, 1);
-}
-
-const mm1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
+/** Millimetres with one decimal, also when it is 0: 4.0. */
+export const mm1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
 /** A whole number with thousands separators: 20,160. */
 export const wholeText = (n) => Math.round(n).toLocaleString('en-US');
 /**
@@ -537,8 +509,6 @@ export function savableEntry(design, library) {
   const { columns, rows, cells } = e.recipe;
   return { kind: 'pattern', name: e.name, drawing: { kind: 'bitmap', columns, rows, cells }, settings: patternSettings(design.pattern) };
 }
-
-const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 
 /**
  * Applies a saved Pattern to a draft design (D48): its drawing, depth,

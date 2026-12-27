@@ -3,7 +3,7 @@
 // profile handles, and mounts the UI into the DOM regions of index.html
 // (ARCHITECTURE.md, "UI contracts").
 
-import { createStore } from './store/store.js';
+import { createStore, designKey } from './store/store.js';
 import { openDb } from './store/db.js';
 import { useDb, loadImage, imageHashes, onImageSaved } from './store/assets.js';
 import { normaliseDesign, moveKnot, insertKnot, deleteKnot } from './core/design.js';
@@ -54,13 +54,6 @@ function loadPrinter(saved) {
 
 // The bed the renderer outlines. The store's printer is always a normalised one.
 const bedOf = ({ machine }) => ({ widthMm: machine.bedWidthMm, depthMm: machine.bedDepthMm });
-
-// Same comparison as the store: meta (name, id) is not part of the design.
-function designKey(design) {
-  if (!design) return '';
-  const { meta, ...rest } = design;
-  return JSON.stringify(rest);
-}
 
 /**
  * The engine client, plus: before a design goes to the worker, every image it

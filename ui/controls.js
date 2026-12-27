@@ -78,7 +78,8 @@ export function parseNumber(text) {
   return Number(cleaned);
 }
 
-function roundTo(v, decimals) {
+/** v to so many decimals at most. */
+export function roundTo(v, decimals) {
   const f = 10 ** decimals;
   return Math.round(v * f) / f;
 }

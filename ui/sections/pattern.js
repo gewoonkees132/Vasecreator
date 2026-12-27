@@ -20,13 +20,13 @@
 // in a swatch is what prints.
 
 import { h, slider, numberField, segmented, toggle } from '../controls.js';
-import { SPACING_BEADS } from '../../core/layer-pattern.js';
+import { SPACING_BEADS, topLayer } from '../../core/layer-pattern.js';
 import { FACETS_MAP } from '../../core/morph.js';
 import { LIMITS } from '../../core/design.js';
-import { choicesOf } from '../../core/fields.js';
+import { choicesOf, formatNumber } from '../../core/fields.js';
 import { SITS_NOTES, deepest, depthLine, fadeText, slantDeg } from '../dock-tools.js';
 import {
-  findLayerEntry, layerMineEntries, rangeText, topLayer, pickLayerPattern, readoutOf, densityText, softenText, slantText, wholeText, densityLimits, setDensityFace,
+  findLayerEntry, layerMineEntries, rangeText, pickLayerPattern, readoutOf, densityText, softenText, slantText, wholeText, densityLimits, setDensityFace,
   openEditor, savableEntry, saveEntry, pickSavedPattern, drawsWith, syncEditTiles, syncPatternTiles, tilesKey,
 } from '../pattern-actions.js';
 import { deletePattern } from '../../store/assets.js';
@@ -36,7 +36,6 @@ import { ICONS } from '../icons.js';
 
 const PARTS = ['drawing', 'depth', 'density', 'range', 'fade', 'soften', 'slant'];
 const SLANT = LIMITS.slantDeg;
-const fmt = (v, decimals = 2) => String(Math.round(v * 10 ** decimals) / 10 ** decimals);
 
 export default {
   id: 'pattern',
@@ -45,7 +44,7 @@ export default {
     const p = design.pattern;
     if (!p) return 'none';
     const entry = findLayerEntry(ctx?.library, p.drawing, design.assets);
-    return `${entry?.name ?? 'drawing missing'} · ${fmt(p.depthMm)} mm deep`;
+    return `${entry?.name ?? 'drawing missing'} · ${formatNumber(p.depthMm)} mm deep`;
   },
 
   /** Only the drawings until there is a Pattern; then every part (C34). */

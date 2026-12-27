@@ -19,19 +19,16 @@
 // that has nothing to set yet, like a part that doesn't apply (C34).
 // No DOM here: the module is tested on real designs.
 
-import { BASE_START_LAYERS, LIMITS, setHeight, setWidth, setDepth } from '../core/design.js';
-import { DEPTH_BEADS } from '../core/layer-pattern.js';
+import { BASE_START_LAYERS, LIMITS, setHeight, setWidth, setDepth, wrapAngle } from '../core/design.js';
+import { DEPTH_BEADS, layerStartMm, layerTopMm, topLayer } from '../core/layer-pattern.js';
 import { choicesOf, formatNumber } from '../core/fields.js';
+import { roundTo } from './controls.js';
 import { footprintAt, depthLocked, twistHidden, TWIST_SNAP, TWIST_TRACK } from './sections/shape.js';
 import morph from './sections/morph.js';
-import { findLayerEntry, readoutOf, densityText, softenText, slantText, densityLimits, seamStepDeg, wrapAngle, layerText, layerStartMm, layerTopMm, topLayer, changeLayerHeight } from './pattern-actions.js';
+import { findLayerEntry, readoutOf, densityText, softenText, slantText, densityLimits, seamStepDeg, layerText, changeLayerHeight } from './pattern-actions.js';
 import { FACETS_MAP } from '../core/morph.js';
 
-const round1 = (v) => Math.round(v * 10) / 10;
-const fmt = (v, decimals = 1) => {
-  const f = 10 ** decimals;
-  return String(Math.round(v * f) / f + 0);
-};
+const fmt = (v, decimals = 1) => String(roundTo(v, decimals));
 
 const labelIn = (options, value) => options.find((o) => o.value === value).label;
 // An options tool, whose chip shows the label of the one chosen.
@@ -295,7 +292,7 @@ export const DOCK_TOOLS = {
     {
       id: 'width', name: 'Width', kind: 'dial',
       value: (s) => `${fmt(footprintAt(s.design).widthMm, 0)} mm`,
-      dial: (s) => ({ label: 'Width', unit: 'mm', ...LIMITS.width, step: 1, decimals: 1, value: round1(footprintAt(s.design).widthMm) }),
+      dial: (s) => ({ label: 'Width', unit: 'mm', ...LIMITS.width, step: 1, decimals: 1, value: roundTo(footprintAt(s.design).widthMm, 1) }),
       set: (d, v) => setWidth(d, v),
     },
     {
@@ -306,9 +303,9 @@ export const DOCK_TOOLS = {
         const ratio = LIMITS.depthRatio;
         const locked = depthLocked(s);
         return {
-          label: 'Depth', unit: 'mm', step: 1, decimals: 1, value: round1(fp.depthMm),
-          min: Math.max(LIMITS.depth.min, round1(fp.widthMm * ratio.min)),
-          max: Math.min(LIMITS.depth.max, round1(fp.widthMm * ratio.max)),
+          label: 'Depth', unit: 'mm', step: 1, decimals: 1, value: roundTo(fp.depthMm, 1),
+          min: Math.max(LIMITS.depth.min, roundTo(fp.widthMm * ratio.min, 1)),
+          max: Math.min(LIMITS.depth.max, roundTo(fp.widthMm * ratio.max, 1)),
           disabled: locked,
           note: locked ? 'Follows the width. Unlock to set it apart.' : '',
         };

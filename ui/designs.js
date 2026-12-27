@@ -10,8 +10,10 @@
 // keeps the step you're on.
 
 import { looksLikeDesign, normaliseDesign } from '../core/design.js';
-import { designFileBlob, takeFileImages, FILE_MAX_BYTES } from './design-file.js';
+import { designFileBlob, download, takeFileImages, FILE_MAX_BYTES } from './design-file.js';
 import { designLink } from '../store/link.js';
+import { localGet, localSet } from '../store/local.js';
+import { designKey } from '../store/store.js';
 import { shapeOnly } from './steps.js';
 import { labelIcon } from './press-label.js';
 import { createAsker } from './ask.js';
@@ -22,14 +24,6 @@ const FILE_SUFFIX = '.vasecreator.json';
 const NAME_MAX = 80;
 // A design file is a few KB plus its images (ui/design-file.js caps those at 8 MB).
 
-// Designs compare without meta, like the store does.
-function sameDesign(a, b) {
-  if (!a || !b) return false;
-  const { meta: _a, ...ra } = a;
-  const { meta: _b, ...rb } = b;
-  return JSON.stringify(ra) === JSON.stringify(rb);
-}
-
 function newTileId() {
   return `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -39,9 +33,6 @@ function fileName(name) {
     .replace(/^\.+/, '').slice(0, NAME_MAX) || 'design';
   return safe + FILE_SUFFIX;
 }
-
-function lsGet(name) { try { return localStorage.getItem(name); } catch { return null; } }
-function lsSet(name, v) { try { localStorage.setItem(name, v); } catch { /* storage off */ } }
 
 /**
  * Mounts the Designs screen in dialog#designs.
@@ -85,10 +76,10 @@ export function mountDesigns(dialog, ctx, { lastDesign = null } = {}) {
     el('p', { text: 'Browsers can clear saved designs. Download the ones you care about.' }),
     el('button', {
       type: 'button', class: 'btn btn-ghost', text: 'Got it',
-      onclick: () => { lsSet(LS_NOTE, '1'); note.hidden = true; },
+      onclick: () => { localSet(LS_NOTE, '1'); note.hidden = true; },
     }),
   ]);
-  note.hidden = lsGet(LS_NOTE) === '1';
+  note.hidden = localGet(LS_NOTE) === '1';
 
   // Saving from the top bar happens with the Designs screen closed, so the
   // confirmation shows as a short note under the top bar instead.
@@ -162,7 +153,7 @@ export function mountDesigns(dialog, ctx, { lastDesign = null } = {}) {
         name: 'Last design', sub: 'where you left off', extraClass: 'is-last',
         label: 'Open Last design, where you left off',
         onOpen: () => {
-          if (sameDesign(store.state.design, lastDesign.design)) { close(); return; }
+          if (designKey(store.state.design) === designKey(lastDesign.design)) { close(); return; }
           openDesign(lastDesign.design, 'Last design', lastDesign.savedId, { keepStep: true });
         },
       });
@@ -379,12 +370,7 @@ export function mountDesigns(dialog, ctx, { lastDesign = null } = {}) {
 
   async function downloadSaved(rec) {
     // The file carries the pixels of the images the design uses.
-    const url = URL.createObjectURL(await designFileBlob(rec.design));
-    const a = el('a', { href: url, download: fileName(rec.name) });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    download(await designFileBlob(rec.design), fileName(rec.name));
   }
 
   fileInput.addEventListener('change', async () => {
