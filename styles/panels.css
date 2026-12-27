@@ -1082,7 +1082,7 @@
   color: var(--c-text-2);
 }
 .dock-swatch-add svg { width: 26px; height: 26px; }
-.dock-swatch--action:hover .dock-swatch-add { border-color: var(--c-primary-light); color: var(--c-text); }
+.dock-swatch-action:hover .dock-swatch-add { border-color: var(--c-primary-light); color: var(--c-text); }
 
 /* ---- An open group in the tool row ---- */
 .dock-lead { flex: none; display: flex; align-items: center; gap: 6px; }

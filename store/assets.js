@@ -67,11 +67,6 @@ export async function loadImage(hash) {
   return raster;
 }
 
-/** The cached raster, without waiting (null until loaded or saved). */
-export function cachedImage(hash) {
-  return cache.get(hash) ?? null;
-}
-
 /** Called with the hash whenever an image is saved. */
 export function onImageSaved(fn) {
   imageListeners.add(fn);

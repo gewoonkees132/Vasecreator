@@ -32,7 +32,7 @@ import {
 import { deletePattern } from '../../store/assets.js';
 import { createSaveForm, createDeleteConfirm, savedWords, watchPatterns } from '../my-patterns.js';
 import { labelIcon } from '../press-label.js';
-import { ICONS } from '../icons.js';
+import { actionTile, swatchTile } from '../swatch.js';
 
 const PARTS = ['drawing', 'depth', 'density', 'range', 'fade', 'soften', 'slant'];
 const SLANT = LIMITS.slantDeg;
@@ -64,15 +64,11 @@ export default {
     const strip = h('div', { class: 'swatch-strip' }, [grid, mineLabel, mineGrid]);
     const about = h('p', { class: 'panel-note pattern-about' });
     const tile = (id, name, entry, onPick = () => pickLayerPattern(ctx, id)) => {
-      const canvas = entry
-        ? h('canvas', { class: 'swatch-canvas', width: 1, height: 1, 'aria-hidden': 'true' })
-        : h('span', { class: 'swatch-none', 'aria-hidden': 'true' });
-      const btn = h('button', { type: 'button', class: 'swatch', title: name, 'aria-pressed': 'false' }, [canvas, h('span', { class: 'swatch-name', text: name })]);
-      btn.addEventListener('click', () => {
+      const t = swatchTile(id, name, () => {
         say('');
         onPick();
       });
-      return { id, btn, el: btn, canvas, entry, drawn: '' };
+      return { ...t, el: t.btn, entry };
     };
     const tiles = (library.layerPatterns ?? []).map((p) => tile(p.id, p.name, p));
     tiles.push(tile(null, 'None', null));
@@ -82,22 +78,15 @@ export default {
 
     // Make your own (an empty grid) and Edit (the drawing on the pot), in the 2D editor (§3.8, D46).
     const editorMsg = h('p', { class: 'panel-note image-msg', role: 'alert', hidden: true });
-    const actionTile = (icon, name, label, mode) => {
-      const mark = h('span', { class: 'swatch-add', 'aria-hidden': 'true' });
-      mark.innerHTML = ICONS[icon];
-      const btn = labelIcon(h('button', { type: 'button', class: 'swatch swatch-action' }, [mark, h('span', { class: 'swatch-name', text: name })]), label);
-      btn.addEventListener('click', () => {
-        editorMsg.hidden = true;
-        openEditor(ctx, { mode, returnFocus: btn }).catch((err) => {
-          console.warn('Editor not loaded', err);
-          editorMsg.textContent = 'The editor didn’t load. Reload the page to try again.';
-          editorMsg.hidden = false;
-        });
+    const openInEditor = (mode, btn) => {
+      editorMsg.hidden = true;
+      openEditor(ctx, mode, btn, (text) => {
+        editorMsg.textContent = text;
+        editorMsg.hidden = false;
       });
-      return btn;
     };
-    const makeBtn = actionTile('make', 'Make', 'Make your own pattern', 'make');
-    const editBtn = actionTile('edit', 'Edit', 'Edit the pattern', 'edit');
+    const makeBtn = actionTile('make', 'Make', 'Make your own pattern', (btn) => openInEditor('make', btn));
+    const editBtn = actionTile('edit', 'Edit', 'Edit the pattern', (btn) => openInEditor('edit', btn));
 
     // ---- My patterns (D48): Save with a name, apply in one tap, × deletes ----
     let saved = [];
@@ -106,9 +95,11 @@ export default {
       mineMsg.textContent = text;
       mineMsg.hidden = !text;
     };
-    const saveMark = h('span', { class: 'swatch-add', 'aria-hidden': 'true' });
-    saveMark.innerHTML = ICONS.keep;
-    const saveBtn = labelIcon(h('button', { type: 'button', class: 'swatch swatch-action' }, [saveMark, h('span', { class: 'swatch-name', text: 'Save' })]), 'Save the pattern to My patterns');
+    const saveBtn = actionTile('keep', 'Save', 'Save the pattern to My patterns', () => {
+      confirm.close();
+      say('');
+      saveForm.open();
+    });
     const saveForm = createSaveForm({
       build: () => savableEntry(store.state.design, library),
       save: (entry, name, list) => saveEntry(ctx, entry, name, list),
@@ -116,11 +107,6 @@ export default {
         if (result) say(`${savedWords(result)}.`);
         if (saveBtn.isConnected && !saveBtn.hidden) saveBtn.focus({ preventScroll: true });
       },
-    });
-    saveBtn.addEventListener('click', () => {
-      confirm.close();
-      say('');
-      saveForm.open();
     });
     const confirm = createDeleteConfirm({
       onDelete: async ({ entry }) => {

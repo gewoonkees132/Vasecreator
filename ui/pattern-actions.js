@@ -25,7 +25,7 @@ import { labelIcon } from './press-label.js';
 import { drawBitmapSwatch } from './swatch.js';
 import { savePattern, SAVED_NAME } from '../store/assets.js';
 
-// The editor and the image decoder load on first use.
+// The editor loads on first use.
 const lazy = (path) => {
   let p = null;
   return () => (p ??= import(path).catch((err) => { p = null; throw err; }));
@@ -43,10 +43,15 @@ function dropUnusedDrawing(d, id) {
  * Opens the 2D editor (D45, D46) on the Pattern. `mode` 'make' starts an
  * empty grid; 'edit' the drawing the Pattern holds (editableEntry).
  * @param {object} ctx  main.js's ctx
- * @param {{ mode?: 'make' | 'edit', returnFocus?: HTMLElement | null }} [opts]
+ * @param {'make' | 'edit'} mode
+ * @param {HTMLElement} returnFocus  takes the focus again when the editor closes
+ * @param {(text: string) => void} say  shows that the editor didn't load
  */
-export function openEditor(ctx, opts = {}) {
-  return loadEditor().then((m) => m.openPatternEditor(ctx, opts));
+export function openEditor(ctx, mode, returnFocus, say) {
+  loadEditor().then((m) => m.openPatternEditor(ctx, { mode, returnFocus })).catch((err) => {
+    console.warn('Editor not loaded', err);
+    say('The editor didn’t load. Reload the page to try again.');
+  });
 }
 
 // ---------- The Pattern (the bead-scale bitmap, D35–D48) ----------

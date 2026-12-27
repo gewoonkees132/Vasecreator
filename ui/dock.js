@@ -17,9 +17,9 @@
 import { h, keepInView, tabKeys } from './controls.js';
 import { createDial } from './dial.js';
 import { labelIcon } from './press-label.js';
-import { ICONS } from './icons.js';
 import { toolsFor, currentTool, toolName, drawingInfo, chipValue, openGroup, forgetHeldBack } from './dock-tools.js';
 import { depthLock } from './sections/shape.js';
+import { actionTile, swatchTile } from './swatch.js';
 import {
   openEditor,
   pickLayerPattern, layerMineEntries, drawLayerEntry, readoutOf, setDensityFace, syncEditTiles, syncPatternTiles, tilesKey,
@@ -145,41 +145,11 @@ export function mountDock(el, ctx, frame) {
 
   // ---------- The carousel's tiles (M9) ----------
 
-  const swatchTile = (id, name, extraClass, onPick) => {
-    const canvas = h('canvas', { class: 'dock-swatch-canvas', width: 1, height: 1, 'aria-hidden': 'true' });
-    const btn = h('button', { type: 'button', class: `dock-swatch ${extraClass}`, title: name, 'aria-pressed': 'false' }, [
-      canvas, h('span', { class: 'dock-swatch-name', text: name }),
-    ]);
-    btn.addEventListener('click', onPick);
-    return { id, btn, canvas, drawn: '' };
-  };
-  const noneTile = (onPick) => {
-    const none = swatchTile(null, 'None', 'dock-swatch--none', onPick);
-    none.canvas.replaceWith(h('span', { class: 'dock-swatch-none', 'aria-hidden': 'true' }));
-    return none;
-  };
-  // A tile that does something rather than pick a swatch: an icon where the
-  // swatch would be, and a short name under it like every tile in the row.
-  const actionTile = (cls, icon, name, label, onClick) => {
-    const mark = h('span', { class: 'dock-swatch-add', 'aria-hidden': 'true' });
-    mark.innerHTML = ICONS[icon];
-    const btn = labelIcon(h('button', { type: 'button', class: `dock-swatch dock-swatch--action ${cls}` }, [
-      mark, h('span', { class: 'dock-swatch-name', text: name }),
-    ]), label);
-    btn.addEventListener('click', onClick);
-    return btn;
-  };
   // The 2D editor (D45, D46): Make starts an empty grid, Edit the drawing in use.
-  const edit = (mode, from) => {
-    openEditor(ctx, { mode, returnFocus: from }).catch((err) => {
-      console.warn('Editor not loaded', err);
-      say('The editor didn’t load. Reload the page to try again.');
-    });
-  };
-  const makeDrawingTile = actionTile('dock-swatch--make', 'make', 'Make', 'Make your own pattern', () => edit('make', makeDrawingTile));
-  const editDrawingTile = actionTile('dock-swatch--edit', 'edit', 'Edit', 'Edit the pattern', () => edit('edit', editDrawingTile));
+  const makeDrawingTile = actionTile('make', 'Make', 'Make your own pattern', (btn) => openEditor(ctx, 'make', btn, say), 'dock-swatch');
+  const editDrawingTile = actionTile('edit', 'Edit', 'Edit the pattern', (btn) => openEditor(ctx, 'edit', btn, say), 'dock-swatch');
   // Save to My patterns (D48): the name form takes the adjuster's place.
-  const saveDrawingTile = actionTile('dock-swatch--keep', 'keep', 'Save', 'Save the pattern to My patterns', startNaming);
+  const saveDrawingTile = actionTile('keep', 'Save', 'Save the pattern to My patterns', startNaming, 'dock-swatch');
 
   // ---------- The Pattern's carousel (§3.8): the starters, None, your own ----------
 
@@ -195,12 +165,12 @@ export function mountDock(el, ctx, frame) {
       drawingsKey = key;
       drawingTiles = [];
       for (const p of library.layerPatterns ?? []) {
-        drawingTiles.push({ ...swatchTile(p.id, p.name, '', () => pickLayerPattern(ctx, p.id)), entry: p });
+        drawingTiles.push({ ...swatchTile(p.id, p.name, () => pickLayerPattern(ctx, p.id), 'dock-swatch'), entry: p });
       }
-      drawingTiles.push(noneTile(() => pickLayerPattern(ctx, null)));
+      drawingTiles.push(swatchTile(null, 'None', () => pickLayerPattern(ctx, null), 'dock-swatch'));
       // A saved Pattern brings its depth, density, Fade and Soften (D48).
       const mineTiles = mine.map((e) => ({
-        ...swatchTile(e.id, e.name, 'dock-swatch--mine', () => (e.saved ? pickSavedPattern(ctx, e.saved) : pickLayerPattern(ctx, e.id))),
+        ...swatchTile(e.id, e.name, () => (e.saved ? pickSavedPattern(ctx, e.saved) : pickLayerPattern(ctx, e.id)), 'dock-swatch'),
         entry: e,
       }));
       if (mineTiles.length) mineTiles[0].btn.classList.add('is-first-mine');
