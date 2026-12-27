@@ -76,8 +76,9 @@ export function relativeTime(time, now = Date.now()) {
   return `${Math.round(h / 24)} d`;
 }
 
-/** What designs are compared by: all but meta, so renaming or saving is not a design change. */
+/** What designs are compared by: all but meta, so renaming or saving is not a design change. '' for no design. */
 export function designKey(design) {
+  if (!design) return '';
   const { meta, ...rest } = design;
   return JSON.stringify(rest);
 }
