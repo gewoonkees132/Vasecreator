@@ -13,9 +13,8 @@
 
 import * as THREE from 'three';
 import { layerCounts } from '../core/layer-pattern.js';
+import { createFacingPlane, injectStyle, svgElement } from './overlay.js';
 
-const STYLE_ID = 'vc-gizmos-style';
-const SVG_NS = 'http://www.w3.org/2000/svg';
 const GAP_MM = 6;
 
 const CSS = `
@@ -53,21 +52,18 @@ const ARROWS_H = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 5l3-2.
 /**
  * @param {import('./beads.js').BeadRenderer} renderer
  * @param {HTMLElement} overlayEl  the overlay over the canvas (shared with handles.js)
- * @param {{ onRange?(target: 'pattern', which: 'from' | 'to', zMm: number): void, onSeam?(angleDeg: number): void, onCommit?(): void }} callbacks
+ * @param {{ onRange?(target: 'pattern', which: 'from' | 'to', wallLayer: number): void, onSeam?(angleDeg: number): void, onCommit?(): void }} callbacks
  * @returns {{ setMode(mode: 'pattern' | 'seam' | null): void, update(design: object, result: object | null): void }}
  */
 export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } = {}) {
-  injectStyle();
+  injectStyle('vc-gizmos-style', CSS);
   const root = document.createElement('div');
   root.className = 'vc-gz-root';
   root.hidden = true;
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('class', 'vc-gz-svg');
+  const svg = svgElement('svg', 'vc-gz-svg');
   svg.setAttribute('aria-hidden', 'true');
-  const bracket = document.createElementNS(SVG_NS, 'polyline');
-  bracket.setAttribute('class', 'vc-gz-bracket');
-  const ticks = document.createElementNS(SVG_NS, 'path');
-  ticks.setAttribute('class', 'vc-gz-tick');
+  const bracket = svgElement('polyline', 'vc-gz-bracket');
+  const ticks = svgElement('path', 'vc-gz-tick');
   svg.append(bracket, ticks);
   root.append(svg);
   overlayEl.append(root);
@@ -80,14 +76,8 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
   // While a handle is dragged it follows the pointer until the caller's update lands.
   const live = { from: null, to: null, seam: null };
 
-  const s = new THREE.Vector3(1, 0, 0);
-  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const facing = createFacingPlane(renderer, overlayEl);
   const flat = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
-  const ray = new THREE.Ray();
-  const hit = new THREE.Vector3();
-  const tmp = new THREE.Vector3();
-  const proj = { x: 0, y: 0, behind: false };
-  let offset = { x: 0, y: 0 };
 
   // ---------- Handles ----------
 
@@ -111,36 +101,13 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
   }
   seamEl.setAttribute('aria-description', 'Arrow keys turn it by 1°, or a point inside a Pattern; with Shift further.');
 
-  function updatePlane() {
-    const cam = renderer.camera;
-    cam.updateMatrixWorld();
-    s.setFromMatrixColumn(cam.matrixWorld, 0);
-    s.z = 0;
-    if (s.lengthSq() < 1e-10) s.set(1, 0, 0);
-    s.normalize();
-    plane.normal.set(-s.y, s.x, 0);
-    plane.constant = 0;
-  }
-
-  /** z on the facing plane under a client position, or null. */
-  function zAt(clientX, clientY) {
-    renderer.rayFromClient(clientX, clientY, ray);
-    return ray.intersectPlane(plane, hit) ? hit.z : null;
-  }
-
   /** The angle (degrees) around the axis under a client position, on the plane at height z, or null. */
   function angleAt(clientX, clientY, z, reach) {
-    renderer.rayFromClient(clientX, clientY, ray);
     flat.constant = -z;
-    if (!ray.intersectPlane(flat, hit)) return null;
+    const hit = renderer.rayFromClient(clientX, clientY).intersectPlane(flat, new THREE.Vector3());
     // A grazing view hits the plane far away, where the angle jumps about.
-    if (Math.hypot(hit.x, hit.y) > reach) return null;
+    if (!hit || Math.hypot(hit.x, hit.y) > reach) return null;
     return THREE.MathUtils.radToDeg(Math.atan2(hit.y, hit.x));
-  }
-
-  function toScreen(x, y, z) {
-    renderer.worldToCanvas(tmp.set(x, y, z), proj);
-    return { x: proj.x + offset.x, y: proj.y + offset.y, behind: proj.behind };
   }
 
   // ---------- The pattern range ----------
@@ -167,9 +134,9 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
     const ratio = plan.depthRatio ?? 1;
     if (plan.footprint === 'rectangle') {
       // A twisted rectangle turns its corners towards you somewhere up the wall.
-      return design.form.twist?.degrees ? Math.hypot(1, ratio) : Math.abs(s.x) + ratio * Math.abs(s.y);
+      return design.form.twist?.degrees ? Math.hypot(1, ratio) : Math.abs(facing.side.x) + ratio * Math.abs(facing.side.y);
     }
-    return Math.hypot(s.x, ratio * s.y);
+    return Math.hypot(facing.side.x, ratio * facing.side.y);
   }
 
   const isRange = () => mode === 'pattern';
@@ -201,10 +168,7 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
       + (design.pattern?.depthMm ?? 0) + design.layers.beadWidthMm / 2 + GAP_MM;
     // On the screen-right side.
     const side = 1;
-    const at = (z) => {
-      const r = (radiusAt(z) * k + outward) * side;
-      return toScreen(s.x * r, s.y * r, z);
-    };
+    const at = (z) => facing.place((radiusAt(z) * k + outward) * side, z);
     let pts = '';
     const n = Math.max(2, Math.ceil((to - from) / 3));
     for (let i = 0; i <= n; i++) {
@@ -251,7 +215,7 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
   function layoutSeam() {
     const top = seamTop();
     if (!top) { seamEl.hidden = true; return; }
-    const p = toScreen(top.x, top.y, top.z);
+    const p = facing.toScreen(top.x, top.y, top.z);
     seamEl.hidden = p.behind;
     place(seamEl, p, 'above');
     // Facing away from the camera: on the far side of the pot.
@@ -274,8 +238,8 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
     let y = how === 'above' ? p.y - hgt - 8 : p.y - hgt / 2;
     const reg = renderer.region;
     if (reg) {
-      const left = reg.x + offset.x;
-      const top = reg.y + offset.y;
+      const left = reg.x + facing.offset.x;
+      const top = reg.y + facing.offset.y;
       x = Math.max(left, Math.min(x, left + reg.width - w));
       y = Math.max(top, Math.min(y, top + reg.height - hgt));
     }
@@ -291,10 +255,7 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
 
   function layout() {
     if (!mode || !design || !result) return;
-    updatePlane();
-    const cr = renderer.canvas.getBoundingClientRect();
-    const or = overlayEl.getBoundingClientRect();
-    offset = { x: cr.left - or.left, y: cr.top - or.top };
+    facing.refresh();
     if (isRange()) layoutRange();
     else if (mode === 'seam') layoutSeam();
   }
@@ -306,7 +267,7 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
     e.preventDefault();
     e.stopPropagation();
     el.focus({ preventScroll: true });
-    updatePlane();
+    facing.refresh();
     el.setPointerCapture(e.pointerId);
     renderer.controls.enabled = false;
     el.classList.add('is-dragging');
@@ -315,9 +276,9 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
       const reach = Math.max(50, (top?.r ?? 100) * 20);
       drag = { kind, el, id: e.pointerId, z: top?.z ?? 0, reach, start: angleAt(e.clientX, e.clientY, top?.z ?? 0, reach), angle: design.layers.seam.angleDeg, moved: false };
     } else {
-      const z = zAt(e.clientX, e.clientY);
+      const at = facing.at(e.clientX, e.clientY);
       const value = zOfLayer(kind, rangeValues()[kind]);
-      drag = { kind, el, id: e.pointerId, dz: z == null ? 0 : value - z, moved: false };
+      drag = { kind, el, id: e.pointerId, dz: at ? value - at.z : 0, moved: false };
     }
   }
 
@@ -351,9 +312,9 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
       live.seam = v;
       onSeam?.(v);
     } else {
-      const z = zAt(e.clientX, e.clientY);
-      if (z == null) return;
-      const v = layerOfZ(drag.kind, z + drag.dz);
+      const at = facing.at(e.clientX, e.clientY);
+      if (!at) return;
+      const v = layerOfZ(drag.kind, at.z + drag.dz);
       drag.moved = true;
       live[drag.kind] = clampRange(drag.kind, v);
       onRange?.(mode, drag.kind, live[drag.kind]);
@@ -440,12 +401,4 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
       show();
     },
   };
-}
-
-function injectStyle() {
-  if (document.getElementById(STYLE_ID)) return;
-  const style = document.createElement('style');
-  style.id = STYLE_ID;
-  style.textContent = CSS;
-  document.head.append(style);
 }

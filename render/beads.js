@@ -289,9 +289,9 @@ const FRAG_OCCLUSION = /* glsl */`
  * The bead renderer. One WebGL context, transparent background (the page's
  * CSS gradient shows through), z-up world in mm.
  *
- * Extensions beyond ARCHITECTURE.md, for render/handles.js and tests:
- * `canvas`, `onAfterRender(fn)`, `rayFromClient(x, y)`, `worldToCanvas(v)`
- * and `fitCamera({ keepDirection })`.
+ * Extensions beyond ARCHITECTURE.md, for the handles on the pot (overlay.js,
+ * handles.js, gizmos.js) and tests: `canvas`, `onAfterRender(fn)`,
+ * `rayFromClient(x, y)`, `worldToCanvas(v)` and `fitCamera({ keepDirection })`.
  */
 export class BeadRenderer {
   /**
@@ -573,34 +573,31 @@ export class BeadRenderer {
   }
 
   /**
-   * The world-space ray under a client (viewport) pointer position.
+   * The world-space ray under a client (viewport) pointer position. Reused by
+   * the next call.
    * @param {number} clientX
    * @param {number} clientY
-   * @param {THREE.Ray} [out]
    * @returns {THREE.Ray}
    */
-  rayFromClient(clientX, clientY, out = new THREE.Ray()) {
+  rayFromClient(clientX, clientY) {
     const rect = this._canvas.getBoundingClientRect();
     this._ndc.set(
       ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
       -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1);
     this._camera.updateMatrixWorld();
     this._raycaster.setFromCamera(this._ndc, this._camera);
-    return out.copy(this._raycaster.ray);
+    return this._raycaster.ray;
   }
 
   /**
    * Projects a world point to CSS px relative to the canvas' top-left corner.
    * Uses the camera as of the last render (call inside onAfterRender).
    * @param {THREE.Vector3} v
-   * @param {{ x: number, y: number, behind: boolean }} [out]
+   * @returns {{ x: number, y: number, behind: boolean }}
    */
-  worldToCanvas(v, out = { x: 0, y: 0, behind: false }) {
+  worldToCanvas(v) {
     const p = this._v.copy(v).project(this._camera);
-    out.x = (p.x + 1) * 0.5 * this._size.width;
-    out.y = (1 - p.y) * 0.5 * this._size.height;
-    out.behind = p.z > 1;
-    return out;
+    return { x: (p.x + 1) * 0.5 * this._size.width, y: (1 - p.y) * 0.5 * this._size.height, behind: p.z > 1 };
   }
 
   /**
