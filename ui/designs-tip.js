@@ -13,14 +13,12 @@
 // and then stays away in this browser. It never comes back on its own. It
 // hides in Print.
 
+import { localGet, localSet } from '../store/local.js';
 import { labelIcon } from './press-label.js';
 import { el } from './el.js';
 
 const LS_TIP = 'vc2.designsTip';
 const HINT_CLASS = 'designs-hinted';
-
-function lsGet(name) { try { return localStorage.getItem(name); } catch { return null; } }
-function lsSet(name, v) { try { localStorage.setItem(name, v); } catch { /* storage off */ } }
 
 /**
  * Mounts the tip into the step frame's tip slot (ui/steps.js `tipHost`), unless it was
@@ -30,7 +28,7 @@ function lsSet(name, v) { try { localStorage.setItem(name, v); } catch { /* stor
  */
 export function mountDesignsTip(host, ctx) {
   const { store } = ctx;
-  if (lsGet(LS_TIP) === 'done') return;
+  if (localGet(LS_TIP) === 'done') return;
 
   const tip = el('div', { class: 'designs-tip', role: 'note', 'aria-label': 'Tip' }, [
     el('p', { class: 'designs-tip-text' }, [
@@ -54,7 +52,7 @@ export function mountDesignsTip(host, ctx) {
   function done({ focus = false } = {}) {
     if (finished) return;
     finished = true;
-    lsSet(LS_TIP, 'done');
+    localSet(LS_TIP, 'done');
     const hadFocus = tip.contains(document.activeElement);
     tip.remove();
     root.classList.remove(HINT_CLASS);

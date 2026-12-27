@@ -3,6 +3,8 @@
 // pot; every message goes to the sync as it comes. The app works without it:
 // a socket that never opens only means co-design is not there.
 
+import { ENDED } from './room-sync.js';
+
 /** How long to wait before each new try; the last one repeats. */
 export const RECONNECT_MS = Object.freeze([1000, 2000, 5000, 10_000, 30_000]);
 
@@ -12,9 +14,6 @@ export const RECONNECT_MS = Object.freeze([1000, 2000, 5000, 10_000, 30_000]);
  * signal can keep a socket "open" for minutes.
  */
 export const PING_MS = 25_000;
-
-// After these the room has nothing more to say to this page, so it is not tried again.
-const ENDED = ['reload', 'gone', 'full'];
 
 /**
  * The room's address beside the app's own: `room/<room id>` as a socket.
@@ -123,7 +122,7 @@ export function connectRoom({ url, sync, hello, WebSocketImpl = WebSocket, setTi
     if (ws !== socket && ws !== null) return;
     socket = null;
     setState('offline');
-    if (closed || ENDED.includes(sync.status)) return;
+    if (closed || ENDED.includes(sync.status)) return; // an ended room is not tried again
     const wait = RECONNECT_MS[Math.min(tries, RECONNECT_MS.length - 1)];
     tries += 1;
     setTimer(open, wait);

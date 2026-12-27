@@ -43,8 +43,9 @@ import {
   doubleRows, quickFill, fillSize, lineCells, wrapCell, cellIndex, drawingId,
 } from '../core/bitmap.js';
 import { drawingDefaults, patternReadout } from '../core/layer-pattern.js';
+import { clamp } from '../core/math.js';
 import {
-  EDITOR_MAX, editorStart, writeEditorDrawing, editableEntry, readoutOf, savableEntry, entryNamed,
+  EDITOR_MAX, editorStart, writeEditorDrawing, editableEntry, readoutOf, savableEntry, entryNamed, mm1,
 } from './pattern-actions.js';
 
 const PHONE_QUERY = '(max-width: 760px)';
@@ -109,7 +110,6 @@ export function gridView(width, height, columns, rows, aspect, {
   };
 }
 
-const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 /** The most the grid zooms in, from its clickable size. */
 export const MAX_ZOOM = 4;
 
@@ -1052,8 +1052,6 @@ function createSession(ctx, mode, returnFocus) {
     g.strokeRect(snap(cb.x) + inset, snap(cb.y) + inset, Math.max(1, snap(cb.x + cw) - snap(cb.x) - 2 * inset), Math.max(1, snap(cb.y + ch) - snap(cb.y) - 2 * inset));
   }
 
-  const fmt = (v) => (Math.round(v * 10) / 10).toFixed(1);
-
   /** Everything but the grid: titles, which buttons are on, what Set and Invert act on. */
   function update() {
     if (closed) return;
@@ -1066,7 +1064,7 @@ function createSession(ctx, mode, returnFocus) {
     sizeText.textContent = `${C} × ${R}`;
     sizeText.setAttribute('aria-label', `${C} columns by ${R} rows`);
     const mm = cellMm();
-    sub.textContent = `Each row prints as one layer and each cell as one point, ${fmt(mm.w)} mm apart. ${start.name}.`;
+    sub.textContent = `Each row prints as one layer and each cell as one point, ${mm1(mm.w)} mm apart. ${start.name}.`;
     canvas.setAttribute('aria-label', `${title.textContent} grid, ${C} by ${R}. Arrow keys move, Space ${tool() === 'paint' ? 'draws' : 'selects'}.`);
 
     for (const [v, b] of stateBtns) b.setAttribute('aria-checked', String(v === paintState));

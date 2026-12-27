@@ -22,8 +22,8 @@ export const RESTING_RETRY_MS = 60_000;
 
 const PERSON = Object.freeze({ kind: 'person' });
 const GUEST = Object.freeze({ kind: 'guest' });
-// After these the room has nothing more to say to this page.
-const ENDED = ['reload', 'gone', 'full'];
+/** After these the room has nothing more to say to this page. */
+export const ENDED = ['reload', 'gone', 'full'];
 const CAUGHT_UP = 'Co-design: caught up';
 
 // Who made a step, as this browser shows it: any other browser is a guest (C52).

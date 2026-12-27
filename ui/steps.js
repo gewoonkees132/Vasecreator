@@ -24,6 +24,7 @@
 // A section can also say which of its parts apply right now (`applies`):
 // a part that doesn't apply isn't shown, on either layout.
 
+import { localGet, localSet } from '../store/local.js';
 import { h, keepInView, tabKeys } from './controls.js';
 import shape from './sections/shape.js';
 import curve from './sections/curve.js';
@@ -135,9 +136,6 @@ export function shapeOnly(design) {
 
 const tokens = (el) => (el.dataset.part || '').split(/\s+/).filter(Boolean);
 
-function lsGet(name) { try { return localStorage.getItem(name); } catch { return null; } }
-function lsSet(name, v) { try { localStorage.setItem(name, v); } catch { /* storage off */ } }
-
 /**
  * Mounts the step frame into the panel and keeps it in step with the store.
  * @param {HTMLElement} panel  aside#panel
@@ -147,8 +145,8 @@ function lsSet(name, v) { try { localStorage.setItem(name, v); } catch { /* stor
 export function mountSteps(panel, ctx) {
   const { store } = ctx;
   const phoneMedia = globalThis.matchMedia ? matchMedia(PHONE_QUERY) : { matches: false, addEventListener() {} };
-  let moreOpen = lsGet(LS_MORE) === '1';
-  let sheetOpen = lsGet(LS_SHEET) === 'open';
+  let moreOpen = localGet(LS_MORE) === '1';
+  let sheetOpen = localGet(LS_SHEET) === 'open';
 
   // ---- Step tabs: the desktop row and the phone bar are the same element ----
   const tabRow = h('div', { class: 'step-tabs', role: 'tablist', 'aria-label': 'Design steps' });
@@ -254,7 +252,7 @@ export function mountSteps(panel, ctx) {
       );
       moreToggle.addEventListener('click', () => {
         moreOpen = !moreOpen;
-        lsSet(LS_MORE, moreOpen ? '1' : '0');
+        localSet(LS_MORE, moreOpen ? '1' : '0');
         render(store.state);
       });
       moreBox = h('div', { class: 'more-shape' }, [moreToggle, fineBody]);
@@ -290,7 +288,7 @@ export function mountSteps(panel, ctx) {
     if (part) pickPart(store.state.view.step, part);
     if (sheetOpen !== open) {
       sheetOpen = open;
-      lsSet(LS_SHEET, open ? 'open' : 'closed');
+      localSet(LS_SHEET, open ? 'open' : 'closed');
       render(store.state);
     }
     if (!focus || layout !== 'phone') return;

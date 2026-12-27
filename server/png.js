@@ -1,5 +1,8 @@
 // A tiny 8-bit PNG writer, gray or colour. Web-standard APIs only, so it runs in a Worker and under node --test.
 
+// A picture goes to the AI as base64 (server/tools.js).
+export { toBase64 } from '../core/base64.js';
+
 // Built once: the CRC-32 lookup table.
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -87,11 +90,4 @@ export async function encodePng(picture) {
   let at = 0;
   for (const p of parts) { png.set(p, at); at += p.length; }
   return png;
-}
-
-export function toBase64(bytes) {
-  // In slices, so a large picture never spreads into one huge argument list.
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
 }

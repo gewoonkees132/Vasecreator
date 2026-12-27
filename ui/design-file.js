@@ -3,6 +3,7 @@
 // of every image it references, so a file opens the same on another device.
 // History steps and saved tiles never carry pixels; only files do.
 
+import { fromBase64, toBase64 } from '../core/base64.js';
 import { imageHashes, loadImage, saveImage } from '../store/assets.js';
 
 /** Image pixels a file may bring in, decoded (a raster is at most 512 × 512). */
@@ -11,19 +12,6 @@ export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 export const FILE_MAX_BYTES = 12 * 1024 * 1024;
 
 const HASH = /^[0-9a-f]{16}$/;
-
-function toBase64(bytes) {
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-}
-
-function fromBase64(text) {
-  const s = atob(text);
-  const out = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i += 1) out[i] = s.charCodeAt(i);
-  return out;
-}
 
 /**
  * The text of a design file: the design with the pixels of its referenced
@@ -44,6 +32,17 @@ export async function designFileText(design) {
 /** @returns {Promise<Blob>} application/json */
 export async function designFileBlob(design) {
   return new Blob([await designFileText(design)], { type: 'application/json' });
+}
+
+/** Downloads a file: a design, or what Print makes. */
+export function download(blob, fileName) {
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement('a'), { href: url, download: fileName, hidden: true });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  // Give the browser a moment to start the download before the URL goes.
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 /**

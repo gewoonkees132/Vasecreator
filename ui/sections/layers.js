@@ -5,9 +5,9 @@
 
 import { h, numberField, segmented } from '../controls.js';
 import { SEAM_STYLE_NOTES, layerNote } from '../dock-tools.js';
-import { LIMITS } from '../../core/design.js';
+import { LIMITS, wrapAngle } from '../../core/design.js';
 import { choicesOf, fieldAt } from '../../core/fields.js';
-import { changeLayerHeight, seamStepDeg, wrapAngle } from '../pattern-actions.js';
+import { changeLayerHeight, seamStepDeg } from '../pattern-actions.js';
 
 export default {
   id: 'layers',

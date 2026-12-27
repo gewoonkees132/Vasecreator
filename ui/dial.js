@@ -8,7 +8,7 @@
 // another value. onInput runs live during a gesture (the caller uses
 // store.change), onCommit once at its end (store.commit), like controls.js.
 
-import { h, parseNumber } from './controls.js';
+import { h, parseNumber, roundTo } from './controls.js';
 
 const MOMENTUM_MIN = 0.25;     // px/ms to start a flick
 const MOMENTUM_STOP = 0.02;    // px/ms where it ends
@@ -42,8 +42,7 @@ export function dragPosition(start, dx, px, step) {
 
 /** v on the grid of whole steps (from 0), rounded to `decimals`. */
 export function snapToStep(v, step, decimals = 6) {
-  const f = 10 ** decimals;
-  return Math.round(Math.round(v / step) * step * f) / f;
+  return roundTo(Math.round(v / step) * step, decimals);
 }
 
 /** The value ≡ v (mod period) nearest to `around`, so a wrapped dial never spins the long way. */
@@ -65,9 +64,7 @@ export const wrap = (v, period) => ((v % period) + period) % period;
 export function typedValue(text, edited, decimals) {
   if (!edited) return null;
   const parsed = parseNumber(text);
-  if (!Number.isFinite(parsed)) return null;
-  const f = 10 ** decimals;
-  return Math.round(parsed * f) / f;
+  return Number.isFinite(parsed) ? roundTo(parsed, decimals) : null;
 }
 
 /**
@@ -91,11 +88,7 @@ const decimalsOf = (x) => {
   return i < 0 ? 0 : s.length - i - 1;
 };
 
-function format(v, decimals) {
-  if (!Number.isFinite(v)) return '–';
-  const f = 10 ** decimals;
-  return String(Math.round(v * f) / f + 0);
-}
+const format = (v, decimals) => (Number.isFinite(v) ? String(roundTo(v, decimals)) : '–');
 
 /**
  * @param {object} o
@@ -147,9 +140,7 @@ export function createDial({ onInput, onCommit }) {
   // Where the ruler at position raw takes the value, or null (dragValue).
   const dragTo = (raw) => (period() ? snapToStep(raw, spec.step) : dragValue(value, raw, spec));
   const out = (v) => {
-    const d = spec.decimals ?? 0;
-    const f = 10 ** d;
-    const r = Math.round((period() ? wrap(v, period()) : v) * f) / f;
+    const r = roundTo(period() ? wrap(v, period()) : v, spec.decimals ?? 0);
     return period() ? wrap(r, period()) : r;
   };
 

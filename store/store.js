@@ -22,6 +22,7 @@
 // on it. A step of the person's never holds another hand's change (C70).
 
 import { mergeHistory, MAX_STEPS } from './db.js';
+import { localGet, localSet } from './local.js';
 import { changedParts, describeChange } from '../core/changes.js';
 import { applyFields, fieldsBetween } from '../core/wire.js';
 
@@ -75,9 +76,8 @@ export function relativeTime(time, now = Date.now()) {
   return `${Math.round(h / 24)} d`;
 }
 
-// Designs compare without meta: renaming or saving is not a design change.
-function key(design) {
-  if (!design) return '';
+/** What designs are compared by: all but meta, so renaming or saving is not a design change. */
+export function designKey(design) {
   const { meta, ...rest } = design;
   return JSON.stringify(rest);
 }
@@ -102,23 +102,11 @@ function newId() {
   return `s${Date.now().toString(36)}${idCounter.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
-function readLocal(name) {
-  try {
-    return JSON.parse(localStorage.getItem(name));
-  } catch {
-    return null;
-  }
-}
-
-function writeLocal(name, value) {
-  try { localStorage.setItem(name, JSON.stringify(value)); } catch { /* storage off */ }
-}
-
 // A reload comes back to the step you were on; every step starts on its first
 // part, and on a phone its first dock tool (both last the session only).
 function defaultView() {
-  const saved = readLocal(LS_STEP);
-  const step = STEPS.includes(saved) ? saved : 'shape';
+  const saved = localGet(LS_STEP);
+  const step = STEPS.find((id) => JSON.stringify(id) === saved) ?? 'shape';
   return {
     step,
     parts: {},
@@ -357,7 +345,7 @@ export function createStore({ design, history = null, printer = null, label = 'S
   }
 
   // The words of a step are a courtesy: when they cannot be made, the step still lands without them.
-  // They leave meta out, as key() does: a rename is no step here, so no step says one (#53).
+  // They leave meta out, as designKey() does: a rename is no step here, so no step says one (#53).
   function describe(from, design, corrections) {
     let parts = [];
     let lines = [];
@@ -463,7 +451,7 @@ export function createStore({ design, history = null, printer = null, label = 'S
       const stepLabel = gestureLabel || 'Change';
       settle();
       endGesture();
-      if (key(state.design) === key(steps[pointer].design)) return false;
+      if (designKey(state.design) === designKey(steps[pointer].design)) return false;
       pushStep(stepLabel, state.design);
       emit('history');
       return true;
@@ -496,7 +484,7 @@ export function createStore({ design, history = null, printer = null, label = 'S
       endGesture();
       // Step first, state after: a throw leaves the state as it was.
       const copy = structuredClone(design);
-      const same = key(design) === key(steps[pointer].design) && savedId === steps[pointer].savedId;
+      const same = designKey(design) === designKey(steps[pointer].design) && savedId === steps[pointer].savedId;
       if (!same) pushStep(stepLabel, design, savedId, { by, corrections });
       state.design = copy;
       state.savedId = savedId;
@@ -556,7 +544,7 @@ export function createStore({ design, history = null, printer = null, label = 'S
     outsideStep({ label: stepLabel, by, corrections = [], room = null }) {
       outsideWaiting = false;
       const settled = settledDesign();
-      if (key(settled) === key(steps[pointer].design)) return null;
+      if (designKey(settled) === designKey(steps[pointer].design)) return null;
       const step = pushStep(stepLabel, settled, state.savedId, { by: by ?? outsideBy ?? PERSON, corrections, room });
       emit('history', 'outside');
       return step;
@@ -654,7 +642,7 @@ export function createStore({ design, history = null, printer = null, label = 'S
       if (!step) return;
       if (gestureLabel) store.commit();
       settle();
-      if (key(step.design) === key(state.design) && step.savedId === state.savedId) return;
+      if (designKey(step.design) === designKey(state.design) && step.savedId === state.savedId) return;
       state.design = structuredClone(step.design);
       state.savedId = step.savedId;
       pushStep(`Restored: ${relativeTime(step.time)}`, step.design, step.savedId);
@@ -682,7 +670,7 @@ export function createStore({ design, history = null, printer = null, label = 'S
       if ('step' in rest && !STEPS.includes(rest.step)) delete rest.step;
       Object.assign(state.view, rest);
       state.view.mode = modeOf(state.view.step);
-      if ('step' in rest) writeLocal(LS_STEP, state.view.step);
+      if ('step' in rest) localSet(LS_STEP, JSON.stringify(state.view.step));
       emit('view');
     },
 

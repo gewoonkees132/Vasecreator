@@ -9,6 +9,7 @@
 // The app works exactly as before without it, and without a server (anti-goal):
 // a socket that does not open ends in "not available" and nothing else changes.
 
+import { toBase64Url } from '../core/base64.js';
 import { readLinkHash } from '../core/link.js';
 import { fieldsBetween } from '../core/wire.js';
 import { connectRoom, roomUrl } from '../store/room-client.js';
@@ -32,10 +33,7 @@ export const CONNECT_WAIT_MS = 8000;
 const HAND_RE = /^b:[A-Za-z0-9_-]{22}$/;
 
 /** 22 characters of base64url from 16 random bytes, as a room id and a hand are made (C48). */
-function randomId() {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
-}
+const randomId = () => toBase64Url(crypto.getRandomValues(new Uint8Array(16)));
 
 const isRoom = (id) => typeof id === 'string' && readLinkHash(`with=${id}`)?.room === id;
 

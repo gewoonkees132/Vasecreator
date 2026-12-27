@@ -13,7 +13,7 @@ import { numberField, segmented, select, h } from './controls.js';
 import { defaultPrinter, normalisePrinter, PRINTER_LIMITS } from '../core/printer.js';
 import { LIMITS } from '../core/design.js';
 import { choicesOf } from '../core/fields.js';
-import { designFileBlob } from './design-file.js';
+import { designFileBlob, download } from './design-file.js';
 
 const CHECK_DELAY = 300;
 
@@ -97,17 +97,6 @@ function printerSummary(printer) {
 function safeFileName(name) {
   const cleaned = String(name || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/\s+/g, ' ').trim().replace(/^\.+/, '');
   return cleaned.slice(0, 120) || 'design';
-}
-
-function download(blob, fileName) {
-  const url = URL.createObjectURL(blob);
-  const a = h('a', { href: url, download: fileName });
-  a.hidden = true;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  // Give the browser a moment to start the download before the URL goes.
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 const fmt = (v) => (Number.isFinite(v) ? String(Math.round(v)) : '–');

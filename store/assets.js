@@ -9,7 +9,7 @@
 // itself. openDb() falls back to memory without IndexedDB, so this does too.
 
 import { openDb } from './db.js';
-import { hashRaster } from '../core/raster.js';
+import { hashRaster, isRaster } from '../core/raster.js';
 import { validateRecipe } from '../core/patterns.js';
 import { LIMITS, isObject, num, pick } from '../core/design.js';
 import { DEFAULT_POINTS, DENSITY_FACES, FADE_SHAPES, PATTERN_SITS } from '../core/layer-pattern.js';
@@ -27,11 +27,6 @@ export function useDb(db) {
 const cache = new Map();   // hash → Raster
 
 const IMAGE_PREFIX = 'img:';
-
-function isRaster(r) {
-  return !!r && Number.isInteger(r.width) && Number.isInteger(r.height) && r.width > 0 && r.height > 0
-    && r.data instanceof Uint8Array && r.data.length === r.width * r.height;
-}
 
 const imageListeners = new Set();
 const patternListeners = new Set();

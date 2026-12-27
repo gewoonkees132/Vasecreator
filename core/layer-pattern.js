@@ -144,6 +144,30 @@ export function layerCounts(d) {
   return { layers, base, wall: layers - base };
 }
 
+/** The top wall layer, the most From and To can be (#20). */
+export function topLayer(design) {
+  return Math.max(layerCounts(design).wall, 1);
+}
+
+/**
+ * Where a wall layer starts, its bottom, in mm from the bottom of the pot
+ * (D125): what the Pattern's From shows beside its layer, where the blue
+ * bracket starts.
+ * @param {object} design @param {number} wallLayer from 1
+ */
+export function layerStartMm(design, wallLayer) {
+  return (layerCounts(design).base + wallLayer - 1) * design.layers.layerHeightMm;
+}
+
+/**
+ * Where a wall layer ends, its top, in mm from the bottom of the pot (#20):
+ * what the Pattern's To shows beside its layer, where the bracket ends.
+ * @param {object} design @param {number} wallLayer from 1
+ */
+export function layerTopMm(design, wallLayer) {
+  return (layerCounts(design).base + wallLayer) * design.layers.layerHeightMm;
+}
+
 /**
  * The wall layers a range in mm prints on, by the rule before version 7: a
  * layer is in it when its middle, (i + ½)·h, lies between From and To

@@ -33,7 +33,8 @@ const RINGS = new Map([[8, 0, 1], [4, 1, ROOT2]].map(([count, half, reach]) => {
   }];
 }));
 
-const isBead = (k) => k >= KIND.outer && k <= KIND.connector;
+/** Whether the move ending at a point of this kind lays clay. */
+export const isBead = (k) => k >= KIND.outer && k <= KIND.connector;
 
 /**
  * A camera looking at the pot's axis from `azimuthDeg` round (0 is +x, −90
