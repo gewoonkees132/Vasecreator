@@ -11,9 +11,8 @@ import { h, slider, numberField, toggle } from '../controls.js';
 import { LIMITS } from '../../core/design.js';
 import { MORPH_MAPS, MORPH_DEFAULTS as CORE_DEFAULTS, MORPH_START_STRENGTH_MM, evaluateMorphMap, newMorph, FACETS_MAP, FACETS_DEFAULTS, FACETS_MIN_AROUND, isOwnMap, levelValues, levelsFault } from '../../core/morph.js';
 import { fileProblem, importImage } from '../image-swatch.js';
-import { loadImage, cachedImage } from '../../store/assets.js';
-import { labelIcon } from '../press-label.js';
-import { ICONS } from '../icons.js';
+import { loadImage } from '../../store/assets.js';
+import { actionTile, swatchTile } from '../swatch.js';
 
 // The numbers a morph starts with (newMorph in core/morph.js): the core's
 // defaults at the start strength.
@@ -24,65 +23,42 @@ const SWATCH_PX = 52;
 
 const greyOf = (value) => Math.round(Math.max(0, Math.min(1, (value + 1) / 2)) * 255);
 
-/** One repeat of the map, from the core's own evaluator (x across, v up: the rim at the top). */
+/** Fills a tile with greys: greyAt(x, y) is the grey, 0 to 255, at x across and y down, each from 0 to just under 1. */
+function drawGreys(canvas, greyAt) {
+  const px = Math.round(SWATCH_PX * Math.min(2, globalThis.devicePixelRatio || 1));
+  canvas.width = px;
+  canvas.height = px;
+  const g = canvas.getContext('2d');
+  if (!g) return;
+  const img = g.createImageData(px, px);
+  for (let y = 0; y < px; y += 1) {
+    for (let x = 0; x < px; x += 1) {
+      const c = greyAt((x + 0.5) / px, (y + 0.5) / px);
+      img.data.set([c, c, c, 255], (y * px + x) * 4);
+    }
+  }
+  g.putImageData(img, 0, 0);
+}
+
+/** One repeat of a map of MORPH_MAPS, from the core's own evaluator, which gives −1 to 1: the rim at the top. */
 function drawMap(canvas, id) {
-  const px = Math.round(SWATCH_PX * Math.min(2, globalThis.devicePixelRatio || 1));
-  canvas.width = px;
-  canvas.height = px;
-  const g = canvas.getContext('2d');
-  if (!g) return;
-  const img = g.createImageData(px, px);
-  for (let y = 0; y < px; y += 1) {
-    const v = 1 - (y + 0.5) / px;
-    for (let x = 0; x < px; x += 1) {
-      let value = 0;
-      try { value = evaluateMorphMap(id, (x + 0.5) / px, v); } catch { value = 0; }
-      const c = greyOf(Number.isFinite(value) ? value : 0);
-      const i = (y * px + x) * 4;
-      img.data[i] = c; img.data[i + 1] = c; img.data[i + 2] = c; img.data[i + 3] = 255;
-    }
-  }
-  g.putImageData(img, 0, 0);
+  drawGreys(canvas, (x, y) => greyOf(evaluateMorphMap(id, x, 1 - y)));
 }
 
-/** An image map: its pixels scaled into the square. */
-function drawRaster(canvas, raster) {
-  const px = Math.round(SWATCH_PX * Math.min(2, globalThis.devicePixelRatio || 1));
-  canvas.width = px;
-  canvas.height = px;
-  const g = canvas.getContext('2d');
-  if (!g || !raster) return;
-  const img = g.createImageData(px, px);
-  for (let y = 0; y < px; y += 1) {
-    const sy = Math.min(raster.height - 1, Math.floor(((y + 0.5) / px) * raster.height));
-    for (let x = 0; x < px; x += 1) {
-      const sx = Math.min(raster.width - 1, Math.floor(((x + 0.5) / px) * raster.width));
-      const c = raster.data[sy * raster.width + sx];
-      const i = (y * px + x) * 4;
-      img.data[i] = c; img.data[i + 1] = c; img.data[i + 2] = c; img.data[i + 3] = 255;
-    }
-  }
-  g.putImageData(img, 0, 0);
+/** Fills a tile with equal blocks, the top row at the top: greyOfBlock(i) is the grey of block i. */
+function drawBlocks(canvas, columns, rows, greyOfBlock) {
+  drawGreys(canvas, (x, y) => greyOfBlock(Math.floor(y * rows) * columns + Math.floor(x * columns)));
 }
 
-/** A map of your own (D116): its levels as the pot takes them, top row at the top, one block per level. */
-function drawLevels(canvas, rows) {
-  const px = Math.round(SWATCH_PX * Math.min(2, globalThis.devicePixelRatio || 1));
-  canvas.width = px;
-  canvas.height = px;
-  const g = canvas.getContext('2d');
-  if (!g) return;
-  const { columns, rows: R, values } = levelValues(rows);
-  const img = g.createImageData(px, px);
-  for (let y = 0; y < px; y += 1) {
-    const r = Math.min(R - 1, Math.floor(((y + 0.5) / px) * R));
-    for (let x = 0; x < px; x += 1) {
-      const c = greyOf(values[r * columns + Math.min(columns - 1, Math.floor(((x + 0.5) / px) * columns))]);
-      const i = (y * px + x) * 4;
-      img.data[i] = c; img.data[i + 1] = c; img.data[i + 2] = c; img.data[i + 3] = 255;
-    }
-  }
-  g.putImageData(img, 0, 0);
+/** An image map: a block for each pixel. */
+function drawRaster(canvas, { width, height, data }) {
+  drawBlocks(canvas, width, height, (i) => data[i]);
+}
+
+/** A map of your own (D116): a block for each level, as the pot takes it. */
+function drawLevels(canvas, levels) {
+  const { columns, rows, values } = levelValues(levels);
+  drawBlocks(canvas, columns, rows, (i) => greyOf(values[i]));
 }
 
 // The maps of your own a design carries, readable ones only, in the order they were written.
@@ -121,18 +97,14 @@ export default {
     const grid = h('div', { class: 'swatch-grid', role: 'group', 'aria-label': 'Morph map' });
     const note = h('p', { class: 'field-info', role: 'status' });
     const tiles = [];
-    const addTile = (id, name, draw, before = null) => {
-      const canvas = id ? h('canvas', { class: 'swatch-canvas', width: 1, height: 1, 'aria-hidden': 'true' }) : h('span', { class: 'swatch-none', 'aria-hidden': 'true' });
-      const btn = h('button', { type: 'button', class: 'swatch', title: name, 'aria-pressed': 'false' }, [canvas, h('span', { class: 'swatch-name', text: name })]);
-      btn.addEventListener('click', () => pick(id, btn.title));
-      grid.insertBefore(btn, before);
-      const tile = { id, btn, canvas };
+    const addTile = (id, name, before = null) => {
+      const tile = swatchTile(id, name, () => pick(id, tile.btn.title));
+      grid.insertBefore(tile.btn, before);
       tiles.push(tile);
-      if (draw) draw(canvas);
       return tile;
     };
     addTile(null, 'None');
-    for (const m of MORPH_MAPS) addTile(m.id, m.name, (c) => drawMap(c, m.id));
+    for (const m of MORPH_MAPS) drawMap(addTile(m.id, m.name).canvas, m.id);
     // The design's own image map, shown while it is in use.
     const imageTile = addTile('img:', 'Image');
     imageTile.btn.hidden = true;
@@ -151,7 +123,7 @@ export default {
         const name = asset.name || 'My map';
         let tile = ownTiles.get(id);
         if (!tile) {
-          tile = addTile(id, name, null, imageTile.btn);
+          tile = addTile(id, name, imageTile.btn);
           ownTiles.set(id, tile);
         }
         tile.btn.title = name;
@@ -166,11 +138,7 @@ export default {
     let imageDrawn = '';
     const fileInput = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
     // + Image: the image icon where a map would be.
-    const addMark = h('span', { class: 'swatch-add', 'aria-hidden': 'true' });
-    addMark.innerHTML = ICONS.image;
-    const addBtn = labelIcon(h('button', { type: 'button', class: 'swatch swatch-action' }, [
-      addMark, h('span', { class: 'swatch-name', text: 'Image' }),
-    ]), 'Use your own image as the morph map');
+    const addBtn = actionTile('image', 'Image', 'Use your own image as the morph map', () => { note.textContent = ''; fileInput.click(); });
     grid.append(addBtn, fileInput);
 
     const pick = (id, name) => {
@@ -183,7 +151,6 @@ export default {
       });
     };
 
-    addBtn.addEventListener('click', () => { note.textContent = ''; fileInput.click(); });
     fileInput.addEventListener('change', async () => {
       const file = fileInput.files?.[0];
       fileInput.value = '';
@@ -268,9 +235,7 @@ export default {
         imageTile.btn.querySelector('.swatch-name').textContent = asset?.name || 'Image';
         if (imageDrawn !== hash) {
           imageDrawn = hash;
-          const r = cachedImage(hash);
-          if (r) drawRaster(imageTile.canvas, r);
-          else loadImage(hash).then((raster) => { if (raster && imageDrawn === hash) drawRaster(imageTile.canvas, raster); });
+          loadImage(hash).then((raster) => { if (raster && imageDrawn === hash) drawRaster(imageTile.canvas, raster); });
         }
       }
       settings.hidden = !m;

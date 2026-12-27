@@ -1,6 +1,40 @@
-// Pattern swatches: a drawing shown as it prints, crisp, one cell per point
-// around by one layer up (design §9.2), in the same whites and greys as the
-// bead preview (D21).
+// Swatches: the tiles of the panel and the phone's dock, and a Pattern drawing
+// shown as it prints, crisp, one cell per point around by one layer up
+// (design §9.2), in the same whites and greys as the bead preview (D21).
+
+import { h } from './controls.js';
+import { ICONS } from './icons.js';
+import { labelIcon } from './press-label.js';
+
+/**
+ * A tile that picks something: a canvas for its picture, or None's mark when
+ * there is no id, over its name.
+ * @param {string | null} id @param {string} name @param {() => void} onPick
+ * @param {'swatch' | 'dock-swatch'} [look]  a tile of the panel or of the dock
+ * @returns {{ id: string | null, btn: HTMLElement, canvas: HTMLElement, drawn: string }} drawn: what the canvas shows
+ */
+export function swatchTile(id, name, onPick, look = 'swatch') {
+  const canvas = id
+    ? h('canvas', { class: `${look}-canvas`, width: 1, height: 1, 'aria-hidden': 'true' })
+    : h('span', { class: `${look}-none`, 'aria-hidden': 'true' });
+  const btn = h('button', { type: 'button', class: look, title: name, 'aria-pressed': 'false' }, [canvas, h('span', { class: `${look}-name`, text: name })]);
+  btn.addEventListener('click', onPick);
+  return { id, btn, canvas, drawn: '' };
+}
+
+/**
+ * A tile that does something instead: an icon where the picture would be, over
+ * a short name like every tile in the row.
+ * @param {string} icon  of ICONS @param {string} name @param {string} label
+ * @param {(btn: HTMLElement) => void} onClick @param {'swatch' | 'dock-swatch'} [look]
+ */
+export function actionTile(icon, name, label, onClick, look = 'swatch') {
+  const mark = h('span', { class: `${look}-add`, 'aria-hidden': 'true' });
+  mark.innerHTML = ICONS[icon];
+  const btn = labelIcon(h('button', { type: 'button', class: `${look} ${look}-action` }, [mark, h('span', { class: `${look}-name`, text: name })]), label);
+  btn.addEventListener('click', () => onClick(btn));
+  return btn;
+}
 
 const cache = new Map();
 const CACHE_LIMIT = 200;
