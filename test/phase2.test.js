@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LIMITS, MAX_ASSETS, defaultDesign, designsEqual, normaliseDesign } from '../core/design.js';
+import { LIMITS, MAX_ASSETS, compactDesign, defaultDesign, normaliseDesign } from '../core/design.js';
 import { computePreview, computePrint, emitGcode } from '../core/engine.js';
 import { MORPH_MAPS, evaluateMorphMap } from '../core/morph.js';
 import { hashRaster, rasterFromRGBA } from '../core/raster.js';
@@ -81,7 +81,7 @@ test('normaliseDesign fills and clamps the morph', () => {
   const old = defaultDesign();
   delete old.assets;
   delete old.form.morph;
-  assert.ok(designsEqual(old, normaliseDesign(old)));
+  assert.deepEqual(compactDesign(normaliseDesign(old)), compactDesign(old));
 });
 
 test('a missing image prints plain, warns, and blocks export', () => {
@@ -221,6 +221,10 @@ test('a 170 mm pot with a 256² image morph previews quickly', () => {
   const images = new Map([[hash, raster]]);
   computePreview(d, { library, images }); // warm the prefilter cache and the JIT
   let best = Infinity;
-  for (let k = 0; k < 3; k++) best = Math.min(best, computePreview(d, { library, images }).computeMs);
+  for (let k = 0; k < 3; k++) {
+    const t0 = performance.now();
+    computePreview(d, { library, images });
+    best = Math.min(best, performance.now() - t0);
+  }
   assert.ok(best < 80, `preview took ${best.toFixed(1)} ms`);
 });

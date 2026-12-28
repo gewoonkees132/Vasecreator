@@ -16,11 +16,10 @@
 // saved entry are the same drawing by id.
 
 import { clamp } from '../core/math.js';
-import { makeBitmap } from '../core/patterns.js';
 import { setLayerHeight } from '../core/design.js';
 import { DEPTH_BEADS, MAX_NODES, NO_SLANT, SPACING_BEADS, defaultPatternRange, defaultSpacingMm, drawingDefaults, layerStartMm, layerTopMm, newPattern, patternReadout, slantDegreesOfCells, topLayer } from '../core/layer-pattern.js';
 import { formatNumber } from '../core/fields.js';
-import { drawingId } from '../core/bitmap.js';
+import { drawingId, emptyGrid, recipeOf } from '../core/bitmap.js';
 import { labelIcon } from './press-label.js';
 import { drawBitmapSwatch } from './swatch.js';
 import { savePattern, SAVED_NAME } from '../store/assets.js';
@@ -432,10 +431,7 @@ export function editableEntry(design, library) {
  */
 export function editorStart(design, library, mode) {
   const entry = mode === 'edit' ? editableEntry(design, library) : null;
-  if (!entry) {
-    const { columns, rows } = NEW_GRID;
-    return { name: SAVED_NAME, recipe: makeBitmap(columns, rows, new Int8Array(columns * rows)) };
-  }
+  if (!entry) return { name: SAVED_NAME, recipe: recipeOf(emptyGrid(NEW_GRID.columns, NEW_GRID.rows)) };
   const recipe = structuredClone(entry.recipe);
   delete recipe.edges;                                           // a Pattern is always crisp (D53)
   return { name: entry.own ? entry.name : copyName(entry.name), recipe };

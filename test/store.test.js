@@ -54,25 +54,23 @@ function channelPair() {
 test('mergeHistory: union by id, ordered by time, this tab first on a tie', () => {
   const stored = [{ id: 'a', time: 1 }, { id: 'b', time: 3 }, { id: 'c', time: 5 }];
   const local = [{ id: 'a', time: 1, mine: true }, { id: 'x', time: 3 }, { id: 'y', time: 6 }];
-  const { steps, dropped } = mergeHistory(stored, local);
+  const steps = mergeHistory(stored, local);
   assert.deepEqual(steps.map((s) => s.id), ['a', 'x', 'b', 'c', 'y']);
   assert.equal(steps[0].mine, true, 'the local copy wins');
-  assert.deepEqual(dropped, []);
 });
 
 test('mergeHistory: the cap drops the oldest, never a kept pointer', () => {
   const stored = Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, time: i }));
-  const { steps, dropped } = mergeHistory(stored, [], { cap: 3, keep: ['s0', 's2'] });
+  const steps = mergeHistory(stored, [], { cap: 3, keep: ['s0', 's2'] });
   assert.deepEqual(steps.map((s) => s.id), ['s0', 's2', 's5']);
-  assert.deepEqual(dropped, ['s1', 's3', 's4']);
   // More kept than the cap: all of them stay.
-  assert.equal(mergeHistory(stored, [], { cap: 2, keep: ['s0', 's1', 's2'] }).steps.length, 3);
+  assert.equal(mergeHistory(stored, [], { cap: 2, keep: ['s0', 's1', 's2'] }).length, 3);
 });
 
 test('mergeHistory: keeps each list in its own order and drops duplicate ids', () => {
   const local = [{ id: 'p', time: 10 }, { id: 'q', time: 5 }, { id: 'p', time: 10 }];
   const stored = [{ id: 'z', time: 7 }];
-  assert.deepEqual(mergeHistory(stored, local).steps.map((s) => s.id), ['z', 'p', 'q']);
+  assert.deepEqual(mergeHistory(stored, local).map((s) => s.id), ['z', 'p', 'q']);
 });
 
 test('planHistorySave: deletes what is not in the merged list, keeps another tab\'s pointer', () => {

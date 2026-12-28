@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultDesign, normaliseDesign, designsEqual } from '../core/design.js';
+import { defaultDesign, normaliseDesign } from '../core/design.js';
 import { HOLD_SLACK_MM, KIND, MAX_POINTS_PER_LAYER, MAX_PREVIEW_POINTS, buildToolpath } from '../core/toolpath.js';
 import { ISSUE, designChecks } from '../core/checks.js';
 import { normalisePrinter } from '../core/printer.js';
@@ -90,7 +90,7 @@ test('every starter starts two thirds of a bead deep (D61): fine on a straight w
     }
   }
   // defaultDesign() is the same pot.
-  assert.ok(designsEqual(normaliseDesign(defaultDesign()), { ...defaultPot(), meta: {} }));
+  assert.deepEqual({ ...normaliseDesign(defaultDesign()), meta: {} }, { ...defaultPot(), meta: {} });
 });
 
 // How far outside two bead widths the beads that carry layer i's row stay (D114): the

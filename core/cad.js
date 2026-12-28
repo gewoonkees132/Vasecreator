@@ -71,8 +71,7 @@ export function writeDxf(tp, { name = 'Vasecreator' } = {}) {
     + pair(10, '0.0') + pair(20, '0.0') + pair(30, '0.0') + pair(70, 8),
   );
 
-  const { path } = tp;
-  const n = tp.pointCount ?? path.length / 3;
+  const { path, pointCount: n } = tp;
   for (let start = 0; start < n; start += DXF_CHUNK) {
     let text = '';
     for (let i = start; i < Math.min(n, start + DXF_CHUNK); i++) {

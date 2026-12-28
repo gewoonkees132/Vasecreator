@@ -25,20 +25,20 @@ const INNER = 2;
 const mm = (z) => `${Math.round(z)}`;
 
 /**
- * Groups flagged layers into height ranges. Ranges closer than `gap` layers
- * merge, so one leaning band reads as one place.
+ * Groups flagged layers into height ranges. Ranges no more than two layers
+ * apart merge, so one leaning band reads as one place.
  * @param {Uint8Array} flagged per layer, 1 when the layer has a flagged bead
  * @param {Float64Array} tops each layer's top in mm, (i + 1)·h (the toolpath's
  *   layerTops, not layerZ: under the rim the path ends above the layer's top, D113)
  * @returns {{ from: number, to: number }[]} heights in mm
  */
-export function heightRanges(flagged, tops, gap = 2) {
+export function heightRanges(flagged, tops) {
   const ranges = [];
   let start = -1;
   let last = -1;
   for (let i = 0; i < flagged.length; i++) {
     if (!flagged[i]) continue;
-    if (start >= 0 && i - last <= gap) {
+    if (start >= 0 && i - last <= 2) {
       last = i;
       continue;
     }

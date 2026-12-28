@@ -98,7 +98,7 @@ test('monotone never overshoots its knots', () => {
 
 test('profileLine has a pair about every millimetre and one at every knot', () => {
   const profile = presets[0].form.profile;
-  const line = profileLine(profile);
+  const line = profileLine(createProfile(profile));
   assert.ok(line instanceof Float32Array);
   const zs = [];
   for (let i = 1; i < line.length; i += 2) zs.push(line[i]);

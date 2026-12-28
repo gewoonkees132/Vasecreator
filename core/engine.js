@@ -18,8 +18,6 @@ import { writeDxf, buildSolid, writeStl } from './cad.js';
 
 export { GcodeError } from './gcode.js';
 
-const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
-
 // The Pattern's density readout (D40): nodes per layer, the node spacing on
 // the narrowest and widest layer of its range, and whether the density was
 // clamped to the point cap. Null without a Pattern that prints.
@@ -38,7 +36,7 @@ function patternInfo(m) {
   };
 }
 
-function summarise(tp, design, warnings, started) {
+function summarise(tp, design, warnings) {
   const { path, pointCount } = tp;
   const w = design.layers.beadWidthMm;
   const min = [Infinity, Infinity, Infinity];
@@ -71,7 +69,6 @@ function summarise(tp, design, warnings, started) {
     seamLine: tp.seamLine,
     pattern: patternInfo(tp.model),
     pointCount,
-    computeMs: now() - started,
   };
 }
 
@@ -82,13 +79,12 @@ function summarise(tp, design, warnings, started) {
  *   images: Rasters by hash, for 'img:' patterns and morph maps
  * @returns {object} PreviewResult (ARCHITECTURE.md)
  */
-export function computePreview(design, { library, printer, images } = {}) {
-  const started = now();
+export function computePreview(design, { library, printer, images }) {
   const d = normaliseDesign(design);
   const p = normalisePrinter(printer);
   const tp = buildToolpath(d, library, { walls: 1, maxPoints: MAX_PREVIEW_POINTS, images });
   const warnings = designChecks(tp, d, p);
-  return summarise(tp, d, warnings, started);
+  return summarise(tp, d, warnings);
 }
 
 /**
@@ -99,8 +95,7 @@ export function computePreview(design, { library, printer, images } = {}) {
  * @param {object} design
  * @param {{ library: { patterns: object[] }, printer?: object, images?: Map<string, object> }} options
  */
-export function computePrint(design, { library, printer, images } = {}) {
-  const started = now();
+export function computePrint(design, { library, printer, images }) {
   const d = normaliseDesign(design);
   const p = normalisePrinter(printer);
   const tp = buildToolpath(d, library, { walls: d.finish.walls, images });
@@ -108,7 +103,7 @@ export function computePrint(design, { library, printer, images } = {}) {
   const skirt = buildSkirt(tp.model, p);
   const refills = planRefills(tp, d, p, skirt);
   const { checks, canExport } = printChecks(tp, d, p, { skirt, refills, designWarnings: warnings });
-  const result = summarise(tp, d, warnings, started);
+  const result = summarise(tp, d, warnings);
   return { ...result, checks, canExport, toolpath: { tp, skirt, refills } };
 }
 
@@ -121,7 +116,7 @@ export function computePrint(design, { library, printer, images } = {}) {
  * @returns {string[]}
  * @throws {GcodeError} on a V16 sanity failure
  */
-export function emitGcode(design, printResult, printer, { library, images, onProgress } = {}) {
+export function emitGcode(design, printResult, printer, { library, images, onProgress }) {
   const d = normaliseDesign(design);
   const p = normalisePrinter(printer);
   const print = printResult?.toolpath ? printResult : computePrint(d, { library, printer: p, images });
@@ -145,7 +140,7 @@ export const CAD_FORMATS = Object.freeze({
  * @param {{ library: { patterns: object[] }, images?: Map<string, object> }} options
  * @returns {{ chunks: (string | ArrayBuffer)[], type: string, extension: string }}
  */
-export function exportCad(design, format, { library, images } = {}) {
+export function exportCad(design, format, { library, images }) {
   const d = normaliseDesign(design);
   const name = d.meta?.name || 'Vasecreator';
   if (format === 'dxf') {

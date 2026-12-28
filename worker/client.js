@@ -6,10 +6,10 @@
 // so a drag sends many requests but computes only what can still be shown.
 
 /**
- * @param {{ library: { patterns: object[] }, workerUrl?: URL | string }} options
+ * @param {{ library: { patterns: object[] } }} options
  */
-export function createEngine({ library, workerUrl } = {}) {
-  const worker = new Worker(workerUrl ?? new URL('./engine.worker.js', import.meta.url), { type: 'module' });
+export function createEngine({ library }) {
+  const worker = new Worker(new URL('./engine.worker.js', import.meta.url), { type: 'module' });
   const waiting = new Map(); // id → { resolve, reject, kind, onProgress }
   let nextId = 1;
   let latestPreview = 0;

@@ -535,27 +535,6 @@ export function normaliseDesign(json) {
   return out;
 }
 
-function deepEqual(a, b) {
-  if (a === b) return true;
-  if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const ka = Object.keys(a);
-  const kb = Object.keys(b);
-  if (ka.length !== kb.length) return false;
-  for (const k of ka) if (!Object.hasOwn(b, k) || !deepEqual(a[k], b[k])) return false;
-  return true;
-}
-
-/**
- * Deep equality of two designs, ignoring meta (name, id, dates). Empty
- * assets, a null morph and a null pattern equal their absence (compactDesign).
- */
-export function designsEqual(a, b) {
-  const { meta: _a, ...restA } = compactDesign(a);
-  const { meta: _b, ...restB } = compactDesign(b);
-  return deepEqual(restA, restB);
-}
-
 // Keeps the Pattern's range on the wall after the height changed.
 function clampRanges(d) {
   const range = d.pattern;

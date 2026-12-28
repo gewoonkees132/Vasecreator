@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyPatch, leafDiff } from '../core/patch.js';
-import { LIMITS, defaultDesign, designsEqual, normaliseDesign, setHeight, setLayerHeight, setWidth } from '../core/design.js';
+import { LIMITS, defaultDesign, normaliseDesign, setHeight, setLayerHeight, setWidth } from '../core/design.js';
 import { defaultPatternRange, newPattern } from '../core/layer-pattern.js';
 import { FACETS_DEFAULTS, FACETS_MAP, MORPH_START_STRENGTH_MM, newMorph } from '../core/morph.js';
 import { describeChange } from '../core/changes.js';
@@ -31,7 +31,7 @@ test('a height alone behaves like the Height control', () => {
   const d = knit();
   const e = structuredClone(d); setHeight(e, 200);
   const out = applyPatch(d, { form: { height: 200 } });
-  assert.ok(designsEqual(out.design, normaliseDesign(e)));
+  assert.deepEqual(out.design, normaliseDesign(e));
   assert.deepEqual(out.corrections, []);
   assert.deepEqual(applyPatch(d, { form: { height: 5000 } }).corrections.map((c) => [c.path, c.made, c.reason]), [['form.height', 3000, 'at most 3000 mm']]);
 });
@@ -39,19 +39,19 @@ test('a layer height alone behaves like the Layer height control: the Pattern st
   const d = knit();
   const e = structuredClone(d); setLayerHeight(e, 2.5);
   const out = applyPatch(d, { layers: { layerHeightMm: 2.5 } });
-  assert.ok(designsEqual(out.design, normaliseDesign(e)));
+  assert.deepEqual(out.design, normaliseDesign(e));
   // Layers 3 to 32 at 5 mm and 5 to 64 at 2.5 mm both cover 10–160 mm.
   assert.deepEqual([out.design.pattern.fromLayer, out.design.pattern.toLayer], [5, 64]);
   assert.deepEqual(out.corrections, []);
   const f = structuredClone(d); setLayerHeight(f, 30);
   const most = applyPatch(d, { layers: { layerHeightMm: 30 } });
-  assert.ok(designsEqual(most.design, normaliseDesign(f)));
+  assert.deepEqual(most.design, normaliseDesign(f));
   assert.deepEqual(most.corrections.map((c) => [c.path, c.made, c.reason]), [['layers.layerHeightMm', 25, 'at most 25 mm']]);
 });
 test('a size uses the Width and Depth controls', () => {
   const d = normaliseDesign(defaultDesign());
   const e = structuredClone(d); setWidth(e, 150);
-  assert.ok(designsEqual(applyPatch(d, {}, { size: { widthMm: 150 } }).design, normaliseDesign(e)));
+  assert.deepEqual(applyPatch(d, {}, { size: { widthMm: 150 } }).design, normaliseDesign(e));
   assert.deepEqual(applyPatch(d, {}, { size: { widthMm: 5000 } }).corrections.map((c) => [c.path, c.asked, c.reason]),
     [['size.width_mm', 5000, `at most ${LIMITS.width.max} mm`]]);
 });
@@ -122,7 +122,7 @@ test('null removes only a Pattern or a Morph; anything else stays as it was and 
   ];
   for (const [partial, path] of cases) {
     const out = applyPatch(d, partial);
-    assert.ok(designsEqual(out.design, d), path);
+    assert.deepEqual(out.design, d, path);
     assert.deepEqual(out.corrections.map((c) => [c.path, c.asked, c.reason]), [[path, null, 'cannot be removed (only pattern and form.morph can be null)']], path);
   }
   assert.equal(applyPatch(d, { form: { height: null } }).corrections[0].made, d.form.height);

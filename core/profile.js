@@ -220,20 +220,18 @@ export function createProfile(profile) {
 
 /**
  * The evaluated curve as r,z pairs from the bottom to the top, about one pair
- * per stepMm and exactly one at every knot height (for the handle overlay).
+ * per mm and exactly one at every knot height (for the handle overlay).
  * On an Angular profile with corners the curve passes inside the knots.
- * @param {object} profile as for createProfile, or an already compiled profile
- * @param {number} [stepMm]
+ * @param {ReturnType<typeof createProfile>} curve
  * @returns {Float32Array} r0, z0, r1, z1, …
  */
-export function profileLine(profile, stepMm = 1) {
-  const curve = typeof profile.at === 'function' ? profile : createProfile(profile);
-  const knots = curve.knots;
+export function profileLine(curve) {
+  const { knots } = curve;
   const values = [];
   for (let i = 0; i < knots.length - 1; i++) {
     const za = knots[i].z;
     const zb = knots[i + 1].z;
-    const steps = Math.max(1, Math.ceil((zb - za) / stepMm));
+    const steps = Math.max(1, Math.ceil(zb - za));
     for (let s = 0; s < steps; s++) {
       const z = s === 0 ? za : za + ((zb - za) * s) / steps;
       values.push(curve.at(z), z);

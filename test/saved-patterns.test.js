@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LIMITS, normaliseDesign, designsEqual, compactDesign } from '../core/design.js';
+import { LIMITS, normaliseDesign, compactDesign } from '../core/design.js';
 import { computePreview } from '../core/engine.js';
 import { drawingId, gridOf, paintCell, recipeOf } from '../core/bitmap.js';
 import { defaultPatternRange, DEPTH_BEADS, SPACING_BEADS, patternReadout } from '../core/layer-pattern.js';
@@ -148,7 +148,7 @@ test('a saved Pattern applies to every preset in one go, with the default range'
     // The design keeps its own copy, named as the entry.
     assert.deepEqual(d.assets[id], { kind: 'recipe', name: 'Zigzag', recipe: ZIGZAG });
     // It is already what normaliseDesign would make of it.
-    assert.ok(designsEqual(normaliseDesign(d), d));
+    assert.deepEqual(normaliseDesign(d), d);
   }
 });
 
@@ -179,7 +179,7 @@ test('a saved Pattern holds to the bead of the design it lands on', () => {
   applyPatternEntry(n, entry);
   assert.equal(n.pattern.depthMm, DEPTH_BEADS.max * 2);                  // half of this 2 mm bead
   assert.equal(n.pattern.density.spacingMm, SPACING_BEADS.max * 2);
-  assert.ok(designsEqual(normaliseDesign(n), n));
+  assert.deepEqual(normaliseDesign(n), n);
 });
 
 test('a design that used a deleted entry still opens and prints the same, and its file carries the drawing', () => {
@@ -297,5 +297,5 @@ test('a setup saved with a slant in cells, before #19, applies as the degrees th
   applyPatternEntry(d, old);
   const n = patternReadout(normaliseDesign(d), library).nodes;
   assert.ok(Math.abs(d.pattern.slant.degrees - Math.min(360 / n, 8)) < 0.01, `${d.pattern.slant.degrees}° on ${n} nodes`);
-  assert.ok(designsEqual(normaliseDesign(d), d), 'already what normaliseDesign makes of it');
+  assert.deepEqual(normaliseDesign(d), d, 'already what normaliseDesign makes of it');
 });
