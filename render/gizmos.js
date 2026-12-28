@@ -53,10 +53,10 @@ const ARROWS_H = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 5l3-2.
 /**
  * @param {import('./beads.js').BeadRenderer} renderer
  * @param {HTMLElement} overlayEl  the overlay over the canvas (shared with handles.js)
- * @param {{ onRange?(target: 'pattern', which: 'from' | 'to', wallLayer: number): void, onSeam?(angleDeg: number): void, onCommit?(): void }} callbacks
+ * @param {{ onRange(target: 'pattern', which: 'from' | 'to', wallLayer: number): void, onSeam(angleDeg: number): void, onCommit(): void }} callbacks
  * @returns {{ setMode(mode: 'pattern' | 'seam' | null): void, update(design: object, result: object | null): void }}
  */
-export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } = {}) {
+export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit }) {
   injectStyle('vc-gizmos-style', CSS);
   const root = document.createElement('div');
   root.className = 'vc-gz-root';
@@ -93,8 +93,8 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
     root.append(el);
     return el;
   }
-  const fromEl = makeHandle('vc-gz-from', 'From', ARROWS_V, 'Starts at');
-  const toEl = makeHandle('vc-gz-to', 'To', ARROWS_V, 'Ends at');
+  const fromEl = makeHandle('vc-gz-from', 'From', ARROWS_V, 'Pattern starts at');
+  const toEl = makeHandle('vc-gz-to', 'To', ARROWS_V, 'Pattern ends at');
   const seamEl = makeHandle('vc-gz-seam', 'Seam', ARROWS_H, 'Seam angle');
   for (const el of [fromEl, toEl]) {
     el.setAttribute('aria-orientation', 'vertical');
@@ -115,8 +115,7 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
 
   /** The profile radius at z, from the preview's profile line. */
   function radiusAt(z) {
-    const line = result?.profileLine;
-    if (!line || line.length < 4) return 0;
+    const line = result.profileLine;
     if (z <= line[1]) return line[0];
     for (let i = 2; i + 1 < line.length; i += 2) {
       const z1 = line[i + 1];
@@ -132,10 +131,10 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
   /** How far out the wall reaches on the facing side, per mm of profile radius. */
   function silhouetteFactor() {
     const plan = design.form.plan;
-    const ratio = plan.depthRatio ?? 1;
+    const ratio = plan.depthRatio;
     if (plan.footprint === 'rectangle') {
       // A twisted rectangle turns its corners towards you somewhere up the wall.
-      return design.form.twist?.degrees ? Math.hypot(1, ratio) : Math.abs(facing.side.x) + ratio * Math.abs(facing.side.y);
+      return design.form.twist.degrees ? Math.hypot(1, ratio) : Math.abs(facing.side.x) + ratio * Math.abs(facing.side.y);
     }
     return Math.hypot(facing.side.x, ratio * facing.side.y);
   }
@@ -162,8 +161,8 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
     const from = zOfLayer('from', layers.from);
     const to = zOfLayer('to', layers.to);
     const k = silhouetteFactor();
-    const outward = (design.form.morph?.map ? (design.form.morph.strengthMm ?? 0) : 0)
-      + (design.pattern?.depthMm ?? 0) + design.layers.beadWidthMm / 2 + GAP_MM;
+    const outward = (design.form.morph?.map ? design.form.morph.strengthMm : 0)
+      + design.pattern.depthMm + design.layers.beadWidthMm / 2 + GAP_MM;
     // On the screen-right side.
     const side = 1;
     const at = (z) => facing.place((radiusAt(z) * k + outward) * side, z);
@@ -200,12 +199,13 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
 
   // ---------- The seam grip ----------
 
+  /** The seam's end at the rim, or null on a pot that is all base. */
   function seamTop() {
-    const line = result?.seamLine;
-    if (!line || line.length < 3) return null;
+    const line = result.seamLine;
+    if (!line.length) return null;
     const i = line.length - 3;
     const x = line[i], y = line[i + 1];
-    const len = Math.hypot(x, y) || 1;
+    const len = Math.hypot(x, y);
     const push = design.layers.beadWidthMm / 2 + GAP_MM;
     return { x: x + (x / len) * push, y: y + (y / len) * push, z: line[i + 2], r: len };
   }
@@ -221,7 +221,10 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
     const toCam = Math.atan2(cam.y, cam.x);
     const at = Math.atan2(top.y, top.x);
     seamEl.classList.toggle('is-behind', Math.cos(at - toCam) < 0);
-    label(seamEl, live.seam ?? design.layers.seam.angleDeg, '°');
+    const angle = String(Math.round(live.seam ?? design.layers.seam.angleDeg));
+    if (seamEl.getAttribute('aria-valuenow') === angle) return;
+    seamEl.setAttribute('aria-valuenow', angle);
+    seamEl.setAttribute('aria-valuetext', `${angle}°`);
   }
 
   // Handles stay inside the free region the pot is fitted in, so they never
@@ -235,20 +238,11 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
     let x = how === 'right' ? p.x + 4 : how === 'left' ? p.x - w - 4 : p.x - w / 2;
     let y = how === 'above' ? p.y - hgt - 8 : p.y - hgt / 2;
     const reg = renderer.region;
-    if (reg) {
-      const left = reg.x + facing.offset.x;
-      const top = reg.y + facing.offset.y;
-      x = Math.max(left, Math.min(x, left + reg.width - w));
-      y = Math.max(top, Math.min(y, top + reg.height - hgt));
-    }
+    const left = reg.x + facing.offset.x;
+    const top = reg.y + facing.offset.y;
+    x = Math.max(left, Math.min(x, left + reg.width - w));
+    y = Math.max(top, Math.min(y, top + reg.height - hgt));
     el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
-  }
-
-  function label(el, v, unit) {
-    const r = Math.round(v);
-    if (el.getAttribute('aria-valuenow') === String(r)) return;
-    el.setAttribute('aria-valuenow', String(r));
-    el.setAttribute('aria-valuetext', `${r}${unit === '°' ? '°' : ` ${unit}`}`);
   }
 
   function layout() {
@@ -270,9 +264,9 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
     renderer.controls.enabled = false;
     el.classList.add('is-dragging');
     if (kind === 'seam') {
-      const top = seamTop();
-      const reach = Math.max(50, (top?.r ?? 100) * 20);
-      drag = { kind, el, id: e.pointerId, z: top?.z ?? 0, reach, start: angleAt(e.clientX, e.clientY, top?.z ?? 0, reach), angle: design.layers.seam.angleDeg, moved: false };
+      const { z, r } = seamTop();
+      const reach = Math.max(50, r * 20);
+      drag = { kind, el, id: e.pointerId, z, reach, start: angleAt(e.clientX, e.clientY, z, reach), angle: design.layers.seam.angleDeg, moved: false };
     } else {
       const at = facing.at(e.clientX, e.clientY);
       const value = zOfLayer(kind, rangeValues()[kind]);
@@ -283,7 +277,7 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
   // One step of the seam's angle: inside a Pattern that prints, a fixed or
   // following seam sits on a node, so a step is one node's angle (#17).
   function seamStep() {
-    const nodes = result?.pattern?.nodes;
+    const nodes = result.pattern?.nodes;
     if (design.layers.seam.position === 'hidden' || !(nodes > 0)) return 1;
     return Math.max(1, 360 / nodes);
   }
@@ -304,14 +298,14 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
       const step = seamStep();
       const v = wrapAngle(Math.round(drag.angle / step) * step);
       live.seam = v;
-      onSeam?.(v);
+      onSeam(v);
     } else {
       const at = facing.at(e.clientX, e.clientY);
       if (!at) return;
       const v = layerOfZ(drag.kind, at.z + drag.dz);
       drag.moved = true;
       live[drag.kind] = clampRange(drag.kind, v);
-      onRange?.(mode, drag.kind, live[drag.kind]);
+      onRange(mode, drag.kind, live[drag.kind]);
     }
     layout();
   }
@@ -329,10 +323,10 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
     const { el, moved } = drag;
     drag = null;
     el.classList.remove('is-dragging');
-    if (el.hasPointerCapture?.(e.pointerId)) el.releasePointerCapture(e.pointerId);
+    if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
     renderer.controls.enabled = true;
     live.from = live.to = live.seam = null;
-    if (moved) onCommit?.();
+    if (moved) onCommit();
     layout();
   }
 
@@ -352,16 +346,16 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
         // A point at a time inside a Pattern (#17), else a degree; Shift goes 15° (or ten points).
         const step = seamStep();
         const v = wrapAngle(design.layers.seam.angleDeg + n * (big ? (step > 1 ? 10 * step : 15) : step));
-        onSeam?.(v);
-        onCommit?.();
+        onSeam(v);
+        onCommit();
         return;
       }
       const n = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
       if (!n) return;
       e.preventDefault();
       const v = clampRange(kind, rangeValues()[kind] + n * (big ? 10 : 1));
-      onRange?.(mode, kind, v);
-      onCommit?.();
+      onRange(mode, kind, v);
+      onCommit();
     });
   }
 
@@ -372,8 +366,6 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit } 
     root.hidden = !on;
     const range = on && isRange();
     root.classList.toggle('is-pattern', mode === 'pattern');
-    fromEl.setAttribute('aria-label', 'Pattern starts at');
-    toEl.setAttribute('aria-label', 'Pattern ends at');
     fromEl.hidden = toEl.hidden = !range;
     bracket.style.display = ticks.style.display = range ? '' : 'none';
     seamEl.hidden = !(on && mode === 'seam');

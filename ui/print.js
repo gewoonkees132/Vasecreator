@@ -104,7 +104,7 @@ const fmt = (v) => (Number.isFinite(v) ? String(Math.round(v)) : '–');
 /**
  * Mounts the Print step's content.
  * @param {HTMLElement} el
- * @param {{ store: object, engine: { print: Function, gcode: Function }, library?: object, renderer?: object }} ctx
+ * @param {{ store: object, engine: { print: Function, gcode: Function }, renderer: object }} ctx
  */
 export function mountPrintPanel(el, ctx) {
   const { store, engine } = ctx;
@@ -284,7 +284,7 @@ export function mountPrintPanel(el, ctx) {
         printResult = result;
         // The pot now shows the final walls (design §10); main.js redraws the
         // centreline preview when the panel closes.
-        if (visible() && result.positions) ctx.renderer?.setToolpath?.(result);
+        if (visible()) ctx.renderer.setToolpath(result);
       }, (err) => {
         if (token !== runToken) return;
         printResult = { checks: [{ id: 'engine', severity: 'error', message: `Couldn't check the print: ${err?.message || err}` }], canExport: false };
@@ -400,7 +400,7 @@ export function mountPrintPanel(el, ctx) {
       const nowVisible = visible();
       // Coming back with nothing changed: the checks still hold, but main.js
       // drew the centreline preview meanwhile, so show the final walls again.
-      if (nowVisible && !wasVisible && printResult?.positions && !running) ctx.renderer?.setToolpath?.(printResult);
+      if (nowVisible && !wasVisible && printResult?.positions && !running) ctx.renderer.setToolpath(printResult);
       wasVisible = nowVisible;
       if (nowVisible && !printResult && !running && !timer) scheduleCheck();
       if (!nowVisible && timer) {

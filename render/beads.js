@@ -274,15 +274,13 @@ const FRAG_OCCLUSION = /* glsl */`
  * @property {Float32Array} positions  x,y,z per point, mm, z up, z = top of the bead
  * @property {Uint8Array} kinds        per point: kind of the move ending there (0 = no bead)
  * @property {Uint8Array} issues       per point: ISSUE bits of the bead ending there
- * @property {Float32Array} [heights]  per point: height of the bead ending there, mm (0 = no bead);
+ * @property {Float32Array} heights    per point: height of the bead ending there, mm (0 = no bead);
  *   the layer height but on the first wall layer, whose bead grows (with Planar over its ramp, D129), and with
  *   Spiral ends the top one, whose bead thins (D113)
  * @property {number} beadWidthMm
  * @property {number} layerHeightMm
  * @property {{ min: number[], max: number[] }} bounds  centreline bounds
- * @property {Float32Array} [profileLine]  r,z pairs
- * @property {Float32Array} [seamLine]     x,y,z per wall layer
- * @property {number} [pointCount]
+ * @property {Float32Array} seamLine   x,y,z per wall layer
  */
 
 /**
@@ -303,7 +301,6 @@ export class BeadRenderer {
     this._bounds = null;
     this._viewport = null;
     this._size = { width: 1, height: 1 };
-    this._everFitted = false;
     this._raf = 0;
     this._lost = false;
     this._afterRender = new Set();
@@ -400,16 +397,12 @@ export class BeadRenderer {
     canvas.addEventListener('webglcontextrestored', () => {
       // three rebuilds its own state first (its listener was added earlier);
       // only the prefiltered environment has no source to re-upload from.
-      // The old one belonged to the dead context: drop it, don't dispose it.
       this._lost = false;
-      this._envTexture = null;
-      this._pmrem = null;
       this._initEnvironment();
       console.info('BeadRenderer: WebGL context restored.');
       this.requestRender();
     });
-    this._resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => this.resize()) : null;
-    this._resizeObserver?.observe(canvas);
+    new ResizeObserver(() => this.resize()).observe(canvas);
 
     this.resize();
   }
@@ -420,38 +413,26 @@ export class BeadRenderer {
   get camera() { return this._camera; }
   /** @returns {OrbitControls} */
   get controls() { return this._controls; }
-  /** @returns {THREE.Scene} */
-  get scene() { return this._scene; }
   /** @returns {{ x: number, y: number, width: number, height: number }} the free region the pot is fitted in (CSS px, canvas coordinates) */
   get region() { return this._region(); }
 
   /**
    * Shows a new toolpath. Takes ownership of the typed arrays. Never moves
    * the camera (D20), except for the very first toolpath.
-   * @param {PreviewResult | null} result
+   * @param {PreviewResult} result
    */
   setToolpath(result) {
-    const n = result?.positions ? Math.floor(result.positions.length / 3) : 0;
-    this._detail = detailFor(n - 1, this._detail);
-    const geometry = result ? buildGeometry(result, this._detail) : null;
+    const first = !this._result;
+    this._detail = detailFor(result.positions.length / 3 - 1, this._detail);
     this._mesh.geometry.dispose();
-    this._mesh.geometry = geometry || new THREE.InstancedBufferGeometry();
-    this._mesh.visible = !!geometry;
-    this._result = geometry ? result : null;
-    if (geometry) {
-      this._setBeadUniform(result);
-      this._bounds = outerBounds(result);
-      placeShadow(this._shadow, this._bounds);
-      this._buildSeam(result);
-      if (!this._everFitted) {
-        this._everFitted = true;
-        this.fitCamera();
-      }
-    } else {
-      this._bounds = null;
-      this._shadow.visible = false;
-      this._seam.visible = false;
-    }
+    this._mesh.geometry = buildGeometry(result, this._detail);
+    this._mesh.visible = true;
+    this._result = result;
+    this._setBeadUniform(result);
+    this._bounds = outerBounds(result);
+    placeShadow(this._shadow, this._bounds);
+    this._buildSeam(result);
+    if (first) this.fitCamera();
     this.requestRender();
   }
 
@@ -472,7 +453,7 @@ export class BeadRenderer {
    */
   setSeamMarker(visible) {
     this._seamVisible = !!visible;
-    this._seam.visible = this._seamVisible && !!this._result && this._seam.geometry.getAttribute('position') !== undefined;
+    this._seam.visible = this._seamVisible && this._seam.geometry.hasAttribute('position');
     this.requestRender();
   }
 
@@ -486,9 +467,9 @@ export class BeadRenderer {
       child.material.dispose();
       this._bedGroup.remove(child);
     }
-    this._bed = bed && bed.widthMm > 0 && bed.depthMm > 0 ? { widthMm: bed.widthMm, depthMm: bed.depthMm } : null;
-    if (this._bed) {
-      const w = this._bed.widthMm / 2, d = this._bed.depthMm / 2, z = -0.2;
+    this._bed = bed;
+    if (bed) {
+      const w = bed.widthMm / 2, d = bed.depthMm / 2, z = -0.2;
       const fill = new THREE.Mesh(new THREE.PlaneGeometry(2 * w, 2 * d),
         new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, depthWrite: false, toneMapped: false }));
       fill.position.z = z - 0.05;
@@ -509,10 +490,10 @@ export class BeadRenderer {
    * phone, between the top bar and the controls area; desktop, between the
    * left panel and the right column.
    * Recentres right away; call fitCamera() to also refit the size.
-   * @param {{ x: number, y: number, width: number, height: number } | null} viewport
+   * @param {{ x: number, y: number, width: number, height: number }} viewport  empty: the whole canvas
    */
   setViewport(viewport) {
-    this._viewport = viewport && viewport.width > 0 && viewport.height > 0 ? { ...viewport } : null;
+    this._viewport = viewport.width > 0 && viewport.height > 0 ? viewport : null;
     this._updateProjection();
     this.requestRender();
   }
@@ -610,9 +591,7 @@ export class BeadRenderer {
   async thumbnail(result = this._result, size = 192) {
     if (!result) throw new Error('BeadRenderer.thumbnail: no toolpath');
     if (this._lost) throw new Error('BeadRenderer.thumbnail: WebGL context lost');
-    size = Math.max(16, Math.round(size));
     const own = result === this._result ? null : buildGeometry(result, THUMB_DETAIL);
-    if (result !== this._result && !own) throw new Error('BeadRenderer.thumbnail: empty toolpath');
     try {
       return await this._thumbnailWith(result, own, size);
     } finally {
@@ -630,8 +609,6 @@ export class BeadRenderer {
     this._ensureThumbTargets(big);
     const cam = this._thumbCamera ||= new THREE.PerspectiveCamera(30, 1, 1, 5000);
     cam.up.copy(UP);
-    cam.fov = 30;
-    cam.aspect = 1;
     const fit = fitView(bounds, defaultDirection(), size, size, size, 30, 0.9);
     cam.position.copy(fit.position);
     cam.lookAt(fit.target);
@@ -675,8 +652,7 @@ export class BeadRenderer {
     }
 
     const pixels = new Uint8Array(big * big * 4);
-    if (r.readRenderTargetPixelsAsync) await r.readRenderTargetPixelsAsync(this._thumbOut, 0, 0, big, big, pixels);
-    else r.readRenderTargetPixels(this._thumbOut, 0, 0, big, big, pixels);
+    await r.readRenderTargetPixelsAsync(this._thumbOut, 0, 0, big, big, pixels);
     return pixelsToBlob(pixels, size, THUMB_SUPERSAMPLE);
   }
 
@@ -724,14 +700,12 @@ export class BeadRenderer {
     }
     const geometry = this._mesh.geometry;
     this._uniforms.uMitre.value = geometry.userData.steps === 1 ? 1 : 0;
-    this._uniforms.uTopZ.value = geometry.userData.topZ ?? 1e9;
+    this._uniforms.uTopZ.value = geometry.userData.topZ;
     this._renderer.render(this._scene, camera);
   }
 
   _setBeadUniform(result) {
-    const w = result.beadWidthMm > 0 ? result.beadWidthMm : 3;
-    const h = result.layerHeightMm > 0 ? result.layerHeightMm : 1.5;
-    this._uniforms.uBead.value.set(w, h * HEIGHT_OVERLAP);
+    this._uniforms.uBead.value.set(result.beadWidthMm, result.layerHeightMm * HEIGHT_OVERLAP);
   }
 
   _region() {
@@ -768,21 +742,19 @@ export class BeadRenderer {
     const old = this._seam.geometry;
     this._seam.geometry = new THREE.BufferGeometry();
     old.dispose();
-    if (!seam || seam.length < 6) {
+    if (seam.length < 6) {
       this._seam.visible = false;
       return;
     }
-    const w = this._uniforms.uBead.value.x;
-    const h = result.layerHeightMm > 0 ? result.layerHeightMm : 1.5;
+    const push = result.beadWidthMm / 2 + 0.8;
     const out = new Float32Array(seam.length);
     // One point per layer (~100), so a JS loop is fine here.
     for (let i = 0; i < seam.length; i += 3) {
       const x = seam[i], y = seam[i + 1];
-      const len = Math.hypot(x, y) || 1;
-      const push = w / 2 + 0.8;
+      const len = Math.hypot(x, y);
       out[i] = x + (x / len) * push;
       out[i + 1] = y + (y / len) * push;
-      out[i + 2] = seam[i + 2] - h / 2;
+      out[i + 2] = seam[i + 2] - result.layerHeightMm / 2;
     }
     this._seam.geometry.setAttribute('position', new THREE.BufferAttribute(out, 3));
     this._seam.computeLineDistances();
@@ -790,13 +762,9 @@ export class BeadRenderer {
   }
 
   _initEnvironment() {
-    this._envTexture?.dispose();
-    this._pmrem?.dispose();
-    this._pmrem = new THREE.PMREMGenerator(this._renderer);
     const room = new RoomEnvironment();
-    this._envTexture = this._pmrem.fromScene(room, 0.04).texture;
+    this._scene.environment = new THREE.PMREMGenerator(this._renderer).fromScene(room, 0.04).texture;
     room.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
-    this._scene.environment = this._envTexture;
   }
 
   _ensureThumbTargets(size) {
@@ -894,9 +862,8 @@ function detailFor(segments, current) {
 
 /** A phone or tablet: touch as the main pointer, or a small screen. */
 function isCompactDevice() {
-  if (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) return true;
-  const s = typeof screen === 'object' && screen ? Math.min(screen.width, screen.height) : 0;
-  return s > 0 && s < 600;
+  const s = Math.min(screen.width, screen.height);
+  return matchMedia('(pointer: coarse)').matches || (s > 0 && s < 600);
 }
 
 /**
@@ -904,27 +871,20 @@ function isCompactDevice() {
  * by one point at each end so every segment can read both neighbours; there
  * is no per-segment JavaScript.
  * @param {PreviewResult} result
- * @param {{ sides: number, steps: number }} [detail] of the bead template
- * @returns {THREE.InstancedBufferGeometry | null}
+ * @param {{ sides: number, steps: number }} detail of the bead template
+ * @returns {THREE.InstancedBufferGeometry}
  */
-function buildGeometry(result, detail = DETAILS[0]) {
-  const positions = result?.positions;
-  const n = positions ? Math.floor(positions.length / 3) : 0;
-  if (n < 2) return null;
+function buildGeometry(result, detail) {
+  const { positions } = result;
+  const n = positions.length / 3;
   if (!templates.has(detail)) templates.set(detail, templateData(detail));
   const templateArrays = templates.get(detail);
   const pos = new Float32Array(3 * (n + 2));
   pos.set(positions.subarray(0, 3), 0);
-  pos.set(positions.subarray(0, 3 * n), 3);
-  pos.set(positions.subarray(3 * n - 3, 3 * n), 3 * (n + 1));
+  pos.set(positions, 3);
+  pos.set(positions.subarray(-3), 3 * (n + 1));
   const kinds = new Uint8Array(n + 2);
-  if (result.kinds) kinds.set(result.kinds.subarray(0, n), 1);
-  else kinds.fill(1, 2, n + 1);
-  const issues = result.issues && result.issues.length >= n ? result.issues : new Uint8Array(n);
-  // A result without heights (one made before D113) draws every bead a layer tall.
-  const heights = result.heights && result.heights.length >= n
-    ? result.heights
-    : new Float32Array(n).fill(result.layerHeightMm > 0 ? result.layerHeightMm : 1.5);
+  kinds.set(result.kinds, 1);
 
   const g = new THREE.InstancedBufferGeometry();
   // Own attribute objects per geometry (over shared arrays): disposing one
@@ -942,33 +902,19 @@ function buildGeometry(result, detail = DETAILS[0]) {
   // kinds of its previous, own and next move from one byte array.
   const kBuf = new THREE.InstancedInterleavedBuffer(kinds, 1, 1);
   g.setAttribute('aKinds', new THREE.InterleavedBufferAttribute(kBuf, 3, 1));
-  const iBuf = new THREE.InstancedInterleavedBuffer(issues, 1, 1);
+  const iBuf = new THREE.InstancedInterleavedBuffer(result.issues, 1, 1);
   g.setAttribute('aIssue', new THREE.InterleavedBufferAttribute(iBuf, 1, 1));
-  const hBuf = new THREE.InstancedInterleavedBuffer(heights, 1, 1);
+  const hBuf = new THREE.InstancedInterleavedBuffer(result.heights, 1, 1);
   g.setAttribute('aHeight', new THREE.InterleavedBufferAttribute(hBuf, 1, 1));
   g.instanceCount = n - 1;
   g.userData.steps = detail.steps;
   // Nothing lies on the top layer, so its top isn't shaded as a groove.
-  g.userData.topZ = result.bounds?.max?.[2] ?? Infinity;
+  g.userData.topZ = result.bounds.max[2];
   return g;
 }
 
 /** The centreline bounds grown by half a bead: roughly the outer surface. */
-function outerBounds(result) {
-  const w = result.beadWidthMm > 0 ? result.beadWidthMm : 3;
-  let min = result.bounds?.min, max = result.bounds?.max;
-  if (!min || !max) {
-    // No bounds given (should not happen): scan once rather than fail.
-    const p = result.positions;
-    min = [Infinity, Infinity, Infinity];
-    max = [-Infinity, -Infinity, -Infinity];
-    for (let i = 0; i < p.length; i += 3) {
-      for (let a = 0; a < 3; a++) {
-        if (p[i + a] < min[a]) min[a] = p[i + a];
-        if (p[i + a] > max[a]) max[a] = p[i + a];
-      }
-    }
-  }
+function outerBounds({ beadWidthMm: w, bounds: { min, max } }) {
   return {
     min: new THREE.Vector3(min[0] - w / 2, min[1] - w / 2, 0),
     max: new THREE.Vector3(max[0] + w / 2, max[1] + w / 2, Math.max(max[2], 1)),

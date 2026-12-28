@@ -292,18 +292,18 @@ Warning = { id: string, severity: 'ok' | 'info' | 'warning' | 'error', bit: numb
 ```js
 export class BeadRenderer {
   constructor(canvas)                        // WebGL 2; double-click fits the camera
-  setToolpath(result | null)                 // takes ownership of the typed arrays; fits the camera only for the first one
+  setToolpath(result)                        // takes ownership of the typed arrays; fits the camera only for the first one
   setHighlight(bitmask, severity)            // colours beads where issues & bitmask ≠ 0; 0 turns it off; 'error' = red, else amber
   setSeamMarker(visible)                     // faint line through seamLine
   setBed({ widthMm, depthMm } | null)
-  setViewport({ x, y, width, height } | null)   // CSS px inside the canvas where the pot must fit
+  setViewport({ x, y, width, height })       // CSS px inside the canvas where the pot must fit
   fitCamera({ keepDirection = false } = {})  // only on load, double-click, opening a design and layout changes (D20)
   resize(), requestRender()                  // resize also runs from a ResizeObserver; renders coalesce to one frame
   onAfterRender(fn)                          // after each on-screen render, camera current
   rayFromClient(clientX, clientY): THREE.Ray // reused by the next call
   worldToCanvas(v): { x, y, behind }         // CSS px from the canvas' top-left corner, camera of the last render
   thumbnail(result = current, size = 192): Promise<Blob>   // white beads, fixed 3/4 view, transparent; drawn at 2× and averaged down
-  get canvas, get camera, get controls, get scene
+  get canvas, get camera, get controls
   get region                                 // the free region the pot is fitted in (the viewport, clamped to the canvas), CSS px
 }
 ```
