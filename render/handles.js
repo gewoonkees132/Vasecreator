@@ -47,11 +47,11 @@ const CSS = `
 
 /**
  * @typedef {object} ProfileHandleCallbacks
- * @property {(index: number, value: { z: number, r: number }) => void} [onDrag] raw value while dragging or nudging
- * @property {() => void} [onCommit] the gesture ended (pointer up, or after each key nudge)
- * @property {(value: { z: number, r: number }) => void} [onAdd] the profile line was clicked or tapped there
- * @property {(index: number) => void} [onRemove] Delete/Backspace, or Remove after a long-press
- * @property {(index: number) => void} [onSelect] a handle was focused, clicked or touched
+ * @property {(index: number, value: { z: number, r: number }) => void} onDrag raw value while dragging or nudging
+ * @property {() => void} onCommit the gesture ended (pointer up, or after each key nudge)
+ * @property {(value: { z: number, r: number }) => void} onAdd the profile line was clicked or tapped there
+ * @property {(index: number) => void} onRemove Delete/Backspace, or Remove after a long-press
+ * @property {(index: number) => void} onSelect a handle was focused, clicked or touched
  */
 
 /**
@@ -64,11 +64,10 @@ const CSS = `
  * @param {import('./beads.js').BeadRenderer} renderer
  * @param {HTMLElement} overlayEl
  * @param {ProfileHandleCallbacks} callbacks
- * @returns {{ update(design: object, profileLine: Float32Array | null): void, setSelected(index: number | null): void,
+ * @returns {{ update(design: object, profileLine: Float32Array): void, setSelected(index: number | null): void,
  *   setVisible(visible: boolean): void }}
  */
-export function createProfileHandles(renderer, overlayEl, callbacks = {}) {
-  const { onDrag, onCommit, onAdd, onRemove, onSelect } = callbacks;
+export function createProfileHandles(renderer, overlayEl, { onDrag, onCommit, onAdd, onRemove, onSelect }) {
   injectStyle('vc-profile-handles-style', CSS);
   overlayEl.style.pointerEvents = 'none';
 
@@ -89,7 +88,7 @@ export function createProfileHandles(renderer, overlayEl, callbacks = {}) {
 
   /** @type {{ z: number, r: number }[]} */
   let knots = [];
-  let line = null;
+  let line = [];
   let selected = -1;
   let visible = true;
   let removeIndex = -1;
@@ -108,11 +107,9 @@ export function createProfileHandles(renderer, overlayEl, callbacks = {}) {
       if (i === removeIndex) placeRemove(p.x, p.y);
     }
     let pts = '';
-    if (line && line.length >= 4) {
-      for (let i = 0; i + 1 < line.length; i += 2) {
-        const p = facing.place(line[i], line[i + 1]);
-        if (!p.behind) pts += `${p.x.toFixed(1)},${p.y.toFixed(1)} `;
-      }
+    for (let i = 0; i < line.length; i += 2) {
+      const p = facing.place(line[i], line[i + 1]);
+      if (!p.behind) pts += `${p.x.toFixed(1)},${p.y.toFixed(1)} `;
     }
     curve.setAttribute('points', pts);
     hit.setAttribute('points', pts);
@@ -165,7 +162,7 @@ export function createProfileHandles(renderer, overlayEl, callbacks = {}) {
       pointerFocus = true;
       el.focus({ preventScroll: true });
       pointerFocus = false;
-      onSelect?.(i);
+      onSelect(i);
       facing.refresh();
       const at = facing.at(e.clientX, e.clientY);
       const k = knots[i];
@@ -199,7 +196,7 @@ export function createProfileHandles(renderer, overlayEl, callbacks = {}) {
       const value = { z: at.z + drag.dz, r: at.r + drag.dr };
       const i = idx();
       knots[i] = value;     // follow the pointer until the caller's update() lands
-      onDrag?.(i, value);
+      onDrag(i, value);
       layout();
     });
 
@@ -209,9 +206,9 @@ export function createProfileHandles(renderer, overlayEl, callbacks = {}) {
       const wasDrag = drag.moved;
       drag = null;
       el.classList.remove('is-dragging');
-      if (el.hasPointerCapture?.(e.pointerId)) el.releasePointerCapture(e.pointerId);
+      if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
       renderer.controls.enabled = true;
-      if (wasDrag || e.type === 'pointerup') onCommit?.();
+      if (wasDrag || e.type === 'pointerup') onCommit();
     };
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
@@ -224,7 +221,7 @@ export function createProfileHandles(renderer, overlayEl, callbacks = {}) {
     });
 
     el.addEventListener('focus', () => {
-      if (!pointerFocus) onSelect?.(idx());
+      if (!pointerFocus) onSelect(idx());
     });
 
     el.addEventListener('keydown', (e) => {
@@ -239,12 +236,12 @@ export function createProfileHandles(renderer, overlayEl, callbacks = {}) {
         case 'Delete':
         case 'Backspace':
           e.preventDefault();
-          onRemove?.(i);
+          onRemove(i);
           return;
         case 'Enter':
         case ' ':
           e.preventDefault();
-          onSelect?.(i);
+          onSelect(i);
           return;
         case 'Escape':
           hideRemove();
@@ -256,8 +253,8 @@ export function createProfileHandles(renderer, overlayEl, callbacks = {}) {
       const k = knots[i];
       const value = { z: k.z + dz, r: k.r + dr };
       knots[i] = value;     // so fast key repeats add up before update() lands
-      onDrag?.(i, value);
-      onCommit?.();
+      onDrag(i, value);
+      onCommit();
       layout();
     });
 
@@ -278,14 +275,14 @@ export function createProfileHandles(renderer, overlayEl, callbacks = {}) {
     if (!p || p.id !== e.pointerId || Math.hypot(e.clientX - p.x, e.clientY - p.y) > TAP_SLOP_PX) return;
     facing.refresh();
     const at = facing.at(e.clientX, e.clientY);
-    if (at) onAdd?.(at);
+    if (at) onAdd(at);
   });
 
   removeBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
   removeBtn.addEventListener('click', () => {
     const i = removeIndex;
     hideRemove();
-    if (i >= 0) onRemove?.(i);
+    if (i >= 0) onRemove(i);
   });
 
   document.addEventListener('pointerdown', (e) => {
@@ -297,18 +294,17 @@ export function createProfileHandles(renderer, overlayEl, callbacks = {}) {
   return {
     /**
      * New design or profile curve: re-labels and re-places the handles.
-     * @param {{ form?: { profile?: { knots?: { z: number, r: number }[] } } }} design
-     * @param {Float32Array | null} profileLine r,z pairs
+     * @param {object} design normalised
+     * @param {Float32Array} profileLine r,z pairs
      */
     update(design, profileLine) {
-      const ks = design?.form?.profile?.knots || [];
+      const { knots: ks, interp } = design.form.profile;
       if (ks.length !== knots.length) hideRemove();
-      knots = ks.map((k) => ({ z: +k.z || 0, r: +k.r || 0 }));
+      knots = ks.map(({ z, r }) => ({ z, r }));
       // A diamond marks a corner in the curve: every inner point of an
       // Angular curve, and a sharp point on a Smooth or Gentle one.
-      const angular = design?.form?.profile?.interp === 'linear';
-      const corner = ks.map((k, i) => i > 0 && i < ks.length - 1 && (angular || k.sharp === true));
-      line = profileLine || null;
+      const corner = ks.map((k, i) => i > 0 && i < ks.length - 1 && (interp === 'linear' || k.sharp === true));
+      line = profileLine;
       const focusedIndex = els.indexOf(document.activeElement);
       while (els.length > knots.length) els.pop().remove();
       while (els.length < knots.length) {
