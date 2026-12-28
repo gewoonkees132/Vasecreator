@@ -490,10 +490,10 @@ export class BeadRenderer {
    * phone, between the top bar and the controls area; desktop, between the
    * left panel and the right column.
    * Recentres right away; call fitCamera() to also refit the size.
-   * @param {{ x: number, y: number, width: number, height: number }} viewport
+   * @param {{ x: number, y: number, width: number, height: number }} viewport  empty: the whole canvas
    */
   setViewport(viewport) {
-    this._viewport = viewport;
+    this._viewport = viewport.width > 0 && viewport.height > 0 ? viewport : null;
     this._updateProjection();
     this.requestRender();
   }

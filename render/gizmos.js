@@ -161,7 +161,8 @@ export function createGizmos(renderer, overlayEl, { onRange, onSeam, onCommit })
     const from = zOfLayer('from', layers.from);
     const to = zOfLayer('to', layers.to);
     const k = silhouetteFactor();
-    const outward = (design.form.morph?.strengthMm ?? 0) + design.pattern.depthMm + design.layers.beadWidthMm / 2 + GAP_MM;
+    const outward = (design.form.morph?.map ? design.form.morph.strengthMm : 0)
+      + design.pattern.depthMm + design.layers.beadWidthMm / 2 + GAP_MM;
     // On the screen-right side.
     const side = 1;
     const at = (z) => facing.place((radiusAt(z) * k + outward) * side, z);
