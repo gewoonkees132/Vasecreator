@@ -61,8 +61,10 @@ const TONE = { 1: 252, 0: 212, '-1': 158 };
 const STATE_NAME = { 1: 'Out', 0: 'Flat', '-1': 'In' };
 const STATE_KEY = { 1: '1', 0: '2', '-1': '3' };
 const KIND_NAME = {
-  paint: 'Paint', row: 'Row', column: 'Column', diagUp: 'Diagonal ↗', diagDown: 'Diagonal ↘', rect: 'Rectangle',
+  paint: 'Paint cells', row: 'Select a row', column: 'Select a column',
+  diagUp: 'Select a diagonal ↗', diagDown: 'Select a diagonal ↘', rect: 'Select a rectangle',
 };
+const KIND_KEY = { paint: 'P', row: 'R', column: 'C' };
 const FILL_NAME = { stripes: 'Stripes', brick: 'Brick', diagonal: 'Diagonal', checker: 'Checker' };
 /** Which groups of tools each phone tab shows. Desktop shows them all. */
 const TABS = {
@@ -334,7 +336,7 @@ function createSession(ctx, mode, returnFocus) {
 
   // ---- DOM ----
   const detachers = [];
-  const title = h('h2', { class: 'ed-title', id: 'ed-title' });
+  const title = h('h2', { class: 'ed-title', id: 'ed-title', text: 'Pattern' });
   const sizeText = h('span', { class: 'ed-size' });
   const sub = h('p', { class: 'ed-sub' });
   const doneBtn = button('done', 'Done', () => close(), { cls: 'ed-done', title: 'Done (Esc)' });
@@ -345,52 +347,43 @@ function createSession(ctx, mode, returnFocus) {
 
   const canvas = h('canvas', { class: 'ed-canvas', tabIndex: 0, role: 'application', 'aria-roledescription': 'drawing grid', 'aria-describedby': 'ed-status' });
   const stage = h('div', { class: 'ed-stage' }, [canvas]);
-  const resetBtn = button('reset', 'Reset the view', () => moveView({ zoom: 1, panX: 0, panY: 0 }), { cls: 'ed-reset', title: 'Reset the view (0)' });
+  const resetBtn = button('reset', 'Reset the view', resetView, { cls: 'ed-reset', title: 'Reset the view (0)' });
   resetBtn.hidden = true;
   stage.append(resetBtn);
   const status = h('p', { class: 'ed-status', id: 'ed-status', role: 'status', 'aria-live': 'polite' });
 
   function button(icon, label, onClick, { cls = '', title: tip = label } = {}) {
     const b = h('button', { type: 'button', class: `ed-btn ${cls}`, 'aria-label': label, title: tip });
-    b.innerHTML = typeof icon === 'string' && ICON[icon] ? ICON[icon] : icon;
+    b.innerHTML = ICON[icon] ?? icon;
     b.addEventListener('click', onClick);
     detachers.push(attachPressLabel(b));
     return b;
   }
-  function group(id, name, children, { desk = false } = {}) {
+  // `radios` names a row of buttons of which one is on: update() marks that one.
+  function group(id, name, children, { desk = false, radios = null } = {}) {
+    if (radios) for (const b of children) b.setAttribute('role', 'radio');
     const el = h('div', { class: 'ed-group', role: 'group', 'aria-label': name }, [
       h('span', { class: 'ed-group-title', 'aria-hidden': 'true', text: name }),
-      h('div', { class: 'ed-row' }, children),
+      h('div', { class: 'ed-row', role: radios && 'radiogroup', 'aria-label': radios }, children),
     ]);
     el.dataset.group = id;
     if (desk) el.dataset.desk = '';
     return el;
   }
-  const radio = (b, on) => {
-    b.setAttribute('role', 'radio');
-    b.setAttribute('aria-checked', String(on));
-  };
 
   // Draw: the state paint and Set use.
-  const stateBtns = new Map(CELL_STATES.map((v) => {
-    const b = button(stateIcon(v), `Draw ${STATE_NAME[v].toLowerCase()}`, () => setPaintState(v), { cls: 'ed-state', title: `${STATE_NAME[v]} (${STATE_KEY[v]})` });
-    radio(b, v === paintState);
-    return [v, b];
-  }));
-  const drawGroup = group('draw', 'Draw', [...stateBtns.values()]);
-  drawGroup.querySelector('.ed-row').setAttribute('role', 'radiogroup');
-  drawGroup.querySelector('.ed-row').setAttribute('aria-label', 'Draw with');
+  const stateBtns = new Map(CELL_STATES.map((v) => [v, button(
+    stateIcon(v), `Draw ${STATE_NAME[v].toLowerCase()}`, () => setPaintState(v), { cls: 'ed-state', title: `${STATE_NAME[v]} (${STATE_KEY[v]})` },
+  )]));
+  const drawGroup = group('draw', 'Draw', [...stateBtns.values()], { radios: 'Draw with' });
 
   // Tool: what a tap on the grid does (desktop); the phone's Select tab picks the line.
-  const kindBtns = new Map(Object.keys(KIND_NAME).map((k) => {
-    const label = k === 'paint' ? 'Paint cells' : k === 'rect' ? 'Select a rectangle' : `Select a ${KIND_NAME[k].toLowerCase()}`;
-    const b = button(k, label, () => setKind(k), { title: k === 'paint' ? 'Paint cells (P)' : k === 'row' ? 'Select a row (R)' : k === 'column' ? 'Select a column (C)' : label });
+  const kindBtns = new Map(Object.entries(KIND_NAME).map(([k, label]) => {
+    const b = button(k, label, () => setKind(k), { title: KIND_KEY[k] ? `${label} (${KIND_KEY[k]})` : label });
     if (k === 'paint' || k === 'rect') b.dataset.desk = '';
     return [k, b];
   }));
-  const toolGroup = group('tool', 'Tool', [...kindBtns.values()]);
-  toolGroup.querySelector('.ed-row').setAttribute('role', 'radiogroup');
-  toolGroup.querySelector('.ed-row').setAttribute('aria-label', 'Tool');
+  const toolGroup = group('tool', 'Tool', [...kindBtns.values()], { radios: 'Tool' });
 
   // Apply to the selection (or the whole tile).
   const setBtn = button('set', 'Set', () => act('set'), { cls: 'ed-set' });
@@ -515,22 +508,18 @@ function createSession(ctx, mode, returnFocus) {
     const line = k !== 'paint' && k !== 'rect';
     if (phone() && !line) return;
     const wasActive = phone() ? selectKind === k : deskKind === k;
-    if (phone()) selectKind = k;
-    else {
-      deskKind = k;
-      if (line) selectKind = k;
-    }
-    if (line) {
-      // Picking a line selects it through the current cell straight away;
-      // picking it again lets go, so Set and Invert act on the whole tile.
-      if (wasActive && sameKind(selection, k)) {
-        selection = null;
-        say('Nothing selected: Set and Invert act on the whole tile');
-      } else {
-        selection = lineThrough(k, cursor.c, cursor.r);
-        say(`Selected ${describeSelection(selection)}`);
-      }
-    }
+    if (!phone()) deskKind = k;
+    if (line) selectKind = k;
+    // Picking a line selects it through the current cell straight away;
+    // picking it again lets go, so Set and Invert act on the whole tile.
+    if (line) choose(wasActive && sameKind(selection, k) ? null : lineThrough(k, cursor.c, cursor.r));
+    else update();
+  }
+
+  /** Selects cells, or none, and says so. */
+  function choose(sel) {
+    selection = sel;
+    say(sel ? `Selected ${describeSelection(sel)}` : 'Nothing selected: Set and Invert act on the whole tile');
     update();
   }
 
@@ -539,12 +528,12 @@ function createSession(ctx, mode, returnFocus) {
     update();
   }
 
-  /** Takes a new drawing as one step of the editor's history. */
-  function apply(next, message) {
-    if (!next || next === grid) return false;
+  /** Takes a new drawing as one step of the editor's history; `moved` is the current cell in it. */
+  function apply(next, message, moved = cursor) {
+    if (!next || next === grid) return;
     record(grid);
+    cursor = moved;
     show(next, message);
-    return true;
   }
 
   function record(before) {
@@ -557,7 +546,7 @@ function createSession(ctx, mode, returnFocus) {
     const resized = next.columns !== grid.columns || next.rows !== grid.rows;
     grid = next;
     if (resized) selection = null;
-    clampCursor();
+    cursor = { c: Math.min(cursor.c, grid.columns - 1), r: Math.min(cursor.r, grid.rows - 1) };
     push();
     say(message);
     update();
@@ -575,75 +564,30 @@ function createSession(ctx, mode, returnFocus) {
     show(redoStack.pop(), 'Redone');
   }
 
-  function clampCursor() {
-    cursor = { c: Math.min(cursor.c, grid.columns - 1), r: Math.min(cursor.r, grid.rows - 1) };
-  }
-
   const maskOf = () => (selection ? selectionMask(grid, selection) : wholeTile(grid));
-
-  function act(name, a, b) {
-    if (closed) return;
-    const C = grid.columns;
-    const R = grid.rows;
-    const what = describeSelection(selection);
-    switch (name) {
-      case 'set':
-        apply(setCells(grid, maskOf(), paintState), `Set ${what} to ${STATE_NAME[paintState].toLowerCase()}`);
-        break;
-      case 'invert':
-        apply(invertCells(grid, maskOf()), `Inverted ${what}`);
-        break;
-      case 'shift': {
-        // A selected row turns round sideways, a selected column up and
-        // down; anything else moves the whole tile.
-        const dir = a > 0 ? 'right' : a < 0 ? 'left' : b > 0 ? 'up' : 'down';
-        if (a && selection?.kind === 'row') apply(shiftRow(grid, selection.r, a), `Shifted row ${selection.r + 1} ${dir}`);
-        else if (b && selection?.kind === 'column') apply(shiftColumn(grid, selection.c, b), `Shifted column ${selection.c + 1} ${dir}`);
-        else {
-          if (apply(shiftTile(grid, a, b), `Shifted the tile ${dir}`)) {
-            cursor = { c: (cursor.c + a + C) % C, r: (cursor.r + b + R) % R };
-            update();
-          }
-        }
-        break;
-      }
-      case 'mirror':
-        apply(mirrorTile(grid, a), a === 'upDown' ? 'Mirrored top to bottom' : 'Mirrored left to right');
-        break;
-      case 'addRow':
-        if (apply(insertRow(grid, cursor.r + 1, cursor.r, EDITOR_MAX), `Added a row: a copy of row ${cursor.r + 1}`)) {
-          cursor = { ...cursor, r: cursor.r + 1 };
-          update();
-        }
-        break;
-      case 'removeRow':
-        apply(removeRow(grid, cursor.r), `Removed row ${cursor.r + 1}`);
-        break;
-      case 'addColumn':
-        if (apply(insertColumn(grid, cursor.c + 1, cursor.c, EDITOR_MAX), `Added a column: a copy of column ${cursor.c + 1}`)) {
-          cursor = { ...cursor, c: cursor.c + 1 };
-          update();
-        }
-        break;
-      case 'removeColumn':
-        apply(removeColumn(grid, cursor.c), `Removed column ${cursor.c + 1}`);
-        break;
-      case 'doubleRows':
-        if (apply(doubleRows(grid, EDITOR_MAX), `Doubled the rows: ${R * 2} rows`)) {
-          cursor = { ...cursor, r: Math.min(cursor.r * 2, grid.rows - 1) };
-          update();
-        }
-        break;
-      case 'fill': {
-        const row = cursor.r;
-        if (apply(quickFill(grid, row, a, EDITOR_MAX), `${FILL_NAME[a]} from row ${row + 1}`)) {
-          cursor = { c: Math.min(cursor.c, grid.columns - 1), r: 0 };
-          update();
-        }
-        break;
-      }
-      default:
-    }
+  // A shift turns a selected row round sideways and a selected column up and
+  // down; anything else moves the whole tile, and the current cell with it.
+  const shiftWhat = (sideways) => (selection?.kind === (sideways ? 'row' : 'column') ? describeSelection(selection) : 'the tile');
+  // What the buttons and keys do to the drawing, by name.
+  const acts = {
+    set: () => apply(setCells(grid, maskOf(), paintState), `Set ${describeSelection(selection)} to ${STATE_NAME[paintState].toLowerCase()}`),
+    invert: () => apply(invertCells(grid, maskOf()), `Inverted ${describeSelection(selection)}`),
+    shift(dc, dr) {
+      const message = `Shifted ${shiftWhat(dc !== 0)} ${dc > 0 ? 'right' : dc < 0 ? 'left' : dr > 0 ? 'up' : 'down'}`;
+      if (dc && selection?.kind === 'row') apply(shiftRow(grid, selection.r, dc), message);
+      else if (dr && selection?.kind === 'column') apply(shiftColumn(grid, selection.c, dr), message);
+      else apply(shiftTile(grid, dc, dr), message, wrapCell(grid, cursor.c + dc, cursor.r + dr));
+    },
+    mirror: (axis) => apply(mirrorTile(grid, axis), axis === 'upDown' ? 'Mirrored top to bottom' : 'Mirrored left to right'),
+    addRow: () => apply(insertRow(grid, cursor.r + 1, cursor.r, EDITOR_MAX), `Added a row: a copy of row ${cursor.r + 1}`, { ...cursor, r: cursor.r + 1 }),
+    removeRow: () => apply(removeRow(grid, cursor.r), `Removed row ${cursor.r + 1}`),
+    addColumn: () => apply(insertColumn(grid, cursor.c + 1, cursor.c, EDITOR_MAX), `Added a column: a copy of column ${cursor.c + 1}`, { ...cursor, c: cursor.c + 1 }),
+    removeColumn: () => apply(removeColumn(grid, cursor.c), `Removed column ${cursor.c + 1}`),
+    doubleRows: () => apply(doubleRows(grid, EDITOR_MAX), `Doubled the rows: ${grid.rows * 2} rows`, { ...cursor, r: cursor.r * 2 }),
+    fill: (layout) => apply(quickFill(grid, cursor.r, layout, EDITOR_MAX), `${FILL_NAME[layout]} from row ${cursor.r + 1}`, { ...cursor, r: 0 }),
+  };
+  function act(name, ...args) {
+    if (!closed) acts[name]?.(...args);
   }
 
   // ---- The grid: pointer and keys ----
@@ -668,6 +612,10 @@ function createSession(ctx, mode, returnFocus) {
     render();
   }
 
+  function resetView() {
+    moveView({ zoom: 1, panX: 0, panY: 0 });
+  }
+
   /** Moves the grid just enough to show a cell of the tile (the keyboard's current cell). */
   function showCell(c, r) {
     if (!view) return;
@@ -688,6 +636,9 @@ function createSession(ctx, mode, returnFocus) {
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
 
+  /** What selection tool t selects by a drag from one view cell to another. */
+  const dragged = (t, from, to) => (t === 'rect' ? { kind: 'rect', c0: from.vc, r0: from.vr, c1: to.vc, r1: to.vr } : lineThrough(t, to.c, to.r));
+
   function startDrag(e, p) {
     const hit = hitCell(view, p.x, p.y);
     const t = tool();
@@ -699,11 +650,7 @@ function createSession(ctx, mode, returnFocus) {
     if (t === 'paint') {
       selection = null;
       paintCells([hit]);
-    } else if (t === 'rect') {
-      selection = { kind: 'rect', c0: hit.vc, r0: hit.vr, c1: hit.vc, r1: hit.vr };
-    } else if (t !== 'cursor') {
-      selection = lineThrough(t, hit.c, hit.r);
-    }
+    } else if (t !== 'cursor') selection = dragged(t, hit, hit);
     render();
   }
 
@@ -766,11 +713,7 @@ function createSession(ctx, mode, returnFocus) {
     if (hit.vc === drag.last.vc && hit.vr === drag.last.vr) return;
     if (drag.tool === 'paint') {
       paintCells(lineCells({ c: drag.last.vc, r: drag.last.vr }, { c: hit.vc, r: hit.vr }).map((q) => ({ vc: q.c, vr: q.r })));
-    } else if (drag.tool === 'rect') {
-      selection = { kind: 'rect', c0: drag.start.vc, r0: drag.start.vr, c1: hit.vc, r1: hit.vr };
-    } else if (drag.tool !== 'cursor') {
-      selection = lineThrough(drag.tool, hit.c, hit.r);
-    }
+    } else if (drag.tool !== 'cursor') selection = dragged(drag.tool, drag.start, hit);
     cursor = { c: hit.c, r: hit.r };
     drag.last = hit;
     render();
@@ -839,32 +782,34 @@ function createSession(ctx, mode, returnFocus) {
       const t = tool();
       if (t === 'paint') apply(paintCell(grid, cursor.c, cursor.r, paintState), `Row ${cursor.r + 1}, column ${cursor.c + 1}: ${STATE_NAME[paintState].toLowerCase()}`);
       else if (t === 'rect') { selection = { kind: 'rect', c0: cursor.c, r0: cursor.r, c1: cursor.c, r1: cursor.r }; update(); }
-      else if (t !== 'cursor') { selection = lineThrough(t, cursor.c, cursor.r); say(`Selected ${describeSelection(selection)}`); update(); }
+      else if (t !== 'cursor') choose(lineThrough(t, cursor.c, cursor.r));
     }
   });
 
-  // Keys anywhere in the editor: the states, Set, Invert, the tools, Esc.
+  // Keys anywhere in the editor: the states, Set, Invert, the view, Esc and, on desktop, the tools.
+  const zoomBy = (factor) => { if (view) moveView(zoomAt(view, factor, view.width / 2, view.height / 2)); };
+  const keys = {
+    1: () => setPaintState(1),
+    2: () => setPaintState(0),
+    3: () => setPaintState(-1),
+    s: () => act('set'),
+    i: () => act('invert'),
+    0: resetView,
+    '+': () => zoomBy(1.25),
+    '=': () => zoomBy(1.25),
+    '-': () => zoomBy(1 / 1.25),
+    escape: () => (selection ? choose(null) : close()),
+  };
+  const toolKeys = { p: () => setKind('paint'), r: () => setKind('row'), c: () => setKind('column') };
   // The host outlives the session, so this comes off again on close.
   const onHostKey = (e) => {
     if (closed || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.target instanceof Element && e.target.closest('input, textarea, select, .save-form')) return;
     const k = e.key.toLowerCase();
-    const state = { 1: 1, 2: 0, 3: -1 }[k];
-    if (state !== undefined) { e.preventDefault(); setPaintState(state); return; }
-    if (k === 'i') { e.preventDefault(); act('invert'); return; }
-    if (view && (k === '+' || k === '=' || k === '-')) {
-      e.preventDefault();
-      moveView(zoomAt(view, k === '-' ? 1 / 1.25 : 1.25, view.width / 2, view.height / 2));
-      return;
-    }
-    if (k === '0') { e.preventDefault(); moveView({ zoom: 1, panX: 0, panY: 0 }); return; }
-    if (k === 's') { e.preventDefault(); act('set'); return; }
-    const kind = { p: 'paint', r: 'row', c: 'column' }[k];
-    if (kind && !phone()) { e.preventDefault(); setKind(kind); return; }
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      if (selection) { selection = null; say('Nothing selected: Set and Invert act on the whole tile'); update(); } else close();
-    }
+    const press = keys[k] ?? (phone() ? null : toolKeys[k]);
+    if (!press) return;
+    e.preventDefault();
+    press();
   };
   host.addEventListener('keydown', onHostKey);
 
@@ -1057,50 +1002,34 @@ function createSession(ctx, mode, returnFocus) {
     const R = grid.rows;
     const ph = phone();
     host.classList.toggle('editor--phone', ph);
-    const d = store.state.design;
-    title.textContent = 'Pattern';
     sizeText.textContent = `${C} × ${R}`;
     sizeText.setAttribute('aria-label', `${C} columns by ${R} rows`);
-    const mm = cellMm();
-    sub.textContent = `Each row prints as one layer and each cell as one point, ${mm1(mm.w)} mm apart. ${start.name}.`;
-    canvas.setAttribute('aria-label', `${title.textContent} grid, ${C} by ${R}. Arrow keys move, Space ${tool() === 'paint' ? 'draws' : 'selects'}.`);
+    sub.textContent = `Each row prints as one layer and each cell as one point, ${mm1(cellMm().w)} mm apart. ${start.name}.`;
+    canvas.setAttribute('aria-label', `Pattern grid, ${C} by ${R}. Arrow keys move, Space ${tool() === 'paint' ? 'draws' : 'selects'}.`);
 
     for (const [v, b] of stateBtns) b.setAttribute('aria-checked', String(v === paintState));
-    for (const [k, b] of kindBtns) {
-      const on = ph ? k === selectKind : k === deskKind;
-      b.setAttribute('aria-checked', String(on));
-      radio(b, on);
-    }
+    for (const [k, b] of kindBtns) b.setAttribute('aria-checked', String(k === (ph ? selectKind : deskKind)));
 
     const what = describeSelection(selection);
-    const stateWord = STATE_NAME[paintState].toLowerCase();
-    setBtn.setAttribute('aria-label', `Set ${what} to ${stateWord}`);
-    setBtn.title = `Set ${what} to ${stateWord} (S)`;
+    const setLabel = `Set ${what} to ${STATE_NAME[paintState].toLowerCase()}`;
+    labelIcon(setBtn, setLabel, `${setLabel} (S)`);
     setBtn.style.setProperty('--ed-tone', `rgb(${TONE[paintState]},${TONE[paintState]},${TONE[paintState]})`);
-    invertBtn.setAttribute('aria-label', `Invert ${what}`);
-    invertBtn.title = `Invert ${what}: out and in swap, flat stays (I)`;
-    const shiftWhat = (axis) => (axis === 'x' && selection?.kind === 'row' ? `row ${selection.r + 1}` : axis === 'y' && selection?.kind === 'column' ? `column ${selection.c + 1}` : 'the tile');
-    ['left', 'right', 'up', 'down'].forEach((dir, i) => {
-      const label = `Shift ${shiftWhat(i < 2 ? 'x' : 'y')} ${dir}`;
-      shiftBtns[i].setAttribute('aria-label', label);
-      shiftBtns[i].title = label;
-    });
+    labelIcon(invertBtn, `Invert ${what}`, `Invert ${what}: out and in swap, flat stays (I)`);
+    ['left', 'right', 'up', 'down'].forEach((dir, i) => labelIcon(shiftBtns[i], `Shift ${shiftWhat(i < 2)} ${dir}`));
 
     tileBtns.addRow.disabled = R >= EDITOR_MAX;
     tileBtns.removeRow.disabled = R <= 1;
     tileBtns.addColumn.disabled = C >= EDITOR_MAX;
     tileBtns.removeColumn.disabled = C <= 1;
     tileBtns.doubleRows.disabled = R * 2 > EDITOR_MAX;
-    tileBtns.addRow.setAttribute('aria-label', `Add a row: a copy of row ${cursor.r + 1}`);
-    tileBtns.removeRow.setAttribute('aria-label', `Remove row ${cursor.r + 1}`);
-    tileBtns.addColumn.setAttribute('aria-label', `Add a column: a copy of column ${cursor.c + 1}`);
-    tileBtns.removeColumn.setAttribute('aria-label', `Remove column ${cursor.c + 1}`);
-    for (const b of Object.values(tileBtns)) b.title = b.getAttribute('aria-label');
+    labelIcon(tileBtns.addRow, `Add a row: a copy of row ${cursor.r + 1}`);
+    labelIcon(tileBtns.removeRow, `Remove row ${cursor.r + 1}`);
+    labelIcon(tileBtns.addColumn, `Add a column: a copy of column ${cursor.c + 1}`);
+    labelIcon(tileBtns.removeColumn, `Remove column ${cursor.c + 1}`);
     for (const [k, b] of Object.entries(fillBtns)) {
       const size = fillSize(C, k);
       b.disabled = size.columns > EDITOR_MAX || size.rows > EDITOR_MAX;
-      b.setAttribute('aria-label', `${FILL_NAME[k]} from row ${cursor.r + 1}`);
-      b.title = b.getAttribute('aria-label');
+      labelIcon(b, `${FILL_NAME[k]} from row ${cursor.r + 1}`);
     }
     fillTitle.textContent = `Quick fills from row ${cursor.r + 1}`;
 
@@ -1111,7 +1040,7 @@ function createSession(ctx, mode, returnFocus) {
       b.setAttribute('aria-selected', String(id === tab));
       b.tabIndex = id === tab ? 0 : -1;
     }
-    d && render();
+    render();
   }
 
   // ---- Lifecycle ----
