@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DESIGN_SCHEMA, DESIGN_VERSION, LIMITS, MAX_KNOTS, cloneDesign, defaultDesign, deleteKnot, designsEqual,
+  DESIGN_SCHEMA, DESIGN_VERSION, LIMITS, MAX_KNOTS, cloneDesign, compactDesign, defaultDesign, deleteKnot,
   insertKnot, looksLikeDesign, moveKnot, normaliseDesign, setDepth, setHeight, setWidth, widestRadius,
 } from '../core/design.js';
 import { presets } from './support/fixtures.js';
@@ -12,7 +12,7 @@ test('the default design is the Classic vase preset, named Design 1', () => {
   assert.equal(d.schema, DESIGN_SCHEMA);
   assert.equal(d.version, DESIGN_VERSION);
   const preset = normaliseDesign(presets[0]);
-  assert.ok(designsEqual(d, preset));
+  assert.deepEqual({ ...d, meta: {} }, { ...preset, meta: {} });
   assert.equal(d.form.profile.cornerMm, 0);
   assert.notEqual(defaultDesign(), defaultDesign());
 });
@@ -20,9 +20,9 @@ test('the default design is the Classic vase preset, named Design 1', () => {
 test('normalising a preset keeps it as it is', () => {
   for (const p of presets) {
     const n = normaliseDesign(p);
-    assert.ok(designsEqual(n, { ...p, form: { ...p.form, profile: { ...p.form.profile, cornerMm: 0 } } }), p.meta.name);
+    assert.deepEqual(compactDesign(n), { ...p, form: { ...p.form, profile: { ...p.form.profile, cornerMm: 0 } } }, p.meta.name);
     assert.deepEqual(n.meta, p.meta);
-    assert.ok(designsEqual(normaliseDesign(n), n), 'idempotent');
+    assert.deepEqual(normaliseDesign(n), n, 'idempotent');
   }
 });
 
@@ -103,15 +103,6 @@ test('looksLikeDesign tells a design file from other JSON', () => {
   for (const bad of [null, 3, 'design', [], {}, { hello: 1 }, { schema: 'vasecreator/printer', form: {} }, { form: 3 }]) {
     assert.equal(looksLikeDesign(bad), false);
   }
-});
-
-test('designsEqual ignores meta', () => {
-  const a = defaultDesign();
-  const b = cloneDesign(a);
-  b.meta.name = 'Other';
-  assert.ok(designsEqual(a, b));
-  b.form.twist.degrees = 5;
-  assert.ok(!designsEqual(a, b));
 });
 
 test('LIMITS give min, max and step for every edited field', () => {

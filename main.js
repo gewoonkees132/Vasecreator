@@ -242,7 +242,6 @@ async function boot() {
     presets,
     engine,
     renderer,
-    handles,
     db,
     thumbnailFor,
     /** Fit the camera once the next preview arrives (after opening a design). */

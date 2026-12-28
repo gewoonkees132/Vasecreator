@@ -295,7 +295,7 @@ export function createStore({ design, history = null, printer = null, label = 'S
     const current = steps[pointer];
     const ordered = saved.order.map((id) => byId.get(id)).filter(Boolean);
     const extra = steps.filter((s) => !listed.has(s.id) && (!sent.has(s.id) || s === current));
-    const next = extra.length ? mergeHistory(ordered, extra, { cap: Infinity }).steps : ordered;
+    const next = extra.length ? mergeHistory(ordered, extra, { cap: Infinity }) : ordered;
     const same = next.length === steps.length && next.every((s, i) => s === steps[i]);
     if (same) return;
     steps = next;

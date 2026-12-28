@@ -49,14 +49,13 @@ export const SIZE_AXES = {
  * @param {(x: number) => number} o.apply sets the form size and returns the size it really got (limits clamp it)
  * @param {() => Promise<number | null>} o.measure the outer size after the last apply; null means stop (cancelled)
  * @param {number} [o.tolerance] close enough, mm (the axis' own tolerance)
- * @param {number} [o.maxPasses]
  * @returns {Promise<{ x: number, m: number | null, passes: number }>}
  */
-export async function fitOuterSize({ target, x, m, apply, measure, tolerance = SIZE_TOLERANCE_MM, maxPasses = MAX_PASSES }) {
+export async function fitOuterSize({ target, x, m, apply, measure, tolerance = SIZE_TOLERANCE_MM }) {
   if (m == null) m = await measure();
   let prev = null;
   let passes = 0;
-  while (m != null && passes < maxPasses && Math.abs(target - m) > tolerance) {
+  while (m != null && passes < MAX_PASSES && Math.abs(target - m) > tolerance) {
     let slope = 1;
     if (prev && Math.abs(x - prev.x) > 1e-9) {
       slope = Math.min(Math.max((m - prev.m) / (x - prev.x), 0.2), 5);

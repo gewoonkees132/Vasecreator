@@ -106,12 +106,12 @@ export function validateTemplates(printer) {
  */
 function flowAt(tp, p, h, baseFlow) {
   if (tp.kinds[p] === KIND.base) return baseFlow;
-  const height = tp.heights ? tp.heights[p] : h;
+  const height = tp.heights[p];
   return height === h ? 1 : height / h;
 }
 
 /** Volume (mm³) laid down in each layer of a toolpath, each bead with its flow (flowAt). */
-export function layerVolumes(tp, areaMm2, baseFlow = 1) {
+function layerVolumes(tp, areaMm2, baseFlow) {
   const { path, kinds, layerStarts } = tp;
   const h = tp.model.h;
   const L = layerStarts.length - 1;
@@ -244,7 +244,7 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
     return word;
   };
 
-  function move(x, y, z, kind, speedMmS, partCoords = true, flow = 1) {
+  function move(x, y, z, kind, speedMmS, flow = 1) {
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) throw new GcodeError('The toolpath has a point that is not a number');
     const f = speedMmS * 60;
     if (!(f > 0) || !Number.isFinite(f)) throw new GcodeError('A move has no feed rate');
@@ -253,8 +253,8 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
     const dz = z - cz;
     const length = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (length < 1e-9) return 0;
-    const xs = f3(x + (partCoords ? ox : 0));
-    const ys = f3(y + (partCoords ? oy : 0));
+    const xs = f3(x + ox);
+    const ys = f3(y + oy);
     const zs = f3(z);
     let line = 'G1';
     if (xs !== lastX || Number.isNaN(cx)) line += ` X${xs}`;
@@ -489,7 +489,7 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
         const nominal = feed[kind];
         speed = Math.max(nominal * slow, Math.min(nominal, speeds.minSpeedMmS));
       }
-      slowedTime += move(path[3 * p], path[3 * p + 1], path[3 * p + 2], kind, speed, true, flowAt(tp, p, h, baseFlow)) / speed;
+      slowedTime += move(path[3 * p], path[3 * p + 1], path[3 * p + 2], kind, speed, flowAt(tp, p, h, baseFlow)) / speed;
     }
     if (speeds.minLayerTimeS > 0 && slowedTime > 0 && slowedTime < speeds.minLayerTimeS - 1e-6) {
       lines.push(`G4 P${fF((speeds.minLayerTimeS - slowedTime) * 1000)}`);

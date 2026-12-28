@@ -163,9 +163,8 @@ export function createWallModel(design, library, { images } = {}) {
   const morphAmp = morphOn ? morph.amplitude : 0;
   /** The morph's radial push in mm at height z, position u (0 without a morph). */
   const morphAt = morphOn ? morph.at : () => 0;
-  // Least and most push around at height z, for the base infill and the skirt.
+  // Least and most push around at height z, with a morph, for the base infill and the skirt.
   function morphRange(z) {
-    if (!morphOn) return { lo: 0, hi: 0 };
     let lo = Infinity;
     let hi = -Infinity;
     for (let k = 0; k < 256; k++) {

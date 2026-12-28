@@ -75,7 +75,7 @@ const timeOf = (step) => (Number.isFinite(step.time) ? step.time : 0);
  * @param {S[]} stored  oldest first
  * @param {S[]} local   oldest first
  * @param {{ cap?: number, keep?: Iterable<string> }} [options]
- * @returns {{ steps: S[], dropped: string[] }}
+ * @returns {S[]}
  */
 export function mergeHistory(stored, local, { cap = MAX_STEPS, keep = [] } = {}) {
   const seen = new Set();
@@ -89,18 +89,12 @@ export function mergeHistory(stored, local, { cap = MAX_STEPS, keep = [] } = {})
     else merged.push(others[j++]);
   }
   let excess = merged.length - cap;
-  if (excess <= 0) return { steps: merged, dropped: [] };
   const kept = new Set(keep);
-  const dropped = [];
-  const steps = merged.filter((s) => {
-    if (excess > 0 && !kept.has(s.id)) {
-      excess -= 1;
-      dropped.push(s.id);
-      return false;
-    }
-    return true;
+  return merged.filter((s) => {
+    if (excess <= 0 || kept.has(s.id)) return true;
+    excess -= 1;
+    return false;
   });
-  return { steps, dropped };
 }
 
 /**
@@ -140,7 +134,7 @@ export function planHistorySave({ meta, keys, records }, { steps, dirty, pointer
     .forEach(([name, p]) => { pointers[name] = { id: p.id, at: Number(p.at) || 0 }; });
 
   const keep = Object.values(pointers).map((p) => p.id);
-  const merged = mergeHistory(others, local, { cap, keep }).steps;
+  const merged = mergeHistory(others, local, { cap, keep });
   const order = merged.map((s) => s.id);
   const inMerged = new Set(order);
 
@@ -167,7 +161,7 @@ function orderLoaded(meta, entries) {
   const listed = Array.isArray(meta?.order) ? meta.order.map((id) => byId.get(id)).filter(Boolean) : [];
   const inList = new Set(listed);
   const rest = [...byId.values()].filter((r) => !inList.has(r)).sort((a, b) => timeOf(a) - timeOf(b));
-  return mergeHistory(rest, listed, { cap: Infinity }).steps;
+  return mergeHistory(rest, listed, { cap: Infinity });
 }
 
 function promised(request) {

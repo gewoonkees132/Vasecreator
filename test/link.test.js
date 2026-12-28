@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { designsEqual, normaliseDesign } from '../core/design.js';
+import { normaliseDesign } from '../core/design.js';
 import { newPattern } from '../core/layer-pattern.js';
 import { MAX_LINK_JSON, readLinkHash } from '../core/link.js';
 import { designLink, packDesign, unpackDesign } from '../store/link.js';
@@ -17,7 +17,7 @@ test('every preset survives a link', async () => {
     assert.ok(link.length < 1500, `${p.meta.name}: ${link.length}`);
     const read = readLinkHash(new URL(link).hash);
     assert.equal(read.kind, 'design');
-    assert.ok(designsEqual(normaliseDesign(await unpackDesign(read.value)), d), p.meta.name);
+    assert.deepEqual({ ...normaliseDesign(await unpackDesign(read.value)), meta: d.meta }, d, p.meta.name);
   }
 });
 
@@ -62,7 +62,7 @@ test('a quote, bracket or backtick after a link, plain or percent-encoded, is cu
   for (const tail of ['%22', '%3E', '%60', '"', '>', '`', '%22%3E', ').']) {
     const read = readLinkHash(`#design=${packed}${tail}`);
     assert.equal(read.value, packed, tail);
-    assert.ok(designsEqual(normaliseDesign(await unpackDesign(read.value)), d), tail);
+    assert.deepEqual({ ...normaliseDesign(await unpackDesign(read.value)), meta: d.meta }, d, tail);
   }
   assert.deepEqual(readLinkHash('#with=k7m2fq9xd0a1b2c3%22'), { kind: 'with', room: 'k7m2fq9xd0a1b2c3' });
   assert.deepEqual(readLinkHash('#with=k7m2fq9xd0a1b2c3>'), { kind: 'with', room: 'k7m2fq9xd0a1b2c3' });

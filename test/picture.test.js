@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PICTURE_KINDS, PICTURE_SIDE, POT_VIEWS, VIEW_SIDE, drawingView, frameOf, keepMaskAlong, layersOf, lookOf, marksOf, potView, reliefOf, wallScale, wallView } from '../core/picture.js';
-import { drawText, isGray, newRgb, textWidth } from '../core/pixels.js';
+import { drawText, newRgb, textWidth } from '../core/pixels.js';
 import { GLYPHS, GLYPH_WIDTH, glyphOf } from '../core/glyphs.js';
 import { computePreview } from '../core/engine.js';
 import { KIND, MAX_PREVIEW_POINTS, buildToolpath } from '../core/toolpath.js';
@@ -234,6 +234,7 @@ test('the rolled-out wall shows a slanted Pattern\'s slant and the seam', () => 
 
 // Issue #23: a pot that warns shows where, in colour, with the key; a pot that does not has no colour.
 test('a pot that warns shows where in colour, with the key; one that does not has no colour', () => {
+  const isGray = ({ data }) => data.every((v, i) => v === data[i - (i % 3)]);
   const calm = looked(classic());
   assert.deepEqual(calm.marks.list, []);
   for (const view of VIEWS) assert.ok(isGray(potView(calm, view)), view);

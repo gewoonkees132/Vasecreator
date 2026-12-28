@@ -41,7 +41,6 @@ test('computePreview returns the PreviewResult contract', () => {
   assert.equal(r.size.heightMm, 170);
   assert.ok(Math.abs(r.size.widthMm - (r.bounds.max[0] - r.bounds.min[0] + 8)) < 1e-9);
   assert.ok(r.size.widthMm > 2 * 62 && r.size.widthMm < 2 * 66 + 8);
-  assert.equal(typeof r.computeMs, 'number');
   assert.ok(r.kinds.every((k) => k <= 3), 'one wall in the design view');
   // Every array has its own buffer, so all can be transferred.
   const arrays = [r.positions, r.kinds, r.issues, r.heights, r.layerStarts, r.profileLine, r.seamLine];
@@ -73,8 +72,9 @@ test('the live preview is fast', () => {
   const times = [];
   let points = 0;
   for (let i = 0; i < 10; i++) {
+    const start = performance.now();
     const r = computePreview(design, { library });
-    times.push(r.computeMs);
+    times.push(performance.now() - start);
     points = r.pointCount;
   }
   times.sort((a, b) => a - b);

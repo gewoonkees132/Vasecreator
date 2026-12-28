@@ -88,17 +88,16 @@ export const MAX_SLANT_DEG = 8;
 /**
  * The degrees a layer that give the same lean, on the Pattern's average
  * layer, as a slant saved in cells a layer before #19: a cell is 360° / N of
- * a lap. N is exact when the drawing is in the design or the library given;
+ * a lap. N is exact when the drawing is one of your own, in the design;
  * otherwise it is what the density asks for (spacing on the average layer, or
  * points). Held to ±8° and to hundredths.
  * @param {object} design normalised, with a Pattern (any slant)
  * @param {number} cells
- * @param {object} [library]
  */
-export function slantDegreesOfCells(design, cells, library = {}) {
+export function slantDegreesOfCells(design, cells) {
   if (!cells) return 0;
   let nodes = 0;
-  try { nodes = patternReadout(design, library)?.nodes ?? 0; } catch { nodes = 0; }
+  try { nodes = patternReadout(design, {})?.nodes ?? 0; } catch { nodes = 0; }
   if (!nodes) {
     const p = design.pattern;
     if (p.density.by === 'points') nodes = p.density.points;

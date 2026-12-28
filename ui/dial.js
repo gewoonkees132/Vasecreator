@@ -40,9 +40,9 @@ export function dragPosition(start, dx, px, step) {
   return start - (dx / px) * step;
 }
 
-/** v on the grid of whole steps (from 0), rounded to `decimals`. */
-export function snapToStep(v, step, decimals = 6) {
-  return roundTo(Math.round(v / step) * step, decimals);
+/** v on the grid of whole steps (from 0), to six decimals. */
+export function snapToStep(v, step) {
+  return roundTo(Math.round(v / step) * step, 6);
 }
 
 /** The value ≡ v (mod period) nearest to `around`, so a wrapped dial never spins the long way. */

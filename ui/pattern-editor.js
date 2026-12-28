@@ -77,19 +77,18 @@ const TABS = {
 /**
  * Where the tile and its repeats sit in a canvas of width × height CSS px:
  * the tile in the middle at the cells' true proportions (aspect = cell
- * height ÷ cell width), with room round it for the repeats. Cells never
- * grow past maxCellW × maxCellH, so a small tile shows more repeats.
+ * height ÷ cell width), over at most 0.8 of it each way, which leaves room
+ * for the repeats. Cells never grow past 80 × 56 px, so a small tile shows
+ * more repeats.
  * View cells are counted from the tile's bottom-left cell: vc to the right,
  * vr upwards (row 0 of a drawing is its bottom row, the first layer).
  * @returns {{ width: number, height: number, columns: number, rows: number, cw: number, ch: number,
  *   ox: number, oy: number, tw: number, th: number, c0: number, c1: number, r0: number, r1: number }}
  *   ox, oy: the tile's top-left corner; c0…c1, r0…r1: the view cells in sight
  */
-export function gridView(width, height, columns, rows, aspect, {
-  fill = 0.8, maxCellW = 80, maxCellH = 56, minCell = 0, zoom = 1, panX = 0, panY = 0,
-} = {}) {
+export function gridView(width, height, columns, rows, aspect, { minCell = 0, zoom = 1, panX = 0, panY = 0 } = {}) {
   const a = aspect > 0 ? aspect : 1;
-  const fitCw = Math.max(Math.min((width * fill) / columns, (height * fill) / (rows * a), maxCellW, maxCellH / a), 1e-3);
+  const fitCw = Math.max(Math.min((width * 0.8) / columns, (height * 0.8) / (rows * a), 80, 56 / a), 1e-3);
   // Never smaller than a cell a finger or a pointer hits easily (D56): a
   // tile that then runs past the stage pans instead.
   const baseCw = Math.max(fitCw, minCell / Math.min(1, a));
@@ -358,11 +357,10 @@ function createSession(ctx, mode, returnFocus) {
     detachers.push(attachPressLabel(b));
     return b;
   }
-  function group(id, name, children, { desk = false, extra = null } = {}) {
+  function group(id, name, children, { desk = false } = {}) {
     const el = h('div', { class: 'ed-group', role: 'group', 'aria-label': name }, [
       h('span', { class: 'ed-group-title', 'aria-hidden': 'true', text: name }),
       h('div', { class: 'ed-row' }, children),
-      extra,
     ]);
     el.dataset.group = id;
     if (desk) el.dataset.desk = '';

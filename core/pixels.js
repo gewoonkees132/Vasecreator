@@ -81,10 +81,3 @@ export function drawText(img, x, y, text, c, { scale = 1, align = 'left' } = {})
     pen += GLYPH_ADVANCE * scale;
   }
 }
-
-/** Whether every pixel of a picture is a shade of gray (no colour at all). */
-export function isGray(img) {
-  const d = img.data;
-  for (let i = 0; i < d.length; i += 3) if (d[i] !== d[i + 1] || d[i] !== d[i + 2]) return false;
-  return true;
-}
