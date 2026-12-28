@@ -1165,11 +1165,25 @@ function createSession(ctx, mode, returnFocus) {
   }
 
   const api = {
+    /** The drawing's content id, as it goes on the pot. */
+    get id() { return currentId(); },
+    get grid() { return grid; },
+    get selection() { return selection; },
+    get cursor() { return cursor; },
+    /** The grid's geometry as last drawn (gridView), for scripted checks. */
+    get view() { return view; },
     undo,
     redo,
     canUndo: () => !closed && undoStack.length > 0,
     canRedo: () => !closed && redoStack.length > 0,
     close: () => close(),
+    /** For scripted checks: an action by name, as the buttons run them. */
+    act,
+    setPaintState,
+    setKind,
+    setTab,
+    select(sel) { selection = sel; update(); },
+    setCursor(c, r) { cursor = wrapCell(grid, c, r); update(); },
   };
   ctx.editorHistory = api;
   store.setView({ editor: true });
