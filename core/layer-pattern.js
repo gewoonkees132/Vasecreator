@@ -78,7 +78,7 @@ export function defaultSpacingMm(beadWidthMm) {
  */
 export const DEPTH_BEADS = Object.freeze({ max: 2 / 3, default: 2 / 3 });
 export const DEFAULT_POINTS = 96;
-/** The most nodes a layer may have: the toolpath's MAX_POINTS_PER_LAYER (a test keeps them equal). */
+/** The most nodes a layer may have, and the most points the toolpath gives one (MAX_POINTS_PER_LAYER). */
 export const MAX_NODES = 1600;
 /** A Pattern without slant (D70, #19). */
 export const NO_SLANT = Object.freeze({ degrees: 0, perFacet: false, toDegrees: 0 });
@@ -103,11 +103,7 @@ export function slantDegreesOfCells(design, cells) {
     if (p.density.by === 'points') nodes = p.density.points;
     else {
       const { first, last } = wallRange(design);
-      const profile = createProfile(design.form.profile);
-      const unit = createPlan(design.form.plan).unitPerimeter;
-      let sum = 0;
-      for (let i = first; i <= last; i++) sum += profile.at((i + 1) * design.layers.layerHeightMm) * unit;
-      nodes = Math.round(sum / Math.max(last - first + 1, 1) / p.density.spacingMm);
+      nodes = Math.round(roundMm(plainWall(design), design, first, last).mean / p.density.spacingMm);
     }
   }
   const deg = (cells * 360) / Math.max(nodes, 1);
@@ -132,8 +128,8 @@ export function slantPerFacet(design) {
 }
 
 /**
- * The pot's layers: all of them, the base's, and the wall's above it (#20:
- * the Pattern's range counts wall layers from 1).
+ * The pot's layers: all of them, the base's, whole pairs only (D76), and the
+ * wall's above it (#20: the Pattern's range counts wall layers from 1).
  * @param {{ form: { height: number }, layers: { layerHeightMm: number }, base: { layers: number } }} d
  * @returns {{ layers: number, base: number, wall: number }}
  */
@@ -141,6 +137,35 @@ export function layerCounts(d) {
   const layers = Math.max(1, Math.round(d.form.height / d.layers.layerHeightMm));
   const base = wholePairs(d.base.layers, layers);
   return { layers, base, wall: layers - base };
+}
+
+/** What the plain wall is measured with: the profile, and how long the outline is at radius 1. */
+export const plainWall = (design) => ({
+  profile: createProfile(design.form.profile),
+  unitPerimeter: createPlan(design.form.plan).unitPerimeter,
+});
+
+/**
+ * How long the plain wall is round the pot, in mm, over layers `first` to
+ * `last` (from the bottom, counted from 0), each at its top: on average, at
+ * the narrowest and at the widest. Halfway up the pot when there are none.
+ * @param {ReturnType<typeof plainWall>} wall
+ * @param {object} design normalised
+ * @returns {{ mean: number, least: number, most: number }}
+ */
+export function roundMm({ profile, unitPerimeter }, design, first, last) {
+  const H = design.form.height;
+  let sum = 0;
+  let least = Infinity;
+  let most = 0;
+  for (let i = first; i <= last; i++) {
+    const round = profile.at(Math.min(H, (i + 1) * design.layers.layerHeightMm)) * unitPerimeter;
+    sum += round;
+    least = Math.min(least, round);
+    most = Math.max(most, round);
+  }
+  if (first > last) sum = least = most = profile.at(H / 2) * unitPerimeter;
+  return { mean: sum / Math.max(last - first + 1, 1), least, most };
 }
 
 /** The top wall layer, the most From and To can be (#20). */
@@ -237,17 +262,16 @@ export function fadeAt(fade, t, u) {
  * @param {{ by: string, spacingMm: number, points: number }} density
  * @param {number} columns
  * @param {number} perimeterMm the average layer's perimeter in the range (#14)
- * @param {number} maxNodes the most nodes a layer may have
- * @returns {{ repeats: number, nodes: number, clamped: boolean }}
+ * @returns {{ repeats: number, nodes: number, clamped: boolean }} at most MAX_NODES nodes
  */
-export function nodesAround(density, columns, perimeterMm, maxNodes) {
+export function nodesAround(density, columns, perimeterMm) {
   // The whole number of tiles whose spacing on the average layer is nearest
   // the one asked for (a hair under a half rounds up, so 4 tiles stay 4).
   let repeats = density.by === 'points'
     ? Math.round(density.points / columns)
     : Math.round(perimeterMm / (columns * density.spacingMm) + 1e-9);
   repeats = Math.max(1, repeats);
-  const most = Math.max(1, Math.floor(maxNodes / columns));
+  const most = Math.max(1, Math.floor(MAX_NODES / columns));
   const clamped = repeats > most;
   if (clamped) repeats = most;
   return { repeats, nodes: repeats * columns, clamped };
@@ -261,12 +285,11 @@ export function nodesAround(density, columns, perimeterMm, maxNodes) {
  * @param {number} nodes
  * @param {number} perimeterMaxMm the widest layer's perimeter in the range
  * @param {number} beadWidthMm
- * @param {number} maxNodes the most points a layer may have
  */
-export function extraPoints(softenCells, nodes, perimeterMaxMm, beadWidthMm, maxNodes) {
+function extraPoints(softenCells, nodes, perimeterMaxMm, beadWidthMm) {
   if (!(softenCells > 0)) return 0;
   const want = Math.ceil(perimeterMaxMm / nodes / (beadWidthMm / 2) - 1e-9) - 1;
-  return Math.max(0, Math.min(want, Math.floor(maxNodes / nodes) - 1));
+  return Math.max(0, Math.min(want, Math.floor(MAX_NODES / nodes) - 1));
 }
 
 /**
@@ -275,36 +298,23 @@ export function extraPoints(softenCells, nodes, perimeterMaxMm, beadWidthMm, max
  * N = repeats × columns from the density, measured on their average (#14).
  * @param {object} design normalised, with a Pattern
  * @param {object | null} recipe its drawing
- * @param {{ profile: { at(z: number): number }, unitPerimeter: number, layerCount: number,
- *           baseLayers: number, maxNodes: number }} wall
+ * @param {ReturnType<typeof plainWall>} wall
  */
-function patternLayout(design, recipe, { profile, unitPerimeter, layerCount, baseLayers, maxNodes }) {
+function patternLayout(design, recipe, wall) {
   const p = design.pattern;
-  const h = design.layers.layerHeightMm;
-  const w = design.layers.beadWidthMm;
-  // The range counts wall layers from 1 (#20): wall layer 1 is layer baseLayers.
-  let first = baseLayers + p.fromLayer - 1;
-  const last = Math.min(layerCount - 1, baseLayers + p.toLayer - 1);
+  // The range counts wall layers from 1 (#20): wall layer 1 is the first above the base.
+  const { layers, base } = layerCounts(design);
+  let first = base + p.fromLayer - 1;
+  const last = Math.min(layers - 1, base + p.toLayer - 1);
   if (first > last) first = last + 1;
   const columns = recipe ? recipe.columns : 1;
   const rows = recipe ? recipe.rows : 1;
-  let perimeterMin = Infinity;
-  let perimeterMax = 0;
-  let perimeterSum = 0;
-  for (let i = first; i <= last; i++) {
-    const perimeter = profile.at((i + 1) * h) * unitPerimeter;
-    if (perimeter < perimeterMin) perimeterMin = perimeter;
-    if (perimeter > perimeterMax) perimeterMax = perimeter;
-    perimeterSum += perimeter;
-  }
-  let perimeterMean = perimeterSum / (last - first + 1);
-  if (first > last) perimeterMin = perimeterMax = perimeterMean = profile.at(design.form.height / 2) * unitPerimeter;
-  const { repeats, nodes, clamped } = nodesAround(p.density, columns, perimeterMean, maxNodes);
-  const extra = extraPoints(p.softenCells, nodes, perimeterMax, w, maxNodes);
+  const { mean, least, most } = roundMm(wall, design, first, last);
+  const { repeats, nodes, clamped } = nodesAround(p.density, columns, mean);
+  const extra = extraPoints(p.softenCells, nodes, most, design.layers.beadWidthMm);
   return {
     first, last, columns, rows, repeats, nodes, clamped, extra, pointsPerLayer: nodes * (extra + 1),
-    perimeterMm: perimeterMean, perimeterMinMm: perimeterMin,
-    spacingMm: perimeterMean / nodes, spacingMinMm: perimeterMin / nodes, spacingMaxMm: perimeterMax / nodes,
+    perimeterMm: mean, spacingMm: mean / nodes, spacingMinMm: least / nodes, spacingMaxMm: most / nodes,
   };
 }
 
@@ -316,7 +326,7 @@ function patternLayout(design, recipe, { profile, unitPerimeter, layerCount, bas
  * @param {object} design normalised
  * @param {object} library
  * @returns {null | { columns: number, rows: number, repeats: number, nodes: number, clamped: boolean,
- *   spacingMm: number, spacingMinMm: number, spacingMaxMm: number, perimeterMm: number, perimeterMinMm: number, layers: number }}
+ *   spacingMm: number, spacingMinMm: number, spacingMaxMm: number, perimeterMm: number, layers: number }}
  *   null without a Pattern or when its drawing can't be found; layers is how many it prints on;
  *   spacingMm and perimeterMm are the average layer's, the others the narrowest and the widest
  */
@@ -324,20 +334,11 @@ export function patternReadout(design, library) {
   if (!design.pattern) return null;
   const recipe = findDrawing(design, library);
   if (!recipe) return null;
-  const h = design.layers.layerHeightMm;
-  const layerCount = Math.max(1, Math.round(design.form.height / h));
-  const l = patternLayout(design, recipe, {
-    profile: createProfile(design.form.profile),
-    unitPerimeter: createPlan(design.form.plan).unitPerimeter,
-    layerCount,
-    baseLayers: wholePairs(design.base.layers, layerCount),
-    maxNodes: MAX_NODES,
-  });
+  const l = patternLayout(design, recipe, plainWall(design));
   return {
     columns: l.columns, rows: l.rows, repeats: l.repeats, nodes: l.nodes, clamped: l.clamped,
     spacingMm: l.spacingMm, spacingMinMm: l.spacingMinMm, spacingMaxMm: l.spacingMaxMm,
-    perimeterMm: l.perimeterMm, perimeterMinMm: l.perimeterMinMm,
-    layers: Math.max(0, l.last - l.first + 1),
+    perimeterMm: l.perimeterMm, layers: Math.max(0, l.last - l.first + 1),
     // The nodes plus Soften's points between them, a layer and over all its layers.
     extra: l.extra, pointsPerLayer: l.pointsPerLayer, points: l.pointsPerLayer * Math.max(0, l.last - l.first + 1),
   };
@@ -347,11 +348,10 @@ export function patternReadout(design, library) {
  * Everything the toolpath needs to add the Pattern, precomputed once.
  * @param {object} design normalised
  * @param {object} library
- * @param {{ profile: { at(z: number): number }, unitPerimeter: number, layerCount: number,
- *           baseLayers: number, maxNodes: number, facetAt?: (z: number, u: number) => number }} wall
+ * @param {{ profile: { at(z: number): number }, unitPerimeter: number, facetAt?: (z: number, u: number) => number }} wall
  *   facetAt: the Facets morph's face at (z, u), for a slant per facet (D71)
  * @returns {null | {
- *   drawing: string, missing: boolean, active: boolean, recipe: object | null,
+ *   missing: boolean, active: boolean,
  *   columns: number, rows: number, repeats: number, nodes: number, clamped: boolean,
  *   first: number, last: number, depthMm: number, spacingMinMm: number, spacingMaxMm: number,
  *   extra: number, pointsPerLayer: number,
@@ -400,7 +400,7 @@ export function createLayerPattern(design, library, wall) {
   // The hold-back (D114): one share a layer, 0–1, of the depth every node
   // of the layer keeps, set by the wall model (core/toolpath.js) where the
   // wall is too slim for the drawing's full depth; 1 elsewhere.
-  const hold = new Float64Array(Math.max(wall.layerCount, 1)).fill(1);
+  const hold = new Float64Array(layerCounts(design).layers).fill(1);
 
   // Node displacements per layer. Wall points alternate between their own
   // layer and the one below (the checks), so two layers are kept.
@@ -523,7 +523,7 @@ export function createLayerPattern(design, library, wall) {
   }
 
   return {
-    drawing: p.drawing, missing: !recipe, active, recipe,
+    missing: !recipe, active,
     columns, rows, repeats, nodes: N, clamped, first, last, depthMm: p.depthMm,
     extra, pointsPerLayer, spacingMm, spacingMinMm, spacingMaxMm,
     inRange, rowOf, at, seamColumn,

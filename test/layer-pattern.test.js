@@ -9,8 +9,9 @@ import { designChecks } from '../core/checks.js';
 import { normaliseDesignReport } from '../core/corrections.js';
 import { normalisePrinter } from '../core/printer.js';
 import { computePreview } from '../core/engine.js';
+import { potNumbers } from '../core/numbers.js';
 import { createProfile } from '../core/profile.js';
-import { defaultPatternRange, fadeAt, layerCounts, nodesAround, patternReadout } from '../core/layer-pattern.js';
+import { defaultPatternRange, fadeAt, layerCounts, nodesAround, patternReadout, plainWall, roundMm } from '../core/layer-pattern.js';
 import { TILES, cylinder, library, linearDesign, presets, withPattern } from './support/fixtures.js';
 
 const TAU = 2 * Math.PI;
@@ -295,10 +296,10 @@ test('Soften blurs the cells, wrapping round the tile, and keeps the zigzag symm
 });
 
 test('density: points per layer is a whole number of tiles; spacing snaps to whole repeats; both clamp at the cap', () => {
-  assert.deepEqual(nodesAround({ by: 'points', points: 100, spacingMm: 3 }, 3, 500, 1600), { repeats: 33, nodes: 99, clamped: false });
-  assert.deepEqual(nodesAround({ by: 'spacing', points: 0, spacingMm: 3 }, 4, 100, 1600), { repeats: 8, nodes: 32, clamped: false });
-  assert.deepEqual(nodesAround({ by: 'spacing', points: 0, spacingMm: 3 }, 4, 5, 1600), { repeats: 1, nodes: 4, clamped: false });
-  assert.deepEqual(nodesAround({ by: 'points', points: 1600, spacingMm: 3 }, 7, 0, 1600), { repeats: 228, nodes: 1596, clamped: true });
+  assert.deepEqual(nodesAround({ by: 'points', points: 100, spacingMm: 3 }, 3, 500), { repeats: 33, nodes: 99, clamped: false });
+  assert.deepEqual(nodesAround({ by: 'spacing', points: 0, spacingMm: 3 }, 4, 100), { repeats: 8, nodes: 32, clamped: false });
+  assert.deepEqual(nodesAround({ by: 'spacing', points: 0, spacingMm: 3 }, 4, 5), { repeats: 1, nodes: 4, clamped: false });
+  assert.deepEqual(nodesAround({ by: 'points', points: 1600, spacingMm: 3 }, 7, 0), { repeats: 228, nodes: 1596, clamped: true });
   // The points face keeps its count when the pot changes size.
   for (const radius of [30, 60]) {
     const d = withPattern(cylinder({ height: 30, radius }), TILES.knit, { density: { by: 'points', spacingMm: 3, points: 96 } });
@@ -306,6 +307,29 @@ test('density: points per layer is a whole number of tiles; spacing snaps to who
     assert.equal(tp.model.pattern.nodes, 96);
     assert.ok(tp.model.patternPoints <= MAX_POINTS_PER_LAYER);
   }
+});
+test('Soften adds no more points between the nodes than a layer has room for', () => {
+  // Half a 3 mm bead apart, 100 nodes on 2827 mm round would take 18 points each: 1900 a layer.
+  const r = patternReadout(normaliseDesign(withPattern(cylinder({ radius: 450 }), TILES.zigzag, { softenCells: 0.5, density: { by: 'points', points: 100, spacingMm: 3 } })), library);
+  assert.deepEqual([r.nodes, r.extra, r.pointsPerLayer], [100, 15, MAX_POINTS_PER_LAYER]);
+});
+test('the pot\'s numbers count the wall above the base', () => {
+  const n = potNumbers(normaliseDesign(cylinder({ height: 30, baseLayers: 4 })), library);
+  assert.deepEqual([n.layers, n.baseLayers, n.wallLayers, n.grid.layers], [20, 4, 16, 16]);
+  // One mm out for every mm up: the wall's layers are 30.25 mm from the axis on average, all layers, which a Morph's map covers, 25.75 mm.
+  const cone = potNumbers(normaliseDesign(linearDesign([[0, 10], [30, 40]], { base: { layers: 6 } })), library);
+  const round = (r) => Math.round(TAU * r * 100) / 100;
+  assert.equal(cone.wallLayers, 14);
+  assert.equal(cone.grid.pointsRound, Math.round((TAU * 30.25) / 3));
+  assert.deepEqual([cone.morphMap.roundMm, cone.morphMap.roundNarrowestMm, cone.morphMap.roundWidestMm], [round(25.75), round(11.5), round(40)]);
+});
+test('the wall round the pot is measured at the top of each layer', () => {
+  // One mm out for every mm up, from 10 to 41: the tops of layers 0 to 3 are at 1.5 to 6 mm.
+  const d = normaliseDesign(linearDesign([[0, 10], [31, 41]]));
+  const radii = (first, last) => Object.values(roundMm(plainWall(d), d, first, last)).map((mm) => Math.round((mm / TAU) * 1e6) / 1e6);
+  assert.deepEqual(radii(0, 3), [13.75, 11.5, 16], 'the mean, the least and the most');
+  assert.deepEqual(radii(20, 20), [41, 41, 41], 'the top layer ends half a mm over the rim');
+  assert.deepEqual(radii(5, 4), [25.5, 25.5, 25.5], 'without a layer, halfway up');
 });
 
 test('every layer in the range starts on the seam column, and the seam moves at most a bead a layer all the way up (D65)', () => {

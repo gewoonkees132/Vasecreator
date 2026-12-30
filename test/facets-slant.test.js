@@ -8,7 +8,7 @@ import { normaliseDesignReport } from '../core/corrections.js';
 import { FACETS_DEFAULTS, createFacets, createMorph } from '../core/morph.js';
 import { buildToolpath, createWallModel, KIND, TOP_STOP_BEADS } from '../core/toolpath.js';
 import { computePreview } from '../core/engine.js';
-import { cylinder, library, presets } from './support/fixtures.js';
+import { cylinder, library, linearDesign, presets } from './support/fixtures.js';
 
 const TAU = 2 * Math.PI;
 
@@ -195,6 +195,11 @@ test('a slant saved in cells opens as the degrees that lean as far (#19)', () =>
   const { design, corrections } = normaliseDesignReport(v6);
   assert.equal(design.pattern.slant.degrees, 5.63);
   assert.deepEqual(corrections.filter((c) => c.path.startsWith('pattern.slant')), []);
+  // A drawing of the library is not in the design, so its nodes are what the density asks for: one every
+  // 5 mm on the average layer of this cone, 328 mm round, is 66, where its lowest layer has 31.
+  const cone = { ...linearDesign([[0, 20], [60, 80]]), version: 6 };
+  cone.pattern = { drawing: 'lib:knit@1', density: { by: 'spacing', spacingMm: 5, points: 96 }, fromMm: 0, toMm: 60, slant: { cells: 1, perFacet: false, toCells: 0 } };
+  assert.equal(normaliseDesign(cone).pattern.slant.degrees, 5.45);
 });
 
 test('Slant per facet gives each face its own slant, only with Facets', () => {

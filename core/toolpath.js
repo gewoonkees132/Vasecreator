@@ -65,19 +65,19 @@
 // be an image ('img:…', sampled from the Raster passed in `images`).
 
 import { PI, TAU, datan2, dcos, dsin, radians } from './math.js';
-import { createLayerPattern } from './layer-pattern.js';
+import { MAX_NODES, createLayerPattern, layerCounts } from './layer-pattern.js';
 import { createProfile } from './profile.js';
 import { createPlan } from './plan.js';
 import { ISSUE } from './checks.js';
 import { leanLimitMm } from './design.js';
 import { createMorph } from './morph.js';
-import { baseInfill, wholePairs } from './base-infill.js';
+import { baseInfill } from './base-infill.js';
 
 /** What the move ending at a point is (ARCHITECTURE.md, PreviewResult.kinds). */
 export const KIND = Object.freeze({ none: 0, outer: 1, inner: 2, base: 3, connector: 4 });
 
 export const MIN_POINTS_PER_LAYER = 64;
-export const MAX_POINTS_PER_LAYER = 1600;
+export const MAX_POINTS_PER_LAYER = MAX_NODES;
 /**
  * Points one toolpath may have, so a huge pot at fine settings (1 m tall at
  * 0.2 mm layers, or a 1 m base at a 0.5 mm bead, which would be hundreds of
@@ -136,23 +136,18 @@ function widestProfileRadius(profile, H, h) {
  * @param {{ images?: Map<string, object> }} [options]
  */
 export function createWallModel(design, library, { images } = {}) {
-  const { form, layers, base } = design;
+  const { form, layers } = design;
   const h = layers.layerHeightMm;
   const w = layers.beadWidthMm;
   const H = form.height;
-  const layerCount = Math.max(1, Math.round(H / h));
-  // Whole pairs only (D76): in on one layer, back out to the seam on the next.
-  const baseLayers = wholePairs(base.layers, layerCount);
+  const { layers: layerCount, base: baseLayers } = layerCounts(design);
   const profile = createProfile(form.profile);
   const plan = createPlan(form.plan);
   const twistPerMm = radians(form.twist.degrees) / H;
   const rMin = 2 * w;
   const widestMm = form.morph ? widestProfileRadius(profile, H, h) * plan.unitPerimeter : 0;
   const morph = createMorph(design, { images, perimeterMm: widestMm });
-  const pattern = createLayerPattern(design, library, {
-    profile, unitPerimeter: plan.unitPerimeter, layerCount, baseLayers, maxNodes: MAX_POINTS_PER_LAYER,
-    facetAt: morph?.facetAt,
-  });
+  const pattern = createLayerPattern(design, library, { profile, unitPerimeter: plan.unitPerimeter, facetAt: morph?.facetAt });
   const lp = pattern?.active ? pattern : null;
   const morphOn = !!morph && morph.amplitude > 0;
   const morphAmp = morphOn ? morph.amplitude : 0;
@@ -177,14 +172,8 @@ export function createWallModel(design, library, { images } = {}) {
   /** The wall layer a height lies on: layer i runs from i·h up to its top at (i + 1)·h. */
   const layerAt = (z) => Math.max(0, Math.ceil(z / h - 1e-6) - 1);
 
-  /**
-   * The displacement D in mm at height z, position u: the Pattern of
-   * `layer` (by default the layer z lies on; the toolpath passes it, as the
-   * first point of a ramp sits on the layer below's top).
-   */
-  function displacement(z, u, layer = layerAt(z)) {
-    return lp ? lp.at(layer, u) : 0;
-  }
+  /** The Pattern's push in mm on a layer at position u, 0 without one (at in core/layer-pattern.js). */
+  const patternAt = lp ? lp.at : () => 0;
 
   let tz = NaN, tc = 1, ts = 0;
   const twist = { c: 1, s: 0 };
@@ -202,13 +191,14 @@ export function createWallModel(design, library, { images } = {}) {
   }
 
   const unitXY = new Float64Array(2);
-  const centre = { x: 0, y: 0, D: 0, P: 0, radius: 0, bare: 0, unitLength: 1, narrow: false };
+  const centre = { x: 0, y: 0, D: 0, radius: 0, bare: 0, unitLength: 1, narrow: false };
   /**
    * The outer wall's centreline at outline position u and height z (on wall
-   * layer `layer`, by default the one z lies on): the toolpath's wall point
-   * and the CAD solid's skeleton (core/cad.js). The returned object is
-   * reused; copy what you need before the next call. D is the displacement
-   * (P, the Pattern), radius the distance along the
+   * layer `layer`, by default the one z lies on; the toolpath passes it, as
+   * the first point of a ramp sits on the layer below's top): the toolpath's
+   * wall point and the CAD solid's skeleton (core/cad.js). The returned object
+   * is reused; copy what you need before the next call. D is the Pattern's
+   * push, radius the distance along the
    * unit outline (|unit| = unitLength), bare that radius without the Pattern
    * (for the overhang check, D43), narrow whether the minimum radius clamped it.
    * `below` is the share of the Pattern still on the row of the layer below
@@ -217,30 +207,24 @@ export function createWallModel(design, library, { images } = {}) {
   function centrePoint(u, z, layer = layerAt(z), below = 0) {
     plan.unitPoint(u, unitXY);
     const unitLength = Math.sqrt(unitXY[0] * unitXY[0] + unitXY[1] * unitXY[1]);
-    const P = lp ? lp.at(layer, u, below) : 0;
-    const D = P;
+    const D = patternAt(layer, u, below);
     let narrow = false;
     let base = profile.at(z);
     if (morphOn) {
       base += morphAt(z, u);
       if (base < rMin) { base = rMin; narrow = true; }
     }
-    let radius = base * unitLength + D;
+    const plain = base * unitLength;
+    let radius = plain + D;
     // A hair of slack: a circle of exactly r_min must not flag itself.
     if (radius < rMin - 1e-9) { radius = rMin; narrow = true; }
-    let bare = radius;
-    if (P !== 0) {
-      bare = base * unitLength + D - P;
-      if (bare < rMin - 1e-9) bare = rMin;
-    }
     const t = twistAt(z);
     const s = radius / unitLength;
     centre.x = (unitXY[0] * t.c - unitXY[1] * t.s) * s;
     centre.y = (unitXY[0] * t.s + unitXY[1] * t.c) * s;
     centre.D = D;
-    centre.P = P;
     centre.radius = radius;
-    centre.bare = bare;
+    centre.bare = plain < rMin - 1e-9 ? rMin : plain;
     centre.unitLength = unitLength;
     centre.narrow = narrow;
     return centre;
@@ -253,7 +237,7 @@ export function createWallModel(design, library, { images } = {}) {
     missingDrawing: !!pattern?.missing,
     /** The Morph's map is an image this device doesn't have. */
     missingImage: !!morph?.missingImage,
-    displacement, twistAt, centrePoint,
+    patternAt, twistAt, centrePoint,
     morph: morphOn ? morph : null, morphAmp, morphAt, morphRange,
     /** The Pattern (core/layer-pattern.js) when it prints, else null. */
     pattern: lp,
@@ -655,7 +639,7 @@ function groove(m, i, centre, w) {
   let best = centre;
   for (let k = 0; k <= samples; k++) {
     const u = centre - half + (2 * half * k) / samples;
-    const d = m.displacement(z, u, i);
+    const d = m.patternAt(i, u);
     if (d < lo || (d === lo && Math.abs(u - centre) < Math.abs(best - centre))) { lo = d; best = u; }
     if (d > hi) hi = d;
   }
@@ -1131,7 +1115,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     wy = c.y;
     wIssue = issue;
     wNode = isNode(i, u);
-    wP = c.P;
+    wP = D;
   }
 
   // Outline positions on the grid of n points per turn from u0 to u1, into
@@ -1660,8 +1644,8 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
   function innerPoint(i, u, layerMinD, zTop, above) {
     plan.unitPoint(u, unit);
     const unitLength = Math.sqrt(unit[0] * unit[0] + unit[1] * unit[1]);
-    let D = innerWall === 'smooth' ? layerMinD : m.displacement(zTop, u, i);
-    if (above && innerWall !== 'smooth') D = Math.min(D, m.displacement(zTop, u, i + 1));
+    let D = innerWall === 'smooth' ? layerMinD : m.patternAt(i, u);
+    if (above && innerWall !== 'smooth') D = Math.min(D, m.patternAt(i + 1, u));
     // The Pattern's push, a smooth wall's too: it pulls that in by its deepest groove (W15, W16).
     iP = D;
     let base = profile.at(zTop);
