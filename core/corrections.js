@@ -4,7 +4,7 @@
 // leaf by leaf, and names the rule in design.js behind each difference.
 
 import { LIMITS, MAX_ASSETS, MAX_KNOTS, MIN_KNOTS, assetFault, drawingRefused, isObject, layerCounts, normaliseDesign, rangeInMm, readAsset } from './design.js';
-import { fieldAt, formatNumber, same, withUnit } from './fields.js';
+import { fieldAt, formatNumber, leavesOf, same, withUnit } from './fields.js';
 import { FACETS_MAP, FACETS_MIN_AROUND, isOwnMap } from './morph.js';
 
 /** @typedef {{ path: string, asked: unknown, made: unknown, reason: string }} Correction */
@@ -15,29 +15,10 @@ const NULLABLE = Object.freeze({ pattern: 'a pattern needs a drawing', 'form.mor
 const NULLABLE_LABELS = Object.freeze({ pattern: 'Pattern', 'form.morph': 'Morph' });
 // The envelope and the name are the app's own business, not the design's shape.
 const UNCHECKED = new Set(['schema', 'version', 'units', 'meta']);
-// No field of a design lies deeper than four keys (form.morph.facets.rows); an
-// object this deep is reported whole, so hostile nesting cannot exhaust the stack.
-const MAX_DEPTH = 6;
 
 // A design saved before version 7 says so: its version is a number under 7 (D124).
 const savedBefore7 = (json) => typeof json.version === 'number' && json.version < 7;
 const startsWith = (keys, parent) => parent.every((k, i) => keys[i] === k);
-
-// The leaves of what was asked, walked the way leafPaths walks a design (it
-// stops at arrays and at each entry of assets), but with the keys kept apart,
-// since a key from outside may hold a dot, and no deeper than MAX_DEPTH.
-function askedLeaves(json) {
-  const out = [];
-  const walk = (v, keys) => {
-    if (keys.length === 1 && keys[0] === 'assets' && v && typeof v === 'object') {
-      for (const k of Object.keys(v)) out.push({ keys: ['assets', k], asked: v[k] });
-    } else if (isObject(v) && keys.length < MAX_DEPTH) {
-      for (const [k, child] of Object.entries(v)) if (keys.length || !UNCHECKED.has(k)) walk(child, [...keys, k]);
-    } else out.push({ keys, asked: v });
-  };
-  walk(json, []);
-  return out;
-}
 
 const valueAt = (v, keys) => keys.reduce((o, k) => (isObject(o) ? o[k] : undefined), v);
 
@@ -122,7 +103,8 @@ export function normaliseDesignReport(json) {
   const design = normaliseDesign(json);
   const corrections = [];
   const grouped = new Set();
-  for (const { keys, asked } of askedLeaves(json)) {
+  for (const { keys, value: asked } of leavesOf(json)) {
+    if (UNCHECKED.has(keys[0])) continue;
     const path = keys.join('.');
     const parent = Object.keys(NULLABLE).find((p) => startsWith(keys, p.split('.')) && valueAt(design, p.split('.')) === null);
     if (parent) {

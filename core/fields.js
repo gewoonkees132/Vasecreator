@@ -4,7 +4,7 @@
 // apart. Only the phone's mm · pts toggle for the density is written by hand.
 // Pure data: it reads the core's own limits and option lists and copies none.
 
-import { DESIGN_VERSION, FOOTPRINTS, INNER_WALLS, INTERPS, SEAM_POSITIONS, SEAM_STYLES } from './design.js';
+import { DESIGN_VERSION, FOOTPRINTS, INNER_WALLS, INTERPS, SEAM_POSITIONS, SEAM_STYLES, isObject } from './design.js';
 import { DENSITY_FACES, FADE_SHAPES, PATTERN_SITS } from './layer-pattern.js';
 import { BASE_PATTERNS } from './base-infill.js';
 
@@ -148,25 +148,28 @@ export function partOf(path) {
 const MAX_DEPTH = 6;
 
 /**
- * Every leaf of a design as a dotted path. It walks objects by key and stops
- * at arrays (the points are one leaf), at each entry of assets and at six
- * keys deep (what lies deeper is one leaf, so hostile nesting is harmless).
- * @param {unknown} value
- * @returns {string[]}
+ * Every leaf of a design. It walks objects by key and stops at arrays (the
+ * points are one leaf), at each entry of assets and at six keys deep (what
+ * lies deeper is one leaf, so hostile nesting is harmless). The keys stay
+ * apart, since one from outside may hold a dot.
+ * @param {unknown} design
+ * @returns {{ keys: string[], value: unknown }[]}
  */
-export function leafPaths(value) {
+export function leavesOf(design) {
   const out = [];
-  const walk = (v, path, depth) => {
-    if (depth >= MAX_DEPTH) out.push(path);
-    else if (path === 'assets' && v && typeof v === 'object') {
-      for (const k of Object.keys(v)) out.push(`assets.${k}`);
-    } else if (v && typeof v === 'object' && !Array.isArray(v)) {
-      for (const [k, child] of Object.entries(v)) walk(child, path ? `${path}.${k}` : k, depth + 1);
-    } else out.push(path);
+  const walk = (value, keys) => {
+    if (keys.length === 1 && keys[0] === 'assets' && value && typeof value === 'object') {
+      for (const [k, entry] of Object.entries(value)) out.push({ keys: ['assets', k], value: entry });
+    } else if (isObject(value) && keys.length < MAX_DEPTH) {
+      for (const [k, child] of Object.entries(value)) walk(child, [...keys, k]);
+    } else out.push({ keys, value });
   };
-  walk(value, '', 0);
+  walk(design, []);
   return out;
 }
+
+/** Every leaf of a design (leavesOf) as a dotted path; an empty key at its start is left out. */
+export const leafPaths = (design) => leavesOf(design).map(({ keys }) => keys.reduce((path, k) => (path ? `${path}.${k}` : k), ''));
 
 /**
  * Whether two values are equal, with numbers within 1e-9: the clamps and the rescaling of the points

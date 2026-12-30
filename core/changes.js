@@ -6,6 +6,7 @@
 import { controlSize, isObject } from './design.js';
 import { MORPH_MAPS } from './morph.js';
 import { FIELDS, PARTS, fieldAt, formatNumber, leafPaths, partOf, same, withUnit } from './fields.js';
+import { valueAt } from './patch.js';
 
 export const MAX_LINES = 3;
 
@@ -17,11 +18,6 @@ const OPTIONAL = [
 ];
 
 const lies = (path, prefix) => path === prefix || path.startsWith(`${prefix}.`);
-
-// An asset id may hold a dot, so assets are read by key rather than by splitting the path.
-const valueAt = (design, path) => (path.startsWith('assets.')
-  ? design?.assets?.[path.slice(7)]
-  : path.split('.').reduce((o, k) => (isObject(o) ? o[k] : undefined), design));
 
 /** What differs, one entry per leaf (or per optional parent arriving or going), in catalogue order. */
 function differences(before, after) {

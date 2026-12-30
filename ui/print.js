@@ -13,6 +13,7 @@ import { numberField, segmented, select, h } from './controls.js';
 import { defaultPrinter, normalisePrinter, PRINTER_LIMITS } from '../core/printer.js';
 import { LIMITS } from '../core/design.js';
 import { choicesOf } from '../core/fields.js';
+import { setAt, valueAt } from '../core/patch.js';
 import { designFileBlob, download } from './design-file.js';
 
 const CHECK_DELAY = 300;
@@ -73,20 +74,6 @@ const PRINTER_GROUPS = [
     { label: 'Refill', kind: 'text', path: 'templates.refill' },
   ] },
 ];
-
-function getPath(obj, path) {
-  return path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
-}
-
-function setPath(obj, path, value) {
-  const keys = path.split('.');
-  let o = obj;
-  for (const k of keys.slice(0, -1)) {
-    if (o[k] == null || typeof o[k] !== 'object') o[k] = {};
-    o = o[k];
-  }
-  o[keys[keys.length - 1]] = value;
-}
 
 /** "bed 300 × 300 mm · origin front-left · max height 400 mm" */
 function printerSummary(printer) {
@@ -159,7 +146,7 @@ export function mountPrintPanel(el, ctx) {
 
   const writePrinter = (path, value) => {
     const next = structuredClone(printerOf());
-    setPath(next, path, value);
+    setAt(next, path, value);
     store.setPrinter(normalisePrinter(next));
   };
 
@@ -168,7 +155,7 @@ export function mountPrintPanel(el, ctx) {
     const groupEl = h('fieldset', { class: 'printer-group' }, [h('legend', { text: group.title })]);
     for (const f of group.fields) {
       const { path } = f;
-      const value = getPath(printerOf(), path);
+      const value = valueAt(printerOf(), path);
       let control;
       if (f.kind === 'text') {
         const id = `printer-${path.replace(/\W+/g, '-')}`;
@@ -370,7 +357,7 @@ export function mountPrintPanel(el, ctx) {
     printerName.textContent = p.name || 'Generic gantry';
     badge.hidden = p.status === 'verified';
     summaryLine.textContent = printerSummary(p);
-    for (const { path, control } of fieldControls) control.set(getPath(p, path));
+    for (const { path, control } of fieldControls) control.set(valueAt(p, path));
     renderExport();
   };
   update(store.state);

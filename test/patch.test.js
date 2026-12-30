@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyPatch, leafDiff } from '../core/patch.js';
+import { applyPatch, leafDiff, setAt, valueAt } from '../core/patch.js';
 import { LIMITS, defaultDesign, normaliseDesign, setHeight, setLayerHeight, setWidth } from '../core/design.js';
 import { defaultPatternRange, newPattern } from '../core/layer-pattern.js';
 import { FACETS_DEFAULTS, FACETS_MAP, MORPH_START_STRENGTH_MM, newMorph } from '../core/morph.js';
@@ -108,6 +108,21 @@ test('hostile changes', () => {
   const t = performance.now();
   applyPatch(d, { form: top });
   assert.ok(performance.now() - t < 200);
+});
+test('valueAt and setAt read and write a dotted path, and an asset by its whole id', () => {
+  const d = { form: { height: 1, morph: null }, assets: { 'user:a.b': { kind: 'recipe' } } };
+  assert.equal(valueAt(d, 'form.height'), 1);
+  assert.equal(valueAt(d, 'form.morph'), null);
+  assert.deepEqual(valueAt(d, 'assets.user:a.b'), { kind: 'recipe' });
+  for (const path of ['form.morph.map', 'form.height.mm', 'form.toString', 'nope.at.all']) assert.equal(valueAt(d, path), undefined, path);
+  assert.equal(valueAt(null, 'form'), undefined);
+  setAt(d, 'form.morph.map', 'facets');
+  setAt(d, 'layers.seam.angleDeg', 90);
+  setAt(d, 'assets.user:a.b', undefined);
+  setAt(d, 'rules.supportRatio', undefined);
+  setAt(d, '__proto__.polluted', true);
+  assert.deepEqual(d, { form: { height: 1, morph: { map: 'facets' } }, assets: {}, layers: { seam: { angleDeg: 90 } } });
+  assert.equal({}.polluted, undefined);
 });
 test('leafDiff groups a Pattern that came or went', () => {
   const a = normaliseDesign(defaultDesign()); const b = knit();
