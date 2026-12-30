@@ -65,19 +65,19 @@
 // be an image ('img:…', sampled from the Raster passed in `images`).
 
 import { PI, TAU, datan2, dcos, dsin, radians } from './math.js';
-import { createLayerPattern } from './layer-pattern.js';
+import { MAX_NODES, createLayerPattern, layerCounts } from './layer-pattern.js';
 import { createProfile } from './profile.js';
 import { createPlan } from './plan.js';
 import { ISSUE } from './checks.js';
 import { leanLimitMm } from './design.js';
 import { createMorph } from './morph.js';
-import { baseInfill, wholePairs } from './base-infill.js';
+import { baseInfill } from './base-infill.js';
 
 /** What the move ending at a point is (ARCHITECTURE.md, PreviewResult.kinds). */
 export const KIND = Object.freeze({ none: 0, outer: 1, inner: 2, base: 3, connector: 4 });
 
 export const MIN_POINTS_PER_LAYER = 64;
-export const MAX_POINTS_PER_LAYER = 1600;
+export const MAX_POINTS_PER_LAYER = MAX_NODES;
 /**
  * Points one toolpath may have, so a huge pot at fine settings (1 m tall at
  * 0.2 mm layers, or a 1 m base at a 0.5 mm bead, which would be hundreds of
@@ -136,23 +136,18 @@ function widestProfileRadius(profile, H, h) {
  * @param {{ images?: Map<string, object> }} [options]
  */
 export function createWallModel(design, library, { images } = {}) {
-  const { form, layers, base } = design;
+  const { form, layers } = design;
   const h = layers.layerHeightMm;
   const w = layers.beadWidthMm;
   const H = form.height;
-  const layerCount = Math.max(1, Math.round(H / h));
-  // Whole pairs only (D76): in on one layer, back out to the seam on the next.
-  const baseLayers = wholePairs(base.layers, layerCount);
+  const { layers: layerCount, base: baseLayers } = layerCounts(design);
   const profile = createProfile(form.profile);
   const plan = createPlan(form.plan);
   const twistPerMm = radians(form.twist.degrees) / H;
   const rMin = 2 * w;
   const widestMm = form.morph ? widestProfileRadius(profile, H, h) * plan.unitPerimeter : 0;
   const morph = createMorph(design, { images, perimeterMm: widestMm });
-  const pattern = createLayerPattern(design, library, {
-    profile, unitPerimeter: plan.unitPerimeter, layerCount, baseLayers, maxNodes: MAX_POINTS_PER_LAYER,
-    facetAt: morph?.facetAt,
-  });
+  const pattern = createLayerPattern(design, library, { profile, unitPerimeter: plan.unitPerimeter, facetAt: morph?.facetAt });
   const lp = pattern?.active ? pattern : null;
   const morphOn = !!morph && morph.amplitude > 0;
   const morphAmp = morphOn ? morph.amplitude : 0;

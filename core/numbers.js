@@ -4,10 +4,7 @@
 // the pot, so an AI can draw to size and stay inside them before it sends.
 
 import { leanLimitDeg, leanLimitMm, minRadius } from './design.js';
-import { DEPTH_BEADS, SPACING_BEADS, patternReadout } from './layer-pattern.js';
-import { createProfile } from './profile.js';
-import { createPlan } from './plan.js';
-import { wholePairs } from './base-infill.js';
+import { DEPTH_BEADS, SPACING_BEADS, layerCounts, layerStartMm, layerTopMm, patternReadout, plainWall, roundMm } from './layer-pattern.js';
 import { createWallModel } from './toolpath.js';
 import { lessDeepAt, lessDeepText } from './checks.js';
 import { isOwnMap } from './morph.js';
@@ -37,17 +34,11 @@ const r1 = (n) => Math.round(n * 10) / 10;
 export function potNumbers(design, library, preview) {
   const w = design.layers.beadWidthMm;
   const h = design.layers.layerHeightMm;
-  const layers = Math.max(1, Math.round(design.form.height / h));
-  const baseLayers = wholePairs(design.base.layers, layers);
-  const wallLayers = layers - baseLayers;
+  const { layers, base: baseLayers, wall: wallLayers } = layerCounts(design);
 
-  // The average wall layer's length round the pot, as the Pattern's spacing
-  // is measured (#14): the profile at the layer's top, round the footprint.
-  const profile = createProfile(design.form.profile);
-  const unit = createPlan(design.form.plan).unitPerimeter;
-  let sum = 0;
-  for (let i = baseLayers; i < layers; i++) sum += profile.at((i + 1) * h) * unit;
-  const perimeter = wallLayers > 0 ? sum / wallLayers : profile.at(design.form.height / 2) * unit;
+  // The average wall layer's length round the pot, as the Pattern's spacing is measured (#14).
+  const wall = plainWall(design);
+  const perimeter = roundMm(wall, design, baseLayers, layers - 1).mean;
   const pointsRound = Math.max(1, Math.round(perimeter / w));
 
   const out = {
@@ -82,8 +73,8 @@ export function potNumbers(design, library, preview) {
       // starts to where To's ends, as the app shows it (D125).
       fromLayer,
       toLayer,
-      fromMm: r2((baseLayers + fromLayer - 1) * h),
-      toMm: r2((baseLayers + toLayer) * h),
+      fromMm: r2(layerStartMm(design, fromLayer)),
+      toMm: r2(layerTopMm(design, toLayer)),
       cellMm: { round: r2(p.spacingMm), roundNarrowest: r2(p.spacingMinMm), roundWidest: r2(p.spacingMaxMm), high: h },
       tilesRound: p.repeats,
       tileColumns: p.columns,
@@ -100,7 +91,7 @@ export function potNumbers(design, library, preview) {
       lessDeep: typeof preview?.pattern?.lessDeep === 'string' ? preview.pattern.lessDeep : lessDeepText(lessDeepAt(createWallModel(design, library))),
     };
   }
-  out.morphMap = morphMapNumbers(design, profile, unit, layers);
+  out.morphMap = morphMapNumbers(design, wall, layers);
   return out;
 }
 
@@ -108,19 +99,9 @@ export function potNumbers(design, library, preview) {
 // the rim (D116), so one column is a layer's round divided by the columns and
 // one row the height divided by the rows: the round on the average layer, and
 // on the narrowest and the widest, as the Pattern's cell gives them.
-function morphMapNumbers(design, profile, unit, layers) {
-  const h = design.layers.layerHeightMm;
+function morphMapNumbers(design, wall, layers) {
   const H = design.form.height;
-  let sum = 0;
-  let least = Infinity;
-  let most = 0;
-  for (let i = 0; i < layers; i++) {
-    const round = profile.at(Math.min(H, (i + 1) * h)) * unit;
-    sum += round;
-    least = Math.min(least, round);
-    most = Math.max(most, round);
-  }
-  const round = sum / layers;
+  const { mean: round, least, most } = roundMm(wall, design, 0, layers - 1);
   const out = {
     roundMm: r2(round),
     roundNarrowestMm: r2(least),
