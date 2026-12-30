@@ -110,7 +110,7 @@ export function slantDegreesOfCells(design, cells) {
   return Math.round(Math.min(Math.max(deg, -MAX_SLANT_DEG), MAX_SLANT_DEG) * 100) / 100;
 }
 
-// The Pattern's layers, first to last, as layer indices from the bottom.
+// The Pattern's layers, first to last, as layer indices from the bottom: one at least, also on a pot that is all base.
 function wallRange(design) {
   const { layers, base } = layerCounts(design);
   const p = design.pattern;
@@ -147,8 +147,9 @@ export const plainWall = (design) => ({
 
 /**
  * How long the plain wall is round the pot, in mm, over layers `first` to
- * `last` (from the bottom, counted from 0), each at its top: on average, at
- * the narrowest and at the widest. Halfway up the pot when there are none.
+ * `last` (from the bottom, counted from 0), each at its top, or at the rim
+ * where it ends over that: on average, at the narrowest and at the widest.
+ * Halfway up the pot when there are none.
  * @param {ReturnType<typeof plainWall>} wall
  * @param {object} design normalised
  * @returns {{ mean: number, least: number, most: number }}
@@ -314,7 +315,8 @@ function patternLayout(design, recipe, wall) {
   const extra = extraPoints(p.softenCells, nodes, most, design.layers.beadWidthMm);
   return {
     first, last, columns, rows, repeats, nodes, clamped, extra, pointsPerLayer: nodes * (extra + 1),
-    perimeterMm: mean, spacingMm: mean / nodes, spacingMinMm: least / nodes, spacingMaxMm: most / nodes,
+    perimeterMm: mean, perimeterMinMm: least,
+    spacingMm: mean / nodes, spacingMinMm: least / nodes, spacingMaxMm: most / nodes,
   };
 }
 
@@ -326,7 +328,7 @@ function patternLayout(design, recipe, wall) {
  * @param {object} design normalised
  * @param {object} library
  * @returns {null | { columns: number, rows: number, repeats: number, nodes: number, clamped: boolean,
- *   spacingMm: number, spacingMinMm: number, spacingMaxMm: number, perimeterMm: number, layers: number }}
+ *   spacingMm: number, spacingMinMm: number, spacingMaxMm: number, perimeterMm: number, perimeterMinMm: number, layers: number }}
  *   null without a Pattern or when its drawing can't be found; layers is how many it prints on;
  *   spacingMm and perimeterMm are the average layer's, the others the narrowest and the widest
  */
@@ -338,7 +340,8 @@ export function patternReadout(design, library) {
   return {
     columns: l.columns, rows: l.rows, repeats: l.repeats, nodes: l.nodes, clamped: l.clamped,
     spacingMm: l.spacingMm, spacingMinMm: l.spacingMinMm, spacingMaxMm: l.spacingMaxMm,
-    perimeterMm: l.perimeterMm, layers: Math.max(0, l.last - l.first + 1),
+    perimeterMm: l.perimeterMm, perimeterMinMm: l.perimeterMinMm,
+    layers: Math.max(0, l.last - l.first + 1),
     // The nodes plus Soften's points between them, a layer and over all its layers.
     extra: l.extra, pointsPerLayer: l.pointsPerLayer, points: l.pointsPerLayer * Math.max(0, l.last - l.first + 1),
   };
@@ -351,7 +354,7 @@ export function patternReadout(design, library) {
  * @param {{ profile: { at(z: number): number }, unitPerimeter: number, facetAt?: (z: number, u: number) => number }} wall
  *   facetAt: the Facets morph's face at (z, u), for a slant per facet (D71)
  * @returns {null | {
- *   missing: boolean, active: boolean,
+ *   drawing: string, missing: boolean, active: boolean, recipe: object | null,
  *   columns: number, rows: number, repeats: number, nodes: number, clamped: boolean,
  *   first: number, last: number, depthMm: number, spacingMinMm: number, spacingMaxMm: number,
  *   extra: number, pointsPerLayer: number,
@@ -523,7 +526,7 @@ export function createLayerPattern(design, library, wall) {
   }
 
   return {
-    missing: !recipe, active,
+    drawing: p.drawing, missing: !recipe, active, recipe,
     columns, rows, repeats, nodes: N, clamped, first, last, depthMm: p.depthMm,
     extra, pointsPerLayer, spacingMm, spacingMinMm, spacingMaxMm,
     inRange, rowOf, at, seamColumn,

@@ -200,6 +200,9 @@ test('a slant saved in cells opens as the degrees that lean as far (#19)', () =>
   const cone = { ...linearDesign([[0, 20], [60, 80]]), version: 6 };
   cone.pattern = { drawing: 'lib:knit@1', density: { by: 'spacing', spacingMm: 5, points: 96 }, fromMm: 0, toMm: 60, slant: { cells: 1, perFacet: false, toCells: 0 } };
   assert.equal(normaliseDesign(cone).pattern.slant.degrees, 5.45);
+  // A pot that is all base has no wall to measure, so its rim counts, 283 mm round: 57 nodes.
+  const dish = { ...linearDesign([[0, 20], [30, 45]], { base: { layers: 20 } }), version: 6, pattern: cone.pattern };
+  assert.equal(normaliseDesign(dish).pattern.slant.degrees, 6.32);
 });
 
 test('Slant per facet gives each face its own slant, only with Facets', () => {

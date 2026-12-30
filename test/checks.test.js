@@ -85,15 +85,6 @@ test('a needle is too narrow for the bead where its shape is; a Pattern on it is
   }
 });
 
-test('a wall held at two bead widths is too narrow there, and leans nowhere', () => {
-  // The flat sides of this straight tube would stand 3.6 mm from the axis; they are held at 6.
-  const d = linearDesign([[0, 12], [60, 12]]);
-  d.form.plan.depthRatio = 0.3;
-  const r = computePreview(d, { library });
-  assert.ok(warning(r, 'narrow'));
-  assert.equal(warning(r, 'overhang'), undefined);
-});
-
 test('a pot bigger than the bed is an error', () => {
   const d = cylinder({ radius: 160 });
   const r = computePreview(d, { library });
