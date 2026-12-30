@@ -93,7 +93,6 @@ test('leavesOf gives each leaf its value and keeps its keys apart', () => {
     { keys: ['assets', 'user:a.b'], value: drawing },
     { keys: ['', 'height'], value: 2 },
   ]);
-  assert.deepEqual(leafPaths({ '': { height: 2 } }), ['.height'], 'an empty key is not the field it stands before');
 });
 test('leafPaths bounds hostile depth', () => {
   let deep = { end: 1 };

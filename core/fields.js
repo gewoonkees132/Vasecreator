@@ -168,8 +168,8 @@ export function leavesOf(design) {
   return out;
 }
 
-/** Every leaf of a design (leavesOf) as a dotted path. */
-export const leafPaths = (design) => leavesOf(design).map(({ keys }) => keys.join('.'));
+/** Every leaf of a design (leavesOf) as a dotted path; an empty key at its start is left out. */
+export const leafPaths = (design) => leavesOf(design).map(({ keys }) => keys.reduce((path, k) => (path ? `${path}.${k}` : k), ''));
 
 /**
  * Whether two values are equal, with numbers within 1e-9: the clamps and the rescaling of the points

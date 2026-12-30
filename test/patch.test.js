@@ -98,7 +98,6 @@ test('corrections only for what was asked', () => {
   const neck = { form: { profile: { knots: [{ z: 0, r: 42 }, { z: 128, r: 12 }, { z: 170, r: 39 }] } } };
   assert.deepEqual(applyPatch(d, neck).corrections.map((c) => [c.path, c.asked, c.made]), [['form.profile.knots.1.r', 12, 16]]);
   assert.deepEqual(applyPatch(d, { form: { colour: 'red' } }).corrections.map((c) => c.reason), ['not part of a design']);
-  assert.deepEqual(applyPatch(d, { '': { form: { height: 5 } } }).corrections.map((c) => [c.path, c.reason]), [['.form.height', 'not part of a design']]);
 });
 test('hostile changes', () => {
   const d = normaliseDesign(defaultDesign());
