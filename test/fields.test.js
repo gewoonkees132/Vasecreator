@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { FIELDS, choicesOf, fieldAt, leafPaths, partOf } from '../core/fields.js';
+import { FIELDS, choicesOf, fieldAt, leafPaths, leavesOf, partOf } from '../core/fields.js';
 import { DESIGN_VERSION, INTERPS, LIMITS, SEAM_POSITIONS, SEAM_STYLES, normaliseDesign } from '../core/design.js';
 import { newPattern } from '../core/layer-pattern.js';
 import { FACETS_MAP } from '../core/morph.js';
@@ -74,6 +74,26 @@ test('parts', () => {
 test('leafPaths stops at points and at each asset', () => {
   assert.deepEqual(leafPaths({ form: { height: 1, profile: { knots: [{ z: 0, r: 1 }] } }, assets: { 'user:a': { kind: 'recipe' } } }),
     ['form.height', 'form.profile.knots', 'assets.user:a']);
+});
+test('leavesOf gives each leaf its value and keeps its keys apart', () => {
+  const knots = [{ z: 0, r: 1 }];
+  const drawing = { kind: 'recipe' };
+  const design = {
+    'form.height': 5,
+    form: { height: 1, profile: { knots }, morph: null, assets: { a: { b: 3 } } },
+    assets: { 'user:a.b': drawing },
+    '': { height: 2 },
+  };
+  assert.deepEqual(leavesOf(design), [
+    { keys: ['form.height'], value: 5 },
+    { keys: ['form', 'height'], value: 1 },
+    { keys: ['form', 'profile', 'knots'], value: knots },
+    { keys: ['form', 'morph'], value: null },
+    { keys: ['form', 'assets', 'a', 'b'], value: 3 },
+    { keys: ['assets', 'user:a.b'], value: drawing },
+    { keys: ['', 'height'], value: 2 },
+  ]);
+  assert.deepEqual(leafPaths({ '': { height: 2 } }), ['.height'], 'an empty key is not the field it stands before');
 });
 test('leafPaths bounds hostile depth', () => {
   let deep = { end: 1 };
