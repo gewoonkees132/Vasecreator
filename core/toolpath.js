@@ -149,15 +149,10 @@ export function createWallModel(design, library, { images } = {}) {
   const rMin = 2 * w;
   const widestMm = form.morph ? widestProfileRadius(profile, H, h) * plan.unitPerimeter : 0;
   const morph = createMorph(design, { images, perimeterMm: widestMm });
-  /** A Pattern whose drawing can't be found prints plain and is reported, so an old design still opens. */
-  const missing = [];
-  /** The morph's image map when this device doesn't have it. */
-  const missingImages = morph?.missingImage ? [design.form.morph.map] : [];
   const pattern = createLayerPattern(design, library, {
     profile, unitPerimeter: plan.unitPerimeter, layerCount, baseLayers, maxNodes: MAX_POINTS_PER_LAYER,
     facetAt: morph?.facetAt,
   });
-  if (pattern?.missing) missing.push(pattern.drawing);
   const lp = pattern?.active ? pattern : null;
   const morphOn = !!morph && morph.amplitude > 0;
   const morphAmp = morphOn ? morph.amplitude : 0;
@@ -253,7 +248,11 @@ export function createWallModel(design, library, { images } = {}) {
 
   const model = {
     design, h, w, layerCount, baseLayers, profile, plan, twistPerMm, rMin,
-    missing, missingImages, stepLimit, supportLimit,
+    stepLimit, supportLimit,
+    /** A Pattern whose drawing can't be found prints plain and is reported, so an old design still opens. */
+    missingDrawing: !!pattern?.missing,
+    /** The Morph's map is an image this device doesn't have. */
+    missingImage: !!morph?.missingImage,
     displacement, twistAt, centrePoint,
     morph: morphOn ? morph : null, morphAmp, morphAt, morphRange,
     /** The Pattern (core/layer-pattern.js) when it prints, else null. */
