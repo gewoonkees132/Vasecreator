@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ISSUE, describeHeights, heightRanges } from '../core/checks.js';
+import { ISSUE, describeHeights, heightRanges, lessDeepAt } from '../core/checks.js';
 import { defaultDesign, leanLimitDeg, normaliseDesign } from '../core/design.js';
 import { computePreview, computePrint } from '../core/engine.js';
 import { KIND, buildToolpath } from '../core/toolpath.js';
@@ -944,6 +944,14 @@ test('height ranges read in mm, merged and counted', () => {
   assert.equal(describeHeights([ranges[0]]), 'between 96 and 101 mm');
   assert.equal(describeHeights([ranges[0]], 'dash'), 'at 96–101 mm');
   assert.equal(describeHeights([ranges[1]]), 'at 110 mm');
+  assert.equal(describeHeights(heightRanges(new Uint8Array(100), z)), '');
+});
+
+test('less deep names only the layers the hold-back keeps back', () => {
+  const model = (kept) => ({ h: 2, layerCount: 10, pattern: { first: 1, last: 8, held: (i) => kept[i] ?? 1 } });
+  assert.equal(lessDeepAt(model({ 3: 0.5, 4: 0, 5: 0.9 })), 'at 8–12 mm');
+  assert.equal(lessDeepAt(model({})), '');
+  assert.equal(lessDeepAt({ h: 2, layerCount: 10, pattern: null }), '');
 });
 
 test('print checks: fits the bed, refills, wall gaps and the hole', () => {
@@ -988,4 +996,20 @@ test('the bed check counts the end lift, and a prime point over the pot is an er
   assert.equal(result.checks.find((c) => c.id === 'park')?.severity, 'error');
   assert.equal(result.canExport, false);
   assert.equal(computePrint(cylinder(), { library, printer }).checks.find((c) => c.id === 'park'), undefined);
+});
+
+test('a print needs room to the outside of its beads, on the bed and round the prime point', () => {
+  // 30 mm to the middle of a 3 mm bead is 31.5 mm to its outside; there is no skirt.
+  const ids = (machine, prime = {}) => {
+    const printer = defaultPrinter();
+    printer.skirt.loops = 0;
+    Object.assign(printer.machine, machine);
+    Object.assign(printer.prime, prime);
+    return computePrint(cylinder(), { library, printer }).checks.filter((c) => c.severity === 'error').map((c) => c.id);
+  };
+  assert.deepEqual(ids({ bedWidthMm: 64 }), []);
+  assert.deepEqual(ids({ bedWidthMm: 62 }), ['bed']);
+  assert.deepEqual(ids({}, { parkX: 160, parkY: 0 }), ['bed'], 'the prime point is beside the bed');
+  assert.deepEqual(ids({}, { parkY: -31 }), ['park']);
+  assert.deepEqual(ids({}, { parkY: -32 }), []);
 });
