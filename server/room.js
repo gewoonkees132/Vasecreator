@@ -315,7 +315,6 @@ function land(s, args, { kind, summary, design, corrections = [] }, env, events)
     corrections: [...step.corrections, ...corrections].slice(-MAX_STEP_CORRECTIONS),
   });
   s.design = design;
-  s.touched = now;
   // As every browser in the room hears it.
   events.push({
     t: 'change', seq: s.seq, hand: args.hand,
@@ -360,31 +359,27 @@ function missedFor(s, hand, seen) {
     .map((step) => closedOf(step, true));
 }
 
-function join(state, args, env) {
-  const s = structuredClone(state);
-  const events = [];
-  const { hand, changed } = register(s, args, events);
-  const moved = hand.seen !== s.seq;
-  hand.seen = s.seq;
-  const out = changed || moved ? { ...s, touched: env.now } : state;
-  return { state: out, answer: { ...pot(out, env), since: [], ...presence(out), missed: missedFor(out, args.hand, args.seen) }, events };
+// The ops from here on. runOp gives each its own copy of the room, `s`, with the hand registered on it. An op
+// gives back its answer and whether the room `changed`, or an answer that leaves the room as it was, the hand too.
+const asGiven = (answer) => ({ answer, asGiven: true });
+
+// The hand has seen the pot as it is now. Whether there was anything new to see.
+function sees(s, hand) {
+  const { seen } = s.hands[hand];
+  s.hands[hand].seen = s.seq;
+  return seen !== s.seq;
 }
 
-function get(state, args, env) {
-  const s = structuredClone(state);
-  const events = [];
-  const { hand, changed } = register(s, args, events);
-  const since = sinceFor(s, args.hand, hand.seen, env.now);
-  const moved = hand.seen !== s.seq;
-  hand.seen = s.seq;
-  const out = changed || moved ? { ...s, touched: env.now } : state;
-  return { state: out, answer: { ...pot(out, env), since, ...presence(out), openInBrowser: (env.browsers ?? 0) > 0 }, events };
+function join(s, args, env) {
+  return { changed: sees(s, args.hand), answer: { ...pot(s, env), since: [], ...presence(s), missed: missedFor(s, args.hand, args.seen) } };
 }
 
-function change(state, args, env) {
-  const s = structuredClone(state);
-  const events = [];
-  const { changed } = register(s, args, events);
+function get(s, args, env) {
+  const since = sinceFor(s, args.hand, s.hands[args.hand].seen, env.now);
+  return { changed: sees(s, args.hand), answer: { ...pot(s, env), since, ...presence(s), openInBrowser: (env.browsers ?? 0) > 0 } };
+}
+
+function change(s, args, env, events) {
   const before = s.design;
   const { design, corrections } = applyPatch(before, incoming(args.partial), { size: isObject(args.size) ? args.size : undefined });
   const now = env.now;
@@ -398,19 +393,14 @@ function change(state, args, env) {
       if (summary) burst.summary = summary;
       closeStep(burst, events);
     }
-    const out = changed || ends ? { ...s, touched: now } : state;
-    return { state: out, answer: { ...pot(out, env), applied: [], corrections, burst: { open: Boolean(burst) && !ends } }, events };
+    return { changed: ends, answer: { ...pot(s, env), applied: [], corrections, burst: { open: Boolean(burst) && !ends } } };
   }
 
   const recent = s.recent.filter((t) => now - t < MINUTE_MS);
-  if (recent.length >= MAX_CHANGES_PER_MINUTE) return { state, answer: { error: 'too-fast' }, events: [] };
+  if (recent.length >= MAX_CHANGES_PER_MINUTE) return asGiven({ error: 'too-fast' });
   s.recent = [...recent, now];
   const burst = land(s, args, { kind: 'burst', summary, design, corrections: keepCorrections(corrections) }, env, events);
-  return {
-    state: s,
-    answer: { ...pot(s, env), applied: describeChange(before, design, namesFor(env)), corrections, burst: { open: burst.open } },
-    events,
-  };
+  return { changed: true, answer: { ...pot(s, env), applied: describeChange(before, design, namesFor(env)), corrections, burst: { open: burst.open } } };
 }
 
 // What a room takes of a person's fields: an image never travels (C57), and of meta what `incoming` keeps.
@@ -430,12 +420,9 @@ function incomingFields(fields) {
 // A person's change (slice 3): the fields a browser sent, laid over the pot as it is now, so two
 // hands on different fields both win and on the same field the last one wins (C51). It is a
 // burst by the same rule as an AI's change: a drag adds to its step until `done`.
-function set(state, args, env) {
+function set(s, args, env, events) {
   const fields = cleanFields(args.fields);
-  if (!fields) return { state, answer: { error: 'bad-fields' }, events: [] };
-  const s = structuredClone(state);
-  const events = [];
-  const { changed } = register(s, args, events);
+  if (!fields) return asGiven({ error: 'bad-fields' });
   const design = applyFields(s.design, incomingFields(fields));
   const label = cleanText(args.label, SUMMARY_MAX);
 
@@ -447,26 +434,26 @@ function set(state, args, env) {
       if (label) step.summary = label;
       closeStep(step, events);
     }
-    const out = changed || open.length ? { ...s, touched: env.now } : state;
-    return { state: out, answer: { seq: out.seq, same: true }, events };
+    return { changed: open.length > 0, answer: { seq: s.seq, same: true } };
   }
 
   land(s, args, { kind: 'burst', summary: label, design }, env, events);
-  return { state: s, answer: { seq: s.seq, same: false }, events };
+  return { changed: true, answer: { seq: s.seq, same: false } };
 }
 
-function picture(state, args, env) {
+// A picture changes nothing but the hand's name, when one is given.
+function picture(s, args, env) {
   const kinds = [...new Set(Array.isArray(args.kinds) ? args.kinds : [args.kind])];
   if (!kinds.length || !kinds.every((k) => PICTURES.includes(k))) throw new TypeError(`kind must be one of ${PICTURES.join(', ')}`);
   // One preview for every view asked, made only when one is.
   let look = null;
-  const lookAt = () => (look ??= lookOf(state.design, computePreview(state.design, { library: env.library })));
+  const lookAt = () => (look ??= lookOf(s.design, computePreview(s.design, { library: env.library })));
   const pictures = [];
   for (const kind of kinds) {
     if (kind === 'pattern') {
-      const recipe = findDrawing(state.design, env.library);
+      const recipe = findDrawing(s.design, env.library);
       // Asked alone, a pot without a drawing is an error; among others, a note in its place.
-      if (!recipe && kinds.length === 1) return { state, answer: { error: 'no-pattern' }, events: [] };
+      if (!recipe && kinds.length === 1) return asGiven({ error: 'no-pattern' });
       pictures.push(recipe ? { kind, image: drawingView(recipe) } : { kind, note: NO_PATTERN_NOTE });
     } else if (kind === 'pot') {
       // The 3D view is a browser's own; when it has none to give, the room's own three-quarter view stands in and says why.
@@ -480,11 +467,7 @@ function picture(state, args, env) {
   }
   // The colours on the pictures, with the warnings they stand for.
   const marks = look ? look.marks.list.map(({ id, severity, colour, message }) => ({ id, severity, colour, message })) : [];
-  // A picture changes nothing but the hand's name, when one is given.
-  const s = structuredClone(state);
-  const events = [];
-  const { changed } = register(s, args, events);
-  return { state: changed ? { ...s, touched: env.now } : state, answer: { pictures, marks }, events };
+  return { answer: { pictures, marks } };
 }
 
 const rangeOf = (pattern) => (pattern ? { fromLayer: pattern.fromLayer, toLayer: pattern.toLayer } : null);
@@ -532,45 +515,35 @@ function takeBack(current, target, wants, refit) {
 }
 
 // Undo of the AI's own work (C69): its newest burst that is not undone, whatever is left of it.
-function undo(state, args, env) {
-  const s = structuredClone(state);
-  const events = [];
-  const { changed } = register(s, args, events);
+function undo(s, args, env, events) {
   const target = s.steps.findLast((step) => step.kind === 'burst' && step.hand === args.hand && !step.undone);
-  if (!target || !target.before || !target.after) {
-    const out = changed ? { ...s, touched: env.now } : state;
-    // A burst that is there but let its designs go (trim) is too old; no burst at all is none.
-    return { state: out, answer: { ...pot(out, env), nothing: true, why: target ? 'too-old' : 'none' }, events };
-  }
+  // A burst that is there but let its designs go (trim) is too old; no burst at all is none.
+  if (!target?.before || !target.after) return { answer: { ...pot(s, env), nothing: true, why: target ? 'too-old' : 'none' } };
 
   const done = target.undoneParts ?? [];
   const { design, kept } = takeBack(s.design, target, (path) => !done.includes(partOf(path)), false);
   target.undone = true;
   target.undoneParts = [...target.parts];
   const step = land(s, args, { kind: 'undo', summary: 'Undo', design }, env, events);
-  return { state: s, answer: { ...pot(s, env), undone: step.lines, kept }, events };
+  return { changed: true, answer: { ...pot(s, env), undone: step.lines, kept } };
 }
 
 // Undo of one step, part by part, for the person's notice (spec §6.3, C45, C92). Any hand may ask.
-function undoStep(state, args, env) {
-  const target = state.steps.find((step) => step.id === args.step && step.kind === 'burst');
-  if (!target) return { state, answer: { error: 'no-step' }, events: [] };
-  if (!target.before || !target.after) return { state, answer: { nothing: true, why: 'too-old', step: target.id }, events: [] };
+function undoStep(s, args, env, events) {
+  const target = s.steps.find((step) => step.id === args.step && step.kind === 'burst');
+  if (!target) return asGiven({ error: 'no-step' });
+  if (!target.before || !target.after) return asGiven({ nothing: true, why: 'too-old', step: target.id });
   const asked = Array.isArray(args.parts) ? args.parts : target.parts;
   const done = target.undoneParts ?? [];
   const parts = PARTS.filter((p) => asked.includes(p) && target.parts.includes(p) && !done.includes(p));
-  if (!parts.length) return { state, answer: { nothing: true, why: 'done', step: target.id }, events: [] };
+  if (!parts.length) return asGiven({ nothing: true, why: 'done', step: target.id });
 
-  const s = structuredClone(state);
-  const events = [];
-  register(s, args, events);
-  const mine = s.steps.find((step) => step.id === target.id);
-  const { design, kept } = takeBack(s.design, mine, (path) => parts.includes(partOf(path)), !parts.includes('pattern'));
-  mine.undoneParts = PARTS.filter((p) => done.includes(p) || parts.includes(p));
-  mine.undone = mine.parts.every((p) => mine.undoneParts.includes(p));
-  const undone = mine.undone;
+  const { design, kept } = takeBack(s.design, target, (path) => parts.includes(partOf(path)), !parts.includes('pattern'));
+  target.undoneParts = PARTS.filter((p) => done.includes(p) || parts.includes(p));
+  target.undone = target.parts.every((p) => target.undoneParts.includes(p));
+  const { undone } = target;
   land(s, args, { kind: 'undo', summary: `Undo: ${parts.map((p) => PART_NAMES[p]).join(', ')}`, design }, env, events);
-  return { state: s, answer: { seq: s.seq, step: target.id, parts, undone, kept }, events };
+  return { changed: true, answer: { seq: s.seq, step: target.id, parts, undone, kept } };
 }
 
 /**
@@ -618,5 +591,10 @@ export function runOp(state, op, args, env) {
   const room = state && !expired(state, env.now) ? state : null;
   if (op === 'start') return room ? { state, answer: { error: 'exists' }, events: [] } : start(args, env);
   if (!room) return { state, answer: { error: 'no-room' }, events: [] };
-  return OPS[op](room, args, env);
+  const s = structuredClone(room);
+  const events = [];
+  const { changed } = register(s, args, events);
+  const done = OPS[op](s, args, env, events);
+  if (done.asGiven) return { state, answer: done.answer, events: [] };
+  return { state: changed || done.changed ? { ...s, touched: env.now } : state, answer: done.answer, events };
 }

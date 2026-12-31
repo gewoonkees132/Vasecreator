@@ -191,6 +191,8 @@ test('a name updates on every op, a change that changes nothing too', () => {
   assert.equal(renamed.state.hands[AI.hand].by.name, 'Claude 2');
   const pic = runOp(s, 'picture', { hand: AI.hand, by: { kind: 'ai', name: 'Claude 3' }, kind: 'side' }, env());
   assert.equal(pic.state.hands[AI.hand].by.name, 'Claude 3');
+  const undo = runOp(s, 'undo', { hand: AI.hand, by: { kind: 'ai', name: 'Claude 4' } }, env());
+  assert.deepEqual([undo.answer.nothing, undo.state.hands[AI.hand].by.name], [true, 'Claude 4']);
 });
 test('a hand may be called anything, and a room remembers a bounded number of them', () => {
   let s = start();
@@ -473,6 +475,26 @@ test('undo of a step that is not there, or that let its designs go, says so', ()
   assert.deepEqual(u.answer, { nothing: true, why: 'too-old', step: 2 });
   assert.equal(u.state.steps.length, s.steps.length);
 });
+test('a refusal leaves the room as it was, also when the hand that asks is new', () => {
+  let s = start();
+  for (let i = 0; i < MAX_CHANGES_PER_MINUTE; i++) s = change(s, AI, { form: { twist: { degrees: i + 1 } } }, 1_001_000 + i, { done: true }).state;
+  const { id } = s.steps.at(-1);
+  s = runOp(s, 'undoStep', { ...ME, step: id }, env(1_002_000)).state;
+  const ask = (op, args) => runOp(s, op, { ...OTHER, ...args }, env(1_003_000));
+  const refused = {
+    'too-fast': ask('change', { partial: { form: { twist: { degrees: 99 } } } }),
+    'bad-fields': ask('set', { fields: 'x' }),
+    'no-pattern': ask('picture', { kind: 'pattern' }),
+    'no-step': ask('undoStep', { step: 99 }),
+    'too-old': ask('undoStep', { step: 2 }),   // it let its designs go
+    done: ask('undoStep', { step: id }),
+  };
+  for (const [why, r] of Object.entries(refused)) {
+    assert.equal(r.answer.error ?? r.answer.why, why);
+    assert.equal(r.state, s, why);
+    assert.deepEqual(r.events, [], why);
+  }
+});
 test('the room says whether a browser has the pot open and whether an AI has been', () => {
   const mine = runOp(null, 'start', { ...ME, json: presets[0], label: 'Started in the app' }, env());
   assert.deepEqual(mine.events, []);
@@ -546,6 +568,12 @@ test('a drag\'s name comes with its end, also when the end changes nothing', () 
   const open = set(start(), ME, [{ path: TWIST, value: 50 }], 1_001_000, { label: '', done: false });
   const ended = runOp(open.state, 'set', { ...ME, fields: [], label: 'Twist', done: true }, env(1_001_300));
   assert.deepEqual([ended.state.steps.at(-1).summary, ended.events[0].step.summary], ['Twist', 'Twist']);
+});
+test('an AI\'s done ends its burst, also when that change changes nothing', () => {
+  const open = change(start(), AI, { form: { twist: { degrees: 50 } } }, 1_001_000).state;
+  const ended = change(open, AI, {}, 1_001_300, { summary: 'Twisted it', done: true });
+  assert.deepEqual([ended.answer.applied, ended.answer.burst, kinds(ended.events)], [[], { open: false }, ['closed 2']]);
+  assert.deepEqual([ended.state.steps.at(-1).open, ended.state.steps.at(-1).summary], [false, 'Twisted it']);
 });
 
 // Final review M1: the person's own steps must not push the AI's work out of reach.
