@@ -15,7 +15,7 @@
 
 import { PI } from './math.js';
 import { E_MODE_COMMANDS, PAUSE_COMMANDS, printerLabel } from './printer.js';
-import { KIND } from './toolpath.js';
+import { KIND, moveLength } from './toolpath.js';
 import { compactDesign } from './design.js';
 
 /** A G-code sanity failure (research §7, V16). Blocks the export. */
@@ -102,29 +102,21 @@ export function validateTemplates(printer) {
  * `baseFlow` for the base infill, and the bead's height over the layer
  * height where it is lower than a layer: with Planar over the first wall
  * layer's ramp alone (D129), with Spiral ends on the growing and thinning
- * bead (D113), as a slicer's vase mode does.
+ * bead (D113), as a slicer's vase mode does. A move without clay has a
+ * height of 0, so it gets none.
  */
-function flowAt(tp, p, h, baseFlow) {
-  if (tp.kinds[p] === KIND.base) return baseFlow;
-  const height = tp.heights[p];
-  return height === h ? 1 : height / h;
+function flowAt(tp, p, baseFlow) {
+  return tp.kinds[p] === KIND.base ? baseFlow : tp.heights[p] / tp.model.h;
 }
 
 /** Volume (mm³) laid down in each layer of a toolpath, each bead with its flow (flowAt). */
 function layerVolumes(tp, areaMm2, baseFlow) {
-  const { path, kinds, layerStarts } = tp;
-  const h = tp.model.h;
+  const { path, layerStarts } = tp;
   const L = layerStarts.length - 1;
   const volumes = new Float64Array(L);
   for (let k = 0; k < L; k++) {
     let length = 0;
-    for (let p = Math.max(layerStarts[k], 1); p < layerStarts[k + 1]; p++) {
-      if (kinds[p] === KIND.none) continue;
-      const dx = path[3 * p] - path[3 * p - 3];
-      const dy = path[3 * p + 1] - path[3 * p - 2];
-      const dz = path[3 * p + 2] - path[3 * p - 1];
-      length += Math.sqrt(dx * dx + dy * dy + dz * dz) * flowAt(tp, p, h, baseFlow);
-    }
+    for (let p = Math.max(layerStarts[k], 1); p < layerStarts[k + 1]; p++) length += moveLength(path, p) * flowAt(tp, p, baseFlow);
     volumes[k] = length * areaMm2;
   }
   return volumes;
@@ -132,13 +124,7 @@ function layerVolumes(tp, areaMm2, baseFlow) {
 
 function loopsVolume(loops, areaMm2) {
   let length = 0;
-  for (const loop of loops) {
-    for (let j = 3; j < loop.length; j += 3) {
-      const dx = loop[j] - loop[j - 3];
-      const dy = loop[j + 1] - loop[j - 2];
-      length += Math.sqrt(dx * dx + dy * dy);
-    }
-  }
+  for (const loop of loops) for (let p = 1; 3 * p < loop.length; p++) length += moveLength(loop, p);
   return length * areaMm2;
 }
 
@@ -228,14 +214,17 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
     lines = [];
   };
 
-  // Machine state. E is kept exact as a running total and written through
+  // Machine state: where the nozzle is, from its lift after the prime on; the
+  // words last written; and the positioning (G90/G91) and the E mode (M82/M83),
+  // '' while not known. E is kept exact as a running total and written through
   // integers, so relative steps add up to the absolute value exactly.
-  let cx = NaN, cy = NaN, cz = NaN;
+  let cx = prime.parkX, cy = prime.parkY, cz = prime.parkZ + prime.liftMm;
   let eTotal = 0;
   let eWritten = 0;
   let lastX = '', lastY = '', lastZ = '', lastF = '';
+  let positioning = '', eMode = '';
   let printZ = -Infinity;
-  let type = '';
+  let type = KIND.none;
 
   const eWord = () => {
     const k = Math.round(eTotal * 100000);
@@ -257,8 +246,8 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
     const ys = f3(y + oy);
     const zs = f3(z);
     let line = 'G1';
-    if (xs !== lastX || Number.isNaN(cx)) line += ` X${xs}`;
-    if (ys !== lastY || Number.isNaN(cy)) line += ` Y${ys}`;
+    if (xs !== lastX) line += ` X${xs}`;
+    if (ys !== lastY) line += ` Y${ys}`;
     if (zs !== lastZ) line += ` Z${zs}`;
     // No move, with clay or without, may go below what is already printed.
     if (z < printZ - 1e-9) throw new GcodeError(`The print goes down to ${zs} mm after reaching ${f3(printZ)} mm`);
@@ -280,68 +269,48 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
     return length;
   }
 
-  function setType(kind) {
-    const t = TYPES[kind];
-    if (t && t !== type) {
-      lines.push(`;TYPE:${t}`);
-      type = t;
-    }
-  }
-
   function primeBlock() {
     eTotal += prime.volumeMm3 * ePerMm3;
-    const word = eWord();
-    lastF = fF(primeF);
-    return `G1 ${word} F${lastF}`;
+    return `G1 ${eWord()} F${fF(primeF)}`;
   }
 
-  // A G92 E0 anywhere restarts the E count, so absolute E stays in step with
-  // the machine (a template may reset E after its own prime).
-  const resetE = () => {
-    eTotal = 0;
-    eWritten = 0;
-  };
+  // Writes a line that may set the modes or the E count, and keeps what it
+  // sets. On Marlin, G90 and G91 set the E mode as well (a G90 after M83 makes
+  // E absolute again), so after one of them it isn't known. A G92 E0 anywhere
+  // restarts the E count, so absolute E stays in step with the machine (a
+  // template may reset E after its own prime).
+  function send(line) {
+    lines.push(line);
+    for (const word of line.split(';')[0].toUpperCase().split(/\s+/)) {
+      if (word === 'G90' || word === 'G91') [positioning, eMode] = [word, ''];
+      else if (word === 'M82' || word === 'M83') eMode = word;
+    }
+    if (RESET_E.test(line)) eTotal = eWritten = 0;
+  }
 
-  // Expands a template into lines and returns the positioning (G90/G91) and
-  // E mode (M82/M83) it leaves behind, '' where it set none. On Marlin, G90
-  // and G91 set the E mode as well (a G90 after M83 makes E absolute again),
-  // so an E mode only counts when it comes after the last G90 or G91.
-  function expand(name, context, unknown = false) {
+  // Expands a template into lines.
+  function expand(name, context) {
     const text = printer.templates[name];
-    const modes = { positioning: '', eMode: '', touched: false };
-    if (!text) return modes;
+    if (!text) return;
     for (const raw of text.split('\n')) {
-      const line = raw.replace(/\{([a-z_]+)\}/g, (_, key) => {
+      send(raw.replace(/\{([a-z_]+)\}/g, (_, key) => {
         if (key === 'prime' && context.prime) {
           // The prime's E word is in the profile's E mode; set it first if
-          // the template (or, at the start, the machine) may have another.
-          if ((modes.touched || unknown) && modes.eMode !== common.e_mode_cmd) {
-            Object.assign(modes, { eMode: common.e_mode_cmd, touched: true });
-            return `${common.e_mode_cmd}\n${primeBlock()}`;
-          }
-          return primeBlock();
+          // the machine may be in another.
+          return eMode === common.e_mode_cmd ? primeBlock() : `${common.e_mode_cmd}\n${primeBlock()}`;
         }
         if (!(key in context)) throw new GcodeError(`The placeholder {${key}} can't be used in the ${name} G-code`);
         return context[key];
-      });
-      lines.push(line);
-      if (RESET_E.test(line)) resetE();
-      for (const word of line.split(';')[0].toUpperCase().split(/\s+/)) {
-        if (word === 'G90' || word === 'G91') Object.assign(modes, { positioning: word, eMode: '', touched: true });
-        else if (word === 'M82' || word === 'M83') Object.assign(modes, { eMode: word, touched: true });
-      }
+      }));
     }
-    return modes;
   }
 
   // After a template: absolute positioning (a G91 left on would read every
-  // later coordinate as a step) and the profile's E mode, put back whenever
-  // the template may have changed them. `unknown` is for the start, where
-  // nothing is known about the machine before.
-  function restoreModes(modes, unknown) {
-    const absolute = modes.positioning === 'G91' || (unknown && modes.positioning !== 'G90');
-    if (absolute) lines.push('G90');
-    if (absolute || ((modes.touched || unknown) && modes.eMode !== common.e_mode_cmd)) lines.push(common.e_mode_cmd);
+  // later coordinate as a step) and the profile's E mode, put back where the
+  // machine may be in another.
+  function restoreModes() {
+    if (positioning !== 'G90') send('G90');
+    if (eMode !== common.e_mode_cmd) send(common.e_mode_cmd);
   }
 
   const common = {
@@ -374,30 +343,21 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
   );
 
   // Start, then prime: a stationary volume at the park point, then a lift.
-  const startHasPrime = printer.templates.start.includes('{prime}');
-  restoreModes(expand('start', { ...common, prime: startHasPrime }, true), true);
+  // A start template with its own {prime} may have primed anywhere, so after
+  // one the first move writes X and Y in full.
+  const { start } = printer.templates;
+  expand('start', { ...common, prime: true });
+  restoreModes();
   // E counts from zero from here on, whatever the start template did.
-  if (!printer.templates.start.split('\n').some((line) => RESET_E.test(line))) {
-    lines.push('G92 E0');
-    resetE();
+  if (!start.split('\n').some((line) => RESET_E.test(line))) send('G92 E0');
+  if (!start.includes('{prime}')) {
+    lines.push(';TYPE:PRIME', `G1 Z${common.park_z} F${common.z_f}`, `G1 X${common.park_x} Y${common.park_y} F${common.travel_f}`, primeBlock());
+    [lastX, lastY] = [common.park_x, common.park_y];
   }
-  if (!startHasPrime) {
-    lines.push(';TYPE:PRIME', `G1 Z${common.park_z} F${common.z_f}`, `G1 X${common.park_x} Y${common.park_y} F${common.travel_f}`);
-    lines.push(primeBlock());
-  }
-  const liftZ = prime.parkZ + prime.liftMm;
-  lines.push(`G1 Z${f3(liftZ)} F${common.z_f}`);
-  cx = prime.parkX;
-  cy = prime.parkY;
-  cz = liftZ;
-  // A start template with its own {prime} may have primed anywhere, so the
-  // first move writes X and Y in full.
-  lastX = startHasPrime ? '' : common.park_x;
-  lastY = startHasPrime ? '' : common.park_y;
-  lastZ = f3(liftZ);
-  lastF = common.z_f;
+  [lastZ, lastF] = [f3(cz), common.z_f];
+  lines.push(`G1 Z${lastZ} F${lastF}`);
 
-  // Travel over to the first bead at the prime height (never lower than that
+  // Travel over to a bead at the height the nozzle is at (never lower than that
   // bead, so a low park point doesn't drag the nozzle over the bed), then down.
   const goTo = (x, y, z) => {
     move(x, y, Math.max(cz, z), KIND.none, speeds.travelMmS);
@@ -406,7 +366,6 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
 
   if (skirt.length) {
     lines.push(';TYPE:SKIRT');
-    type = 'SKIRT';
     // Outermost loop first, so the travel in to the part crosses no skirt bead.
     for (let k = skirt.length - 1; k >= 0; k--) {
       const loop = skirt[k];
@@ -414,28 +373,19 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
       else move(loop[0], loop[1], loop[2], KIND.base, speeds.baseMmS);
       for (let j = 3; j < loop.length; j += 3) move(loop[j], loop[j + 1], loop[j + 2], KIND.base, speeds.baseMmS);
     }
-    move(tp.path[0], tp.path[1], cz, KIND.none, speeds.travelMmS);
-    move(tp.path[0], tp.path[1], tp.path[2], KIND.none, speeds.zMmS);
-  } else {
-    goTo(tp.path[0], tp.path[1], tp.path[2]);
   }
+  goTo(tp.path[0], tp.path[1], tp.path[2]);
   flush();
 
   // The layer comments and templates give each layer's own top (layerTops),
   // not where its path ends, which under the rim is higher (D113).
-  const { path, kinds, layerStarts, layerTops } = tp;
+  const { path, kinds, layerStarts, layerTops, stopTail } = tp;
   const refillAt = new Map(refills.map((r, i) => [r.layer, i]));
-  const segment = (p) => {
-    const dx = path[3 * p] - path[3 * p - 3];
-    const dy = path[3 * p + 1] - path[3 * p - 2];
-    const dz = path[3 * p + 2] - path[3 * p - 1];
-    return Math.sqrt(dx * dx + dy * dy + dz * dz);
-  };
   // A move without clay (a step up at the seam or the base centre) climbs no
   // faster than the Z speed, however short its sideways part.
   const travelSpeed = (p) => {
     const dz = Math.abs(path[3 * p + 2] - path[3 * p - 1]);
-    return dz > 1e-9 ? Math.min(speeds.travelMmS, (speeds.zMmS * segment(p)) / dz) : speeds.travelMmS;
+    return dz > 1e-9 ? Math.min(speeds.travelMmS, (speeds.zMmS * moveLength(path, p)) / dz) : speeds.travelMmS;
   };
 
   for (let k = 0; k < L; k++) {
@@ -454,7 +404,8 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
         resume_z: f3(cz),
         layer_z: f3(layerTops[k]),
       };
-      restoreModes(expand('refill', context), false);
+      expand('refill', context);
+      restoreModes();
       // A refill template that doesn't come back down to {resume_z} would
       // leave the next bead to start from wherever it parked: go back over
       // the top, then down onto the seam.
@@ -474,10 +425,9 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
     // then dwell for whatever is still missing.
     let time = 0;
     for (let p = Math.max(first, 1); p < last; p++) {
-      time += segment(p) / (kinds[p] === KIND.none ? travelSpeed(p) : feed[kinds[p]]);
+      time += moveLength(path, p) / (kinds[p] === KIND.none ? travelSpeed(p) : feed[kinds[p]]);
     }
-    let slow = 1;
-    if (speeds.minLayerTimeS > 0 && time > 0 && time < speeds.minLayerTimeS) slow = time / speeds.minLayerTimeS;
+    const slow = time > 0 ? Math.min(time / speeds.minLayerTimeS, 1) : 1;
     let slowedTime = 0;
     for (let p = first; p < last; p++) {
       const kind = kinds[p];
@@ -485,13 +435,14 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
       if (kind === KIND.none) {
         speed = p > 0 ? travelSpeed(p) : speeds.travelMmS;
       } else {
-        setType(kind);
+        if (kind !== type) lines.push(`;TYPE:${TYPES[kind]}`);
+        type = kind;
         const nominal = feed[kind];
         speed = Math.max(nominal * slow, Math.min(nominal, speeds.minSpeedMmS));
       }
-      slowedTime += move(path[3 * p], path[3 * p + 1], path[3 * p + 2], kind, speed, flowAt(tp, p, h, baseFlow)) / speed;
+      slowedTime += move(path[3 * p], path[3 * p + 1], path[3 * p + 2], kind, speed, flowAt(tp, p, baseFlow)) / speed;
     }
-    if (speeds.minLayerTimeS > 0 && slowedTime > 0 && slowedTime < speeds.minLayerTimeS - 1e-6) {
+    if (slowedTime > 0 && slowedTime < speeds.minLayerTimeS - 1e-6) {
       lines.push(`G4 P${fF((speeds.minLayerTimeS - slowedTime) * 1000)}`);
     }
     flush();
@@ -499,31 +450,27 @@ export function writeGcode(tp, design, printer, { skirt, refills, onProgress }) 
   }
 
   // End: wipe without clay at the height the path ended, first along the
-  // path Planar's top layer stopped short of (tp.stopTail, D129), then along
+  // path Planar's top layer stopped short of (stopTail, D129), then along
   // the start of the last layer, `end.wipeMm` in all; lift, template.
   lines.push(';TYPE:END');
-  if (end.wipeMm > 0 && L > 0) {
-    let left = end.wipeMm;
-    const z = cz;
-    const wipeTo = (x, y) => {
-      const dx = x - cx;
-      const dy = y - cy;
-      const d = Math.sqrt(dx * dx + dy * dy);
-      if (d <= left) {
-        move(x, y, z, KIND.none, speeds.wallMmS);
-        left -= d;
-      } else {
-        const t = left / d;
-        move(cx + dx * t, cy + dy * t, z, KIND.none, speeds.wallMmS);
-        left = 0;
-      }
-    };
-    const tail = tp.stopTail;
-    for (let k = 0; k < tail.length && left > 1e-9; k += 3) wipeTo(tail[k], tail[k + 1]);
-    for (let p = layerStarts[L - 1] + 1; p < layerStarts[L] && left > 1e-9; p++) wipeTo(path[3 * p], path[3 * p + 1]);
-  }
-  if (end.liftMm > 0) move(cx, cy, cz + end.liftMm, KIND.none, speeds.zMmS);
-  expand('end', { ...common, layer_z: f3(L > 0 ? layerTops[L - 1] : 0) });
+  let left = end.wipeMm;
+  const wipeTo = (x, y) => {
+    const dx = x - cx;
+    const dy = y - cy;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    if (d <= left) {
+      move(x, y, cz, KIND.none, speeds.wallMmS);
+      left -= d;
+    } else {
+      const t = left / d;
+      move(cx + dx * t, cy + dy * t, cz, KIND.none, speeds.wallMmS);
+      left = 0;
+    }
+  };
+  for (let k = 0; k < stopTail.length && left > 1e-9; k += 3) wipeTo(stopTail[k], stopTail[k + 1]);
+  for (let p = layerStarts[L - 1] + 1; p < layerStarts[L] && left > 1e-9; p++) wipeTo(path[3 * p], path[3 * p + 1]);
+  move(cx, cy, cz + end.liftMm, KIND.none, speeds.zMmS);
+  expand('end', { ...common, layer_z: f3(layerTops[L - 1]) });
   flush();
   return chunks;
 }

@@ -76,6 +76,14 @@ import { baseInfill } from './base-infill.js';
 /** What the move ending at a point is (ARCHITECTURE.md, PreviewResult.kinds). */
 export const KIND = Object.freeze({ none: 0, outer: 1, inner: 2, base: 3, connector: 4 });
 
+/** The length in mm of the move that ends at point p of a flat list of x, y, z. */
+export function moveLength(xyz, p) {
+  const dx = xyz[3 * p] - xyz[3 * p - 3];
+  const dy = xyz[3 * p + 1] - xyz[3 * p - 2];
+  const dz = xyz[3 * p + 2] - xyz[3 * p - 1];
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
+}
+
 export const MIN_POINTS_PER_LAYER = 64;
 export const MAX_POINTS_PER_LAYER = MAX_NODES;
 /**
@@ -1616,8 +1624,7 @@ export function buildToolpath(design, library, { walls = 1, maxPoints = MAX_TOOL
     const xyz = buf.xyz;
     let q = buf.n - 1;
     for (; q > from && length > 0; q--) {
-      const dx = xyz[3 * q] - xyz[3 * q - 3], dy = xyz[3 * q + 1] - xyz[3 * q - 2], dz = xyz[3 * q + 2] - xyz[3 * q - 1];
-      length -= Math.sqrt(dx * dx + dy * dy + dz * dz);
+      length -= moveLength(xyz, q);
     }
     stopTail = xyz.slice(3 * q + 3, 3 * buf.n);
     buf.n = q + 1;

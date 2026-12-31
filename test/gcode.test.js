@@ -243,11 +243,11 @@ test('short layers slow down, then dwell for the rest of the minimum layer time'
   assert.ok(feeds.some((f) => f < 25 * 60));
 });
 
-test('each layer\'s ;Z: and a refill\'s {layer_z} are the layer\'s top, (k + 1)·h, wherever its bead ends (D113)', () => {
+test('each layer\'s ;Z:, a refill\'s {layer_z} and the end\'s are the layer\'s top, (k + 1)·h, wherever its bead ends (D113)', () => {
   // The last layers climb 1.17 h a lap to meet the level top (D113), so the
   // path's heights there run ahead of the layer count; the comments and the
   // templates keep the layer's own top, as every height people read does.
-  const printer = normalisePrinter({ reservoirMl: 60, templates: { refill: '; refill at {layer_z}\n{pause_cmd}' } });
+  const printer = normalisePrinter({ reservoirMl: 60, templates: { refill: '; refill at {layer_z}\n{pause_cmd}', end: '; ended at {layer_z}' } });
   const lines = gcode(presets[0], printer).split('\n');
   const h = presets[0].layers.layerHeightMm;
   let k = -1;
@@ -264,6 +264,7 @@ test('each layer\'s ;Z: and a refill\'s {layer_z} are the layer\'s top, (k + 1)�
   }
   assert.equal(k, 33);
   assert.ok(refills > 0);
+  assert.ok(lines.includes('; ended at 170.000'));
 });
 
 test('a refill pause goes in at a layer start with the firmware pause command', () => {
@@ -271,12 +272,16 @@ test('a refill pause goes in at a layer start with the firmware pause command', 
     const printer = defaultPrinter();
     printer.machine.firmware = firmware;
     printer.reservoirMl = 60;
+    printer.speeds.minLayerTimeS = 0;
     const text = gcode(presets[0], printer);
     const lines = text.split('\n');
     const at = lines.indexOf(cmd);
     assert.ok(at > 0, firmware);
     assert.match(lines.slice(at - 3, at).join('\n'), /; Refill 1 of \d/);
-    assert.ok(lines.slice(at, at + 8).some((l) => l.startsWith(';LAYER:')));
+    const layer = lines.slice(at, at + 8).findIndex((l) => l.startsWith(';LAYER:'));
+    assert.ok(layer > 0);
+    // The template moved the head at speeds of its own: the first bead after it writes every word again.
+    assert.match(lines.slice(at + layer).find((l) => l.startsWith('G1 ')), /^G1 X\S+ Y\S+ Z\S+ E\S+ F\S+$/);
   }
 });
 
@@ -303,7 +308,44 @@ test('the reservoir is never drawn past its usable share between refills', () =>
   }
 });
 
-test('a G92 E0 in a template restarts absolute E, after its own prime too', () => {
+test('a pause comes before the first layer that would take the clay past the usable share, to the mm³', () => {
+  // The clay laid before each layer, and at the end: the prime, the skirt, and every bead with its flow.
+  const feedArea = (Math.PI * 3.1 * 3.1) / 4;
+  const used = [];
+  let e = 0;
+  for (const line of [...gcode(cylinder()).split('\n'), ';LAYER:']) {
+    if (line.startsWith(';LAYER:')) used.push(e * feedArea);
+    if (line.startsWith('G1 ')) e += word(line, 'E') ?? 0;
+  }
+  const pausesAt = (mm3) => {
+    const lines = gcode(cylinder(), normalisePrinter({ reservoirMl: mm3 / 1000, usableFraction: 1 })).split('\n');
+    return lines.slice(lines.indexOf('M0')).find((l) => l.startsWith(';LAYER:'));
+  };
+  for (const k of [1, 2, 3, 4, 5, 9]) {
+    assert.equal(pausesAt(used[k + 1] - 1), `;LAYER:${k}`, `a mm³ short for layer ${k}`);
+    assert.equal(pausesAt(used[k + 1] + 1), `;LAYER:${k + 1}`, `a mm³ to spare after layer ${k}`);
+  }
+});
+
+test('the first travel writes X and Y in full after a template\'s own {prime}, which may have parked anywhere', () => {
+  const travel = (printer) => {
+    const lines = gcode(presets[0], normalisePrinter(printer)).split('\n');
+    return lines[lines.indexOf(';TYPE:SKIRT') + 1];
+  };
+  const [x, y] = ['X', 'Y'].map((letter) => word(travel(), letter));
+  for (const prime of [{ parkX: x - 150 }, { parkY: y - 150 }]) {
+    const after = travel({ prime, templates: { start: 'G28\n{prime}' } });
+    assert.deepEqual([word(after, 'X'), word(after, 'Y')], [x, y]);
+  }
+  // After the writer's own prime the nozzle is at the park point.
+  assert.equal(word(travel({ prime: { parkX: x - 150 } }), 'X'), undefined);
+  assert.equal(word(travel({ prime: { parkY: y - 150 } }), 'Y'), undefined);
+  // It goes at the lift's height, and from a low park point at the first bead's.
+  assert.equal(word(travel(), 'Z'), undefined);
+  assert.equal(word(travel({ prime: { parkZ: 2, liftMm: 0 } }), 'Z'), presets[0].layers.layerHeightMm);
+});
+
+test('a G92 E0 in a template restarts E, after its own prime too', () => {
   const firstE = (printer) => {
     const lines = gcode(cylinder(), printer).split('\n');
     const at = lines.findIndex((l) => l.startsWith(';TYPE:SKIRT'));
@@ -312,12 +354,14 @@ test('a G92 E0 in a template restarts absolute E, after its own prime too', () =
   const plain = defaultPrinter();
   plain.extrusion.eMode = 'absolute';
   const expected = firstE(plain) - word(gcode(cylinder(), plain).split('\n').find((l) => l.startsWith('G1 E')), 'E');
-  for (const start of ['G21\nG90\n{e_mode_cmd}\nG28\nG92 E0\n{prime}\nG92 E0', 'G21\nG90\n{e_mode_cmd}\nG28\n{prime}']) {
-    const printer = defaultPrinter();
-    printer.extrusion.eMode = 'absolute';
-    printer.templates.start = start;
-    // The prime happened in the template, then E was reset: the skirt starts from zero.
-    assert.ok(Math.abs(firstE(printer) - expected) < 1e-4, start);
+  for (const eMode of ['absolute', 'relative']) {
+    for (const start of ['G21\nG90\n{e_mode_cmd}\nG28\nG92 E0\n{prime}\nG92 E0', 'G21\nG90\n{e_mode_cmd}\nG28\n{prime}']) {
+      const printer = defaultPrinter();
+      printer.extrusion.eMode = eMode;
+      printer.templates.start = start;
+      // The prime happened in the template, then E was reset: the skirt starts from zero.
+      assert.ok(Math.abs(firstE(printer) - expected) < 1e-4, `${eMode} ${start}`);
+    }
   }
 });
 
@@ -348,6 +392,12 @@ test('V16: heater codes and unknown placeholders block the export', () => {
   const unknown = defaultPrinter();
   unknown.templates.end = 'G28 {nope}';
   assert.throws(() => gcode(cylinder(), unknown), /Unknown placeholder \{nope\}/);
+  // Known, but nothing this template can give.
+  for (const [name, key] of [['end', 'prime'], ['end', 'resume_x'], ['start', 'layer_z'], ['start', 'refill_index']]) {
+    const misplaced = defaultPrinter();
+    misplaced.templates[name] = `{${key}}`;
+    assert.throws(() => gcode(cylinder(), misplaced), { name: 'GcodeError', message: `The placeholder {${key}} can't be used in the ${name} G-code` });
+  }
   // A heater code in a comment is fine.
   const comment = defaultPrinter();
   comment.templates.start += '\n; never send M104 here';
@@ -427,7 +477,9 @@ test('templates that switch G90/G91 or the E mode never leave the print in the w
   const templates = [
     { refill: 'G91\nG1 Z10 F600\nG90\nG1 X{park_x} Y{park_y} F{travel_f}\n{pause_cmd}\n{prime}' },
     { refill: 'G91\nG1 Z10 F600\n{pause_cmd}' },
+    { refill: 'g91\nG1 Z10 F600\n{pause_cmd}' },
     { start: 'G28\nM83' },
+    { start: 'G28 ; then G90 and M83' },
     { start: 'G90\n{e_mode_cmd}\nM82\nG28' },
     { start: '{prime}\nG28' },
   ];
@@ -446,6 +498,10 @@ test('the default templates come out exactly as before (no extra mode lines)', (
   const lines = classic.split('\n');
   const start = lines.indexOf('G21');
   assert.deepEqual(lines.slice(start, start + 6), ['G21', 'G90', 'M83', 'G28', 'G92 E0', ';TYPE:PRIME']);
+  const refilled = gcode(presets[0], normalisePrinter({ reservoirMl: 100 })).split('\n');
+  const at = refilled.indexOf('M0');
+  assert.deepEqual(refilled.slice(at - 3, at + 5).map((l) => l.match(/^(; Refill 1|;LAYER:|G1 [XZE]|M0)/)?.[0] ?? l),
+    ['; Refill 1', 'G1 Z', 'G1 X', 'M0', 'G1 E', 'G1 X', 'G1 Z', ';LAYER:']);
 });
 
 test('V16: G92 other than G92 E0, {prime} inside a line and padded heater codes are refused', () => {
