@@ -169,6 +169,54 @@ for (const pattern of BASE_PATTERNS) {
   }
 }
 
+// The infill of every floor as it prints: how many beads it has over its layers, and how long they are together in mm.
+// A path that goes the long way round a hole, or starts an arc beside it at the wrong end, still covers the floor.
+// Three floors are here for this alone: short arcs beside a hole, a seam off the pot's axes, and dents that reach the hole.
+const turned = shaped(null, 12);
+turned.layers.seam.angleDeg = 70;
+const lobed = shaped(null, 40);
+lobed.form.morph = { ...newMorph('lib:lobes@1', null), strengthMm: 20, repeats: 3, blend: 1 };
+const pathFloors = [
+  ...floors,
+  ['an oval floor with a small hole', shaped({ footprint: 'circle', depthRatio: 0.8, cornerRounding: 0 }, 8)],
+  ['a round floor with a hole and its seam at 70°', turned],
+  ['three deep lobes round a hole', lobed],
+];
+const paths = {
+  'a round floor': { spiral: [2904, 4325.407], lines: [937, 4722.598] },
+  'a round floor with a hole': { spiral: [4900, 7337.856], lines: [1703, 8000.203] },
+  'an oval floor with a hole': { spiral: [3636, 5376.312], lines: [1291, 5131.465] },
+  'a rounded rectangle': { spiral: [4852, 6883.837], lines: [1171, 7163.906] },
+  'a square with a hole': { spiral: [6614, 9765.893], lines: [1771, 10119.278] },
+  'two walls': { spiral: [4448, 6642.571], lines: [1171, 7057.746] },
+  'a twisted rounded rectangle': { spiral: [5529, 7836.09], lines: [1399, 8283.95] },
+  'a small floor': { spiral: [246, 342.039], lines: [246, 342.039] },
+  'a hole nearly as wide as the floor': { spiral: [1694, 2538.389], lines: [1694, 2538.389] },
+  'a morphed outline': { spiral: [1417, 5498.568], lines: [627, 6007.186] },
+  'a morphed outline with a hole': { spiral: [1397, 5494.596], lines: [818, 6276.834] },
+  'an oval floor with a small hole': { spiral: [4384, 6482.481], lines: [1342, 6627.316] },
+  'a round floor with a hole and its seam at 70°': { spiral: [5052, 7565.774], lines: [1544, 8161.597] },
+  'three deep lobes round a hole': { spiral: [10346, 14449.404], lines: [3892, 10645.879] },
+};
+
+for (const [name, raw, walls = 1] of pathFloors) {
+  test(`${name}: the infill takes the path it always took`, () => {
+    for (const pattern of BASE_PATTERNS) {
+      const { design, tp } = build(raw, pattern, walls);
+      let beads = 0;
+      let mm = 0;
+      for (let p = 1; p < tp.layerStarts[design.base.layers]; p++) {
+        if (tp.kinds[p] !== KIND.base) continue;
+        const dx = tp.path[3 * p] - tp.path[3 * p - 3];
+        const dy = tp.path[3 * p + 1] - tp.path[3 * p - 2];
+        beads += 1;
+        mm += Math.sqrt(dx * dx + dy * dy);
+      }
+      assert.deepEqual([beads, Math.round(mm * 1000) / 1000], paths[name][pattern], pattern);
+    }
+  });
+}
+
 test('the infills are different paths over the same floor', () => {
   const paths = BASE_PATTERNS.map((pattern) => {
     const { tp } = build(cylinder({ baseLayers: 2 }), pattern);

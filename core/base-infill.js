@@ -17,7 +17,7 @@
 // built going inward from the seam; the toolpath runs it backward on the
 // layers that print from the middle out.
 
-import { TAU, datan2, dcos, dsin, frac } from './math.js';
+import { TAU, clamp, datan2, dcos, dsin, frac } from './math.js';
 
 /** The infills of base.pattern. */
 export const BASE_PATTERNS = Object.freeze(['spiral', 'lines']);
@@ -52,7 +52,7 @@ const hypot = (x, y) => Math.sqrt(x * x + y * y);
  * @param {(delta: number) => number} o.perimeter its length
  * @param {number} o.centre the delta at which the outline closes on its middle
  * @param {number} o.holeMm drainage hole diameter, 0 for none (a round hole, whatever the footprint)
- * @param {(delta: number) => number[]} [o.corners] outline positions of that curve's corners, which the path must not cut
+ * @param {(delta: number) => number[]} o.corners outline positions of that curve's corners, which the path must not cut
  * @param {number} [o.endU] outline position the path should end at (where the layer below ended)
  * @param {number[]} [o.endXY] the same as a point, for the lines
  * @returns {{ xy: number[], endU: number }} x, y pairs from beside the ring at
@@ -68,10 +68,10 @@ export function baseInfill(o) {
   const first = o.layer % 2 === 1 ? far : near;
   // The innermost lap: its bead's edge on the hole, or a loop that just
   // closes over the middle.
-  const inner = o.centre - (o.holeMm > 0 ? o.holeMm / 2 + w / 2 : step / 2);
+  const holeR = o.holeMm > 0 ? o.holeMm / 2 + w / 2 : 0;
+  const inner = o.centre - (holeR || step / 2);
   const out = [];
-  const xy = new Float64Array(2);
-  const t = { ...o, first, inner, out, xy, corners: o.corners || (() => []), holeR: o.holeMm > 0 ? o.holeMm / 2 + w / 2 : 0 };
+  const t = { ...o, first, inner, out, xy: new Float64Array(2), holeR };
 
   if (inner <= w / 4) return { xy: out, endU: o.uS };
   let endU;
@@ -142,6 +142,12 @@ function spiral(t) {
   return aroundHole(t, uS + arrive + laps);
 }
 
+const angleOf = ([x, y]) => datan2(y, x);
+// How far on angle b lies from angle a, as a share of a turn.
+const onFrom = (a, b) => frac((b - a) / TAU);
+// The place a share f of the way from point a to point b.
+const between = ([ax, ay], [bx, by], f) => [ax + f * (bx - ax), ay + f * (by - ay)];
+
 // A round hole in a floor that isn't round: the laps stop where they first
 // touch the hole, on the floor's narrow side, and the floor beside the hole
 // on its long sides is still open. The hole gets a closed lap of its own,
@@ -152,12 +158,7 @@ function aroundHole(t, endU) {
   const { holeR: R, inner, centre, step, out, pointStep } = t;
   if (!(R > 0)) return endU;
   // On a round floor the last lap is the hole's lap already.
-  const closingLap = polygon(t, inner);
-  let round = true;
-  for (let i = 0; i < closingLap.M && round; i++) {
-    round = Math.abs(hypot(closingLap.pts[2 * i], closingLap.pts[2 * i + 1]) - R) < 1e-6 * R;
-  }
-  if (round) return endU;
+  if (polygon(t, inner).every(([x, y]) => Math.abs(hypot(x, y) - R) < 1e-6 * R)) return endU;
   const deltas = [];
   const last = centre - step / 2;
   for (let d = inner + step; d < last - 1e-9; d += step) deltas.push(d);
@@ -168,133 +169,98 @@ function aroundHole(t, endU) {
   // The arcs: the parts of each lap outside the hole's lap, grouped by the
   // side of the hole they are on, outermost first.
   const lobes = [];
-  const angleOf = (x, y) => datan2(y, x);
-  for (let j = 0; j < deltas.length; j++) {
-    const { pts, M } = polygon(t, deltas[j]);
-    const outside = (i) => hypot(pts[2 * i], pts[2 * i + 1]) > R;
-    let start = -1;
-    for (let i = 0; i < M; i++) if (!outside(i) && outside((i + 1) % M)) { start = i; break; }
-    if (start < 0) continue;
-    // Where the edge from point i to the next one crosses the hole's lap.
+  for (const delta of deltas) {
+    const lap = polygon(t, delta);
+    const next = (i) => (i + 1) % lap.length;
+    const outside = lap.map(([x, y]) => hypot(x, y) > R);
+    // Where the edge from point i to the next one, one of them outside, crosses the hole's lap.
     const cross = (i) => {
-      const k = (i + 1) % M;
-      const ra = hypot(pts[2 * i], pts[2 * i + 1]);
-      const rb = hypot(pts[2 * k], pts[2 * k + 1]);
-      const f = rb === ra ? 0 : (R - ra) / (rb - ra);
-      const x = pts[2 * i] + f * (pts[2 * k] - pts[2 * i]);
-      const y = pts[2 * i + 1] + f * (pts[2 * k + 1] - pts[2 * i + 1]);
+      const from = hypot(...lap[i]);
+      const [x, y] = between(lap[i], lap[next(i)], (R - from) / (hypot(...lap[next(i)]) - from));
       const l = hypot(x, y) || 1;
       return [(x * R) / l, (y * R) / l];
     };
-    let arc = null;
-    for (let q = 0; q < M; q++) {
-      const i = (start + q) % M;
-      const k = (i + 1) % M;
-      if (!outside(i) && outside(k)) arc = [...cross(i)];
-      if (arc && outside(k)) arc.push(pts[2 * k], pts[2 * k + 1]);
-      if (arc && outside(i) && !outside(k)) {
-        arc.push(...cross(i));
-        const a0 = angleOf(arc[0], arc[1]);
-        const a1 = angleOf(arc[arc.length - 2], arc[arc.length - 1]);
+    const start = lap.findIndex((_, i) => !outside[i] && outside[next(i)]);
+    if (start < 0) continue;
+    let arc;
+    for (let q = 0; q < lap.length; q++) {
+      const i = (start + q) % lap.length;
+      if (outside[next(i)]) {
+        if (!outside[i]) arc = [cross(i)];
+        arc.push(lap[next(i)]);
+      } else if (outside[i]) {
+        arc.push(cross(i));
         let length = 0;
-        for (let v = 2; v < arc.length; v += 2) length += hypot(arc[v] - arc[v - 2], arc[v + 1] - arc[v - 1]);
-        if (length > 0.3 * t.w) {
-          const mid = a0 + frac((a1 - a0) / TAU) * (TAU / 2);
-          const home = lobes.find((lobe) => frac((mid - lobe.a0) / TAU) <= frac((lobe.a1 - lobe.a0) / TAU));
-          if (home) home.arcs.push(arc); else lobes.push({ a0, a1, arcs: [arc] });
-        }
-        arc = null;
+        for (let v = 1; v < arc.length; v++) length += hypot(arc[v][0] - arc[v - 1][0], arc[v][1] - arc[v - 1][1]);
+        if (length <= 0.3 * t.w) continue;
+        const a0 = angleOf(arc[0]);
+        const a1 = angleOf(arc.at(-1));
+        const mid = a0 + onFrom(a0, a1) * (TAU / 2);
+        const home = lobes.find((lobe) => onFrom(lobe.a0, mid) <= onFrom(lobe.a0, lobe.a1));
+        if (home) home.arcs.push(arc); else lobes.push({ a0, a1, arcs: [arc] });
       }
     }
   }
+
   // Onto the hole's lap, once round it, then lobe by lobe going round.
-  let at = angleOf(out[out.length - 2], out[out.length - 1]);
+  let at = angleOf(out.slice(-2));
   const ring = (a) => out.push(R * dcos(a), R * dsin(a));
-  // Along the hole's lap from the angle the path is at to angle b, the shorter way.
-  const along = (b) => {
-    let turn = frac((b - at) / TAU) * TAU;
-    if (turn > TAU / 2) turn -= TAU;
-    const steps = Math.max(1, Math.ceil((Math.abs(turn) * R) / pointStep));
+  // Along the hole's lap from the angle the path is at, `turn` on.
+  const round = (turn, least) => {
+    const steps = Math.max(least, Math.ceil((Math.abs(turn) * R) / pointStep));
     for (let v = 1; v <= steps; v++) ring(at + (turn * v) / steps);
+  };
+  // To angle b, the shorter way.
+  const along = (b) => {
+    const turn = onFrom(at, b) * TAU;
+    round(turn > TAU / 2 ? turn - TAU : turn, 1);
     at = b;
   };
   ring(at);
-  const full = Math.max(8, Math.ceil((TAU * R) / pointStep));
-  for (let v = 1; v <= full; v++) ring(at + (TAU * v) / full);
-  lobes.sort((p, q) => frac((p.a0 - at) / TAU) - frac((q.a0 - at) / TAU));
-  const gap = (a) => { const d = frac((a - at) / TAU); return Math.min(d, 1 - d); };
-  for (const lobe of lobes) {
-    for (const arc of lobe.arcs) {
-      const m = arc.length;
-      const a0 = angleOf(arc[0], arc[1]);
-      const a1 = angleOf(arc[m - 2], arc[m - 1]);
-      if (gap(a0) <= gap(a1)) {
-        along(a0);
-        for (let v = 2; v < m; v += 2) out.push(arc[v], arc[v + 1]);
-        at = a1;
-      } else {
-        along(a1);
-        for (let v = m - 4; v >= 0; v -= 2) out.push(arc[v], arc[v + 1]);
-        at = a0;
-      }
-    }
+  round(TAU, 8);
+  lobes.sort((p, q) => onFrom(at, p.a0) - onFrom(at, q.a0));
+  const gap = (a) => Math.min(onFrom(at, a), 1 - onFrom(at, a));
+  for (const arc of lobes.flatMap((lobe) => lobe.arcs)) {
+    // From its nearer end to the other.
+    if (gap(angleOf(arc[0])) > gap(angleOf(arc.at(-1)))) arc.reverse();
+    along(angleOf(arc[0]));
+    for (const p of arc.slice(1)) out.push(...p);
+    at = angleOf(arc.at(-1));
   }
-  if (t.endXY) along(angleOf(t.endXY[0], t.endXY[1]));
+  if (t.endXY) along(angleOf(t.endXY));
   return NaN;
 }
 
-// A closed curve as M points, point i at outline position uS + i / M.
+// A closed curve as points, the first at the seam: evenly spaced ones, and its sharp corners.
 function polygon(t, delta) {
   const even = Math.min(Math.max(Math.ceil(t.perimeter(delta) / t.pointStep), 24), 2880);
-  const us = [];
-  for (let i = 0; i < even; i++) us.push(i / even);
-  // Sharp corners are points of their own, so the curve isn't cut short there.
+  const us = Array.from({ length: even }, (_, i) => i / even);
+  // Corners are points of their own, so the curve isn't cut short there.
   for (const c of t.corners(delta)) {
     const at = frac(c - t.uS);
     if (us.every((u) => Math.abs(u - at) > 1e-9)) us.push(at);
   }
   us.sort((a, b) => a - b);
-  const M = us.length;
-  const pts = new Float64Array(2 * M);
-  for (let i = 0; i < M; i++) {
-    t.curve(t.uS + us[i], delta, t.xy);
-    pts[2 * i] = t.xy[0];
-    pts[2 * i + 1] = t.xy[1];
-  }
-  return { pts, M };
+  return us.map((u) => {
+    t.curve(t.uS + u, delta, t.xy);
+    return [t.xy[0], t.xy[1]];
+  });
 }
 
 // The hole's own lap: a circle, whatever the footprint.
 function circle(t) {
   const M = Math.min(Math.max(Math.ceil((TAU * t.holeR) / t.pointStep), 12), 2880);
-  const pts = new Float64Array(2 * M);
-  for (let i = 0; i < M; i++) {
-    pts[2 * i] = t.holeR * dcos((TAU * i) / M);
-    pts[2 * i + 1] = t.holeR * dsin((TAU * i) / M);
-  }
-  return { pts, M };
+  return Array.from({ length: M }, (_, i) => [t.holeR * dcos((TAU * i) / M), t.holeR * dsin((TAU * i) / M)]);
 }
 
 // Along a polygon from position a to position b (point index plus a
 // fraction), the shorter way round: the points passed, without the ends.
 function walk(out, poly, a, b) {
-  const { pts, M } = poly;
-  const ahead = ((b - a) % M + M) % M;
-  const push = (v) => {
-    const i = ((v % M) + M) % M;
-    out.push(pts[2 * i], pts[2 * i + 1]);
-  };
-  if (ahead <= M / 2) for (let v = Math.floor(a) + 1; v < a + ahead - 1e-9; v++) push(v);
-  else for (let v = Math.ceil(a) - 1; v > a - (M - ahead) + 1e-9; v--) push(v);
-}
-
-// Once round a polygon from position a, back to where it started.
-function lap(out, poly, a) {
-  const { pts, M } = poly;
-  for (let k = 1; k <= M; k++) {
-    const i = (Math.floor(a) + k) % M;
-    out.push(pts[2 * i], pts[2 * i + 1]);
-  }
+  const M = poly.length;
+  const mod = (v) => ((v % M) + M) % M;
+  const ahead = mod(b - a);
+  if (ahead <= M / 2) for (let v = Math.floor(a) + 1; v < a + ahead - 1e-9; v++) out.push(...poly[mod(v)]);
+  else for (let v = Math.ceil(a) - 1; v > a - (M - ahead) + 1e-9; v--) out.push(...poly[mod(v)]);
 }
 
 // Lines: a closed lap beside the ring, then straight lines to and fro inside
@@ -309,164 +275,121 @@ function lines(t) {
   trace(t, 0, 1, () => first);
   const outer = polygon(t, first + (0.5 - TIP_OVERLAP) * t.w);
   const hole = t.holeR > 0 ? circle(t) : null;
-  const polys = hole ? [outer, hole] : [outer];
 
   // The sweep starts on the seam's side on even layers and a quarter turn on
   // from it on odd ones: d is the way it advances, e the way the lines run.
-  let sx = outer.pts[0];
-  let sy = outer.pts[1];
-  const sl = hypot(sx, sy) || 1;
-  sx /= sl;
-  sy /= sl;
-  const dx = layer % 2 === 0 ? -sx : sy;
-  const dy = layer % 2 === 0 ? -sy : -sx;
-  const ex = -dy;
-  const ey = dx;
-
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (let i = 0; i < outer.M; i++) {
-    const s = outer.pts[2 * i] * dx + outer.pts[2 * i + 1] * dy;
-    if (s < lo) lo = s;
-    if (s > hi) hi = s;
-  }
+  const l = hypot(...outer[0]) || 1;
+  const [sx, sy] = outer[0].map((v) => v / l);
+  const [dx, dy] = layer % 2 === 0 ? [-sx, -sy] : [sy, -sx];
+  const [ex, ey] = [-dy, dx];
+  // The curves the lines meet, and how far along the sweep their points lie.
+  const curves = (hole ? [outer, hole] : [outer]).map((poly) => ({ poly, sweep: poly.map(([x, y]) => x * dx + y * dy) }));
+  const lo = Math.min(...curves[0].sweep);
+  const hi = Math.max(...curves[0].sweep);
   // The lines fit the floor exactly; every other layer that runs the same
   // way has one line more, so its lines don't lie on the ones two below.
   const count = Math.max(1, Math.ceil((hi - lo) / step - 1e-9)) + ((layer >> 1) % 2);
   const pitch = (hi - lo) / count;
 
-  // Where each line crosses the curves, in order along the line.
-  const rows = [];
-  for (let i = 0; i < count; i++) {
+  // Where each line crosses the curves, in order along the line: an even
+  // number of places, two at least, as every line runs across the outer curve.
+  const rows = Array.from({ length: count }, (_, i) => {
     const s = lo + pitch * (i + 0.5);
     const hits = [];
-    for (const poly of polys) {
-      const { pts, M } = poly;
-      let sa = pts[2 * (M - 1)] * dx + pts[2 * (M - 1) + 1] * dy - s;
-      for (let j = 0; j < M; j++) {
-        const a = (j + M - 1) % M;
-        const sb = pts[2 * j] * dx + pts[2 * j + 1] * dy - s;
-        if ((sa <= 0) !== (sb <= 0)) {
-          const f = sa / (sa - sb);
-          let x = pts[2 * a] + f * (pts[2 * j] - pts[2 * a]);
-          let y = pts[2 * a + 1] + f * (pts[2 * j + 1] - pts[2 * a + 1]);
-          if (poly === hole) {
-            // On the hole's lap itself, not on the chord between two of its points.
-            const out = t.holeR / (hypot(x, y) || 1);
-            x *= out;
-            y *= out;
-          }
-          hits.push({ t: x * ex + y * ey, poly, pos: a + f, x, y });
+    for (const { poly, sweep } of curves) {
+      for (let j = 0; j < poly.length; j++) {
+        const k = (j || poly.length) - 1;
+        const sa = sweep[k] - s;
+        const sb = sweep[j] - s;
+        if ((sa <= 0) === (sb <= 0)) continue;
+        const f = sa / (sa - sb);
+        let [x, y] = between(poly[k], poly[j], f);
+        if (poly === hole) {
+          // On the hole's lap itself, not on the chord between two of its points.
+          const onto = t.holeR / hypot(x, y);
+          x *= onto;
+          y *= onto;
         }
-        sa = sb;
+        hits.push({ t: x * ex + y * ey, poly, pos: k + f, x, y });
       }
     }
-    hits.sort((p, q) => p.t - q.t);
-    if (hits.length >= 2 && hits.length % 2 === 0) rows.push(hits);
-  }
-  if (!rows.length) return t.uS + 1;
+    return hits.sort((p, q) => p.t - q.t);
+  });
 
   let holeDone = false;
-  let cur = { poly: outer, pos: 0, x: outer.pts[0], y: outer.pts[1] };
-  out.push(cur.x, cur.y);
+  let cur;
+  const straight = (hit) => {
+    out.push(hit.x, hit.y);
+    cur = hit;
+  };
   // To a point on a curve: along the curve when the path is on the same one
   // (a turn, or the way round the hole), straight otherwise.
   const go = (hit) => {
     if (hit.poly === cur.poly) {
       if (hit.poly === hole && !holeDone) {
-        lap(out, hole, cur.pos);
+        for (let k = 1; k <= hole.length; k++) out.push(...hole[(Math.floor(cur.pos) + k) % hole.length]);
         out.push(cur.x, cur.y);
         holeDone = true;
       }
       walk(out, hit.poly, cur.pos, hit.pos);
     }
-    out.push(hit.x, hit.y);
-    cur = hit;
+    straight(hit);
   };
-  const straight = (hit) => {
-    out.push(hit.x, hit.y);
-    cur = hit;
-  };
-  // A whole line from one end to the other: straight inside the floor, and
+  // A line from one end to the other: straight inside the floor, and
   // along the curve where it leaves it (a hole, or a dent in the outline).
   const through = (hits, reverse) => {
-    const n = hits.length;
-    for (let j = 0; j < n; j++) {
-      const hit = hits[reverse ? n - 1 - j : j];
-      if (j % 2 === 1) straight(hit); else go(hit);
-    }
+    const way = reverse ? [...hits].reverse() : hits;
+    way.forEach((hit, j) => (j % 2 === 1 ? straight : go)(hit));
   };
 
-  // The lines that cross the hole, when they do so plainly: in, hole, hole, out.
-  const crosses = (hits) => hits.length === 4 && hits[0].poly === outer && hits[1].poly === hole && hits[2].poly === hole && hits[3].poly === outer;
-  let i0 = -1;
-  let i1 = -1;
-  let plain = !!hole;
-  for (let i = 0; i < rows.length && plain; i++) {
-    const onHole = rows[i].some((hit) => hit.poly === hole);
-    if (!onHole) continue;
-    if (!crosses(rows[i]) || (i1 >= 0 && i !== i1 + 1)) plain = false;
-    if (i0 < 0) i0 = i;
-    i1 = i;
-  }
-  if (!plain) i0 = i1 = -1;
+  // The lines round the hole, `from` to `to`, when they all cross it plainly:
+  // in, hole, hole, out. Always an odd number: of an even number the first
+  // goes straight through, as any other line. -1: no lines to go round.
+  const onHole = rows.map((hits) => hits.some((hit) => hit.poly === hole));
+  const plainly = (hits) => hits.length === 4 && hits.every((hit, j) => (hit.poly === hole) === (j === 1 || j === 2));
+  const at = onHole.indexOf(true);
+  const to = onHole.lastIndexOf(true);
+  const from = at >= 0 && rows.slice(at, to + 1).every(plainly) ? at + ((to - at) % 2) : -1;
 
-  // Start at the end of the first line nearer the seam.
-  const ends0 = rows[0];
-  const arc = (pos) => Math.min(pos, outer.M - pos);
-  let reverse = arc(ends0[ends0.length - 1].pos) < arc(ends0[0].pos);
-
+  // From the seam, starting at the end of the first line nearer it.
+  straight({ poly: outer, pos: 0, x: outer[0][0], y: outer[0][1] });
+  const toSeam = ({ pos }) => Math.min(pos, outer.length - pos);
+  let reverse = toSeam(rows[0].at(-1)) < toSeam(rows[0][0]);
   for (let i = 0; i < rows.length; i++) {
-    if (i !== i0) {
+    if (i !== from) {
       through(rows[i], reverse);
-      reverse = !reverse;
-      continue;
+    } else {
+      // Up the side of the hole the path is on, over the hole, and down the
+      // other side: half a line at a time, to the hole and back out. The path
+      // ends on the outside, at the bottom of the hole, and walks up the
+      // outline to the next line.
+      const half = (j, high) => (high ? rows[j].slice(2) : rows[j].slice(0, 2));
+      const back = (j) => ((j - from) % 2 === 0) === reverse;
+      for (let j = from; j <= to; j++) through(half(j, reverse), back(j));
+      for (let j = to; j >= from; j--) through(half(j, !reverse), back(j));
+      i = to;
     }
-    // The hole. Side X is the one the path is on, Y the other. With an odd
-    // number of lines: up side X (ending on the hole), over the hole, down
-    // side Y. With an even number the first line goes straight through and
-    // the sides swap. Either way the path ends on the outside, at the
-    // bottom of the hole, and walks up the outline to the next line.
-    const side = (hits, high) => (high ? [hits[3], hits[2]] : [hits[0], hits[1]]);
-    let high = reverse;
-    let from = i0;
-    if ((i1 - i0 + 1) % 2 === 0) {
-      through(rows[i0], reverse);
-      high = !high;
-      from = i0 + 1;
-    }
-    for (let j = from; j <= i1; j++) {
-      const [rim, edge] = side(rows[j], high);
-      if ((j - from) % 2 === 0) { go(rim); straight(edge); } else { go(edge); straight(rim); }
-    }
-    for (let j = i1; j >= from; j--) {
-      const [rim, edge] = side(rows[j], !high);
-      if ((i1 - j) % 2 === 0) { go(edge); straight(rim); } else { go(rim); straight(edge); }
-    }
-    reverse = !high;
-    i = i1;
+    reverse = !reverse;
   }
 
   // End over the end of the layer below.
   if (t.endXY && cur.poly === outer) {
     // The nearest spot of the curve, between its points too: the step up
     // to this layer is then no more than the stagger between the two.
+    const [px, py] = t.endXY;
     let best = null;
     let bestD = Infinity;
-    for (let j = 0; j < outer.M; j++) {
-      const k = (j + 1) % outer.M;
-      const ax = outer.pts[2 * j];
-      const ay = outer.pts[2 * j + 1];
-      const bx = outer.pts[2 * k] - ax;
-      const by = outer.pts[2 * k + 1] - ay;
+    for (let j = 0; j < outer.length; j++) {
+      const a = outer[j];
+      const b = outer[(j + 1) % outer.length];
+      const [bx, by] = [b[0] - a[0], b[1] - a[1]];
       const l2 = bx * bx + by * by;
-      const f = l2 > 0 ? Math.min(Math.max(((t.endXY[0] - ax) * bx + (t.endXY[1] - ay) * by) / l2, 0), 1) : 0;
-      const x = ax + f * bx;
-      const y = ay + f * by;
-      const d = hypot(x - t.endXY[0], y - t.endXY[1]);
+      const f = l2 > 0 ? clamp(((px - a[0]) * bx + (py - a[1]) * by) / l2, 0, 1) : 0;
+      const [x, y] = between(a, b, f);
+      const d = hypot(x - px, y - py);
       if (d < bestD) { bestD = d; best = { poly: outer, pos: j + f, x, y }; }
     }
     go(best);
   }
-  return cur.poly === outer ? t.uS + cur.pos / outer.M : t.uS;
+  return cur.poly === outer ? t.uS + cur.pos / outer.length : t.uS;
 }
