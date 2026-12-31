@@ -92,7 +92,7 @@ Still open:
     bitmap.js                           the 2D editor's operations on a bitmap tile (D45, D46)
     layer-pattern.js                    the Pattern: a bead-scale bitmap, one row per layer, one cell per node (D35–D43)
     design.js profile.js plan.js        the design document, r(z) of the profile curve, footprint outlines
-    toolpath.js checks.js               buildToolpath, buildSkirt, KIND, CLIMB_LAYERS, TOP_STOP_BEADS, wallHeight, layerTop, HOLD_SLACK_MM, BRIDGE_BEADS; ISSUE, designChecks, printChecks, lessDeepText
+    toolpath.js checks.js               buildToolpath, buildSkirt, moveLength, KIND, CLIMB_LAYERS, TOP_STOP_BEADS, wallHeight, layerTop, HOLD_SLACK_MM, BRIDGE_BEADS; ISSUE, designChecks, printChecks, lessDeepText
     printer.js gcode.js engine.js       the gantry profile; writeGcode, planRefills, GcodeError; the facade
     cad.js                              CAD export: writeDxf, buildSolid, writeStl (issue #7)
     fields.js                           the field catalogue: every field of a design, with name, part and unit (co-design)
