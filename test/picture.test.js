@@ -66,6 +66,31 @@ test('every view is a bounded colour picture, the same bytes every time', () => 
   assert.throws(() => potView(look, 'photo'), TypeError);
 });
 
+// The size of every picture of three pots and a checksum of its bytes: a bead, a line or a letter drawn elsewhere or in
+// another tone gives another one. The pots: one with a Morph and a Pattern; one that leans past the limit, on a base of
+// lines; and a twisted one of 720,000 points, drawn every few layers, that leans where it is off the printer.
+test('every picture is drawn as it always was', () => {
+  const leaning = vase({ morph: true });
+  leaning.form.profile.knots = [{ z: 0, r: 40 }, { z: 60, r: 50 }, { z: 110, r: 95 }, { z: 170, r: 30 }];
+  leaning.base = { ...leaning.base, layers: 4, pattern: 'lines' };
+  const fine = vase({ morph: true });
+  Object.assign(fine.form, { height: 600, twist: { degrees: 180 } });
+  fine.form.profile.knots = [{ z: 0, r: 40 }, { z: 500, r: 60 }, { z: 600, r: 300 }];
+  Object.assign(fine.layers, { beadWidthMm: 1, layerHeightMm: 0.5 });
+  const drawn = [vase({ morph: true, pattern: true }), leaning, fine].map((d) => {
+    const look = looked(d);
+    return [...VIEWS, 'wall'].map((view) => {
+      const { width, height, data } = view === 'wall' ? wallView(look) : potView(look, view);
+      return [width, height, data.reduce((sum, v) => (31 * sum + v) % 1000003, 0)];
+    });
+  });
+  assert.deepEqual(drawn, [
+    [[840, 1000, 369179], [831, 1000, 292393], [999, 1000, 513907], [681, 1000, 667623], [1000, 466, 410670]],
+    [[1000, 874, 178621], [1000, 874, 122666], [966, 1000, 904586], [981, 1000, 335094], [1000, 377, 44765]],
+    [[959, 1000, 412821], [959, 1000, 644931], [944, 1000, 69204], [831, 1000, 853885], [1000, 446, 2614]],
+  ]);
+});
+
 // Issue #23: with no browser open, a shaded front view shows a Morph of 6 mm and a Pattern 4 mm deep.
 test('the front view shows a 6 mm Morph and a 4 mm Pattern, alone and together', (t) => {
   // All four at one scale and place, so they compare pixel for pixel.
@@ -121,7 +146,7 @@ function readRuler(img, searchTo) {
 /** The number a ruler's label at row r says, read by matching the font's own drawing of each candidate. */
 function readLabel(img, x, r) {
   for (const v of [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000]) {
-    const probe = newRgb(img.width, img.height, [PAPER, PAPER, PAPER]);
+    const probe = newRgb(img.width, img.height, PAPER);
     drawText(probe, x - 12, r - 7, String(v), [INK, INK, INK], { scale: 2, align: 'right' });
     const w = textWidth(String(v), 2);
     let same = true;
@@ -292,6 +317,16 @@ test('a note marks its beads in pale blue, more lightly than a warning, with its
   const [wallWarned, wallNote] = [wallView(warned), wallView(note)];
   assert.ok(pale(wallNote) > 2000);
   assert.equal(pale(wallNote), orange(wallWarned));
+  // The wall lies under the key, a line of 22 px that the same pot without marks does not have.
+  const clay = wallView(lookOf(n, { ...r, warnings: [] })).data;
+  const key = 3 * 22 * wallNote.width;
+  const over = (colour, share, tone) => colour.map((c) => Math.round(c * share + tone * (1 - share)));
+  for (let i = 3 * 90 * wallNote.width; i < wallNote.data.length; i += 3) {
+    const marked = [...wallNote.data.slice(i, i + 3)];
+    if (marked[2] <= marked[0] + 15) continue;
+    assert.deepEqual(marked, over([150, 196, 204], 0.45, clay[i - key]));
+    assert.deepEqual([...wallWarned.data.slice(i, i + 3)], over([236, 140, 0], 0.7, clay[i - key]));
+  }
 });
 
 test('the notes and the warnings take their colours from the preview\'s own checks', () => {
@@ -385,7 +420,7 @@ test('the heaviest pot draws every view quickly', () => {
 
 test('an empty or odd preview still gets valid pictures', () => {
   const empty = { positions: new Float32Array(0), kinds: new Uint8Array(0), issues: new Uint8Array(0), bounds: { min: [0, 0, 0], max: [0, 0, 0] }, beadWidthMm: 3, layerHeightMm: 1.5, warnings: [], size: { heightMm: 0, widthMm: 0, depthMm: 0 } };
-  const odd = { ...empty, beadWidthMm: NaN, layerHeightMm: NaN, size: undefined, warnings: undefined };
+  const odd = { ...empty, beadWidthMm: NaN, layerHeightMm: NaN, size: undefined, warnings: undefined, issues: undefined };
   const one = { ...empty, positions: new Float32Array([-20, 0, 1.5, 20, 0, 1.5, 0, 20, 1.5]), kinds: new Uint8Array([0, 1, 1]), issues: new Uint8Array(3) };
   for (const p of [empty, odd, one]) {
     const look = lookOf(null, p);
@@ -396,6 +431,38 @@ test('an empty or odd preview still gets valid pictures', () => {
     const wall = wallView(look);
     assert.equal(wall.data.length, 3 * wall.width * wall.height);
   }
+  // Without a bead, a frame of 100 mm: up from the bed, or from above round the axis.
+  const around = { minX: -50, maxX: 50, keyLines: 0 };
+  assert.deepEqual(frameOf(lookOf(null, empty), 'front'), { ...around, minY: 0, maxY: 100 });
+  assert.deepEqual(frameOf(lookOf(null, empty), 'top'), { ...around, minY: -50, maxY: 50 });
+});
+
+test('a move without clay is not drawn, and a point laid twice leaves its bead whole', () => {
+  // Beads straight across from x −40 to 40, seen from above.
+  const across = (xs, kinds) => {
+    const positions = Float32Array.from(xs.flatMap((x) => [x, 0, 1.5]));
+    const size = { heightMm: 1.5, widthMm: 83, depthMm: 3 };
+    return potView(lookOf(null, { positions, kinds: Uint8Array.from(kinds), beadWidthMm: 3, layerHeightMm: 1.5, warnings: [], size }), 'top');
+  };
+  const whole = across([-40, 0, 40], [0, 1, 1]);
+  const clay = ({ data }) => data.filter((v) => v !== PAPER && v !== GRID && v !== INK).length;
+  // A quarter of the way is a move without clay.
+  const share = clay(across([-40, -10, 10, 40], [0, 1, 0, 1])) / clay(whole);
+  assert.ok(Math.abs(share - 0.75) < 0.01, String(share));
+  assert.deepEqual(across([-40, 0, 0, 40], [0, 1, 1, 1]).data, whole.data);
+});
+
+test('a picture passes points over until its budget holds, never the ends of a bead', () => {
+  // A wall of 1,000 points a pixel apart on a base of 3,000: room for the whole wall, not for the base beside it.
+  const n = 4000, budget = 1500;
+  const kinds = new Uint8Array(n).fill(KIND.base, 0, 3000).fill(KIND.outer, 3000);
+  kinds[1000] = KIND.none;
+  const { keep, stack } = keepMaskAlong({ positions: new Float32Array(3 * n), kinds, layerStarts: [0, 3000, n] }, 1, budget, (i, out) => { out[0] = i; out[1] = 0; });
+  assert.equal(stack, 1);
+  const drawn = keep.reduce((sum, k) => sum + (k === 1), 0);
+  assert.ok(drawn <= budget && drawn > budget / 4, `${drawn} points`);
+  assert.deepEqual([keep[0], keep[999], keep[1000], keep[n - 1]], [1, 1, 1, 1]);
+  assert.ok(!keep.includes(0));
 });
 
 test('the tiny font draws every glyph it has, and a character it lacks as a space', () => {
@@ -405,7 +472,7 @@ test('the tiny font draws every glyph it has, and a character it lacks as a spac
   }
   assert.equal(glyphOf('€'), GLYPHS[' ']);
   assert.equal(glyphOf('−'), GLYPHS['-']);
-  const img = newRgb(40, 20, [255, 255, 255]);
+  const img = newRgb(40, 20, 255);
   drawText(img, 1, 1, '170', [0, 0, 0]);
   assert.equal(textWidth('170'), 17);
   assert.ok(img.data.some((v) => v === 0));

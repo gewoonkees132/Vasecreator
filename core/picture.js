@@ -22,7 +22,7 @@ import { KIND } from './toolpath.js';
 import { gridOf } from './bitmap.js';
 import { createProfile } from './profile.js';
 import { createPlan } from './plan.js';
-import { PI, TAU, datan2, radians } from './math.js';
+import { PI, TAU, clamp, datan2, radians } from './math.js';
 import { cameraOf, drawBeads, extentOf, isBead } from './shade.js';
 import { drawText, fillBox, line, newRgb, textWidth } from './pixels.js';
 
@@ -50,7 +50,7 @@ export const PICTURE_KINDS = Object.freeze([...Object.keys(POT_VIEWS), 'wall', '
 
 // Gray everywhere but the marks. The clay is a little darker than white, so
 // its lit side still stands off the paper.
-const PAPER = Object.freeze([226, 226, 226]);
+const PAPER = 226;
 const GRID = Object.freeze([208, 208, 208]);
 const CLAY = Object.freeze([238, 238, 238]);
 const INK = Object.freeze([28, 28, 28]);
@@ -109,7 +109,6 @@ const STEP_PX = 1.5;
 const POINT_BUDGET = 120_000;
 
 const gray = (v) => [v, v, v];
-const finite = (v, or) => (Number.isFinite(v) ? v : or);
 const positive = (v, or) => (Number.isFinite(v) && v > 0 ? v : or);
 
 /**
@@ -120,7 +119,7 @@ const positive = (v, or) => (Number.isFinite(v) && v > 0 ? v : or);
  * @param {object} preview a PreviewResult
  */
 export function lookOf(design, preview) {
-  return { preview, relief: reliefOf(design, preview), marks: marksOf(preview) };
+  return { preview: safePreview(preview), relief: reliefOf(design, preview), marks: marksOf(preview) };
 }
 
 /**
@@ -195,11 +194,8 @@ export function marksOf(preview) {
 
 /** The colour of a bead with these issue bits: the strongest mark it has, else the clay's. */
 function markOf(bits, masks) {
-  if (!bits) return null;
-  if (bits & masks.error) return MARK.error.colour;
-  if (bits & masks.warning) return MARK.warning.colour;
-  if (bits & masks.info) return MARK.info.colour;
-  return null;
+  const severity = bits && MARK_ORDER.find((s) => bits & masks[s]);
+  return severity ? MARK[severity].colour : CLAY;
 }
 
 /** The key's lines: one per colour on the pot, naming its checks. */
@@ -223,11 +219,9 @@ export function frameOf(look, view) {
   const spec = POT_VIEWS[view];
   if (!spec) throw new TypeError(`no view called ${view}`);
   const overhead = spec.elevationDeg >= 90;
-  const keyLines = keyLinesOf(look.marks).length;
-  const ext = extentOf(safePreview(look.preview), cameraOf(spec.azimuthDeg, spec.elevationDeg));
-  if (ext.count === 0) return { minX: -50, maxX: 50, minY: overhead ? -50 : 0, maxY: overhead ? 50 : 100, keyLines };
-  const { minX, maxX, minY, maxY } = ext;
-  return { minX, maxX, minY, maxY, keyLines };
+  const empty = { minX: -50, maxX: 50, minY: overhead ? -50 : 0, maxY: overhead ? 50 : 100 };
+  const extent = extentOf(look.preview, cameraOf(spec.azimuthDeg, spec.elevationDeg)) ?? empty;
+  return { ...extent, keyLines: keyLinesOf(look.marks).length };
 }
 
 /**
@@ -242,7 +236,7 @@ export function frameOf(look, view) {
 export function potView(look, view, { frame = null } = {}) {
   const spec = POT_VIEWS[view];
   if (!spec) throw new TypeError(`no view called ${view}`);
-  const preview = safePreview(look.preview);
+  const { preview } = look;
   const cam = cameraOf(spec.azimuthDeg, spec.elevationDeg);
   const overhead = spec.elevationDeg >= 90;
   const ext = frame ?? frameOf(look, view);
@@ -259,27 +253,23 @@ export function potView(look, view, { frame = null } = {}) {
   const img = newRgb(width, height, PAPER);
   const depth = new Float32Array(width * height).fill(Infinity);
 
-  // Where a height and a distance across land, and the rulers' marks.
-  const upZ = cam.up[2];
-  const rowOfZ = (z) => oy - z * upZ * scale;
-  const colOfX = (x) => ox + x * scale;
-  const rowOfY = (y) => oy - y * scale;
-  const potLeft = colOfX(ext.minX), potRight = colOfX(ext.maxX);
+  // What the two rulers measure, where a distance on each lands, and their
+  // marks: across from the axis, and up the height from the bed or, from
+  // above, the distance from the axis.
+  const colOf = (x) => ox + x * scale;
+  const [low, high, rise] = overhead ? [ext.minY, ext.maxY, 1] : [0, positive(preview.size?.heightMm, 0), cam.up[2]];
+  const rowOf = (v) => oy - v * rise * scale;
+  const potLeft = colOf(ext.minX), potRight = colOf(ext.maxX);
   const potTop = oy - ext.maxY * scale, potBottom = oy - ext.minY * scale;
   const across = rulerSteps(scale, LABEL_GAP_X);
-  const upward = rulerSteps(overhead ? scale : scale * upZ, LABEL_GAP_Y);
-  const heightMm = Math.max(0, finite(preview.size?.heightMm, 0));
+  const upward = rulerSteps(scale * rise, LABEL_GAP_Y);
 
   // A faint grid behind the pot at the labelled marks, so a height or a
   // width can be read across the picture. Not in the three-quarter view,
   // where it would only hold at the axis.
   if (spec.elevationDeg === 0 || overhead) {
-    for (const x of marksWithin(ext.minX, ext.maxX, across.label)) line(img, colOfX(x), potTop, colOfX(x), potBottom, GRID);
-    const ys = overhead ? marksWithin(ext.minY, ext.maxY, upward.label) : marksWithin(0, heightMm, upward.label);
-    for (const v of ys) {
-      const r = overhead ? rowOfY(v) : rowOfZ(v);
-      line(img, potLeft, r, potRight, r, GRID);
-    }
+    for (const x of marksWithin(ext.minX, ext.maxX, across.label)) line(img, colOf(x), potTop, colOf(x), potBottom, GRID);
+    for (const v of marksWithin(low, high, upward.label)) line(img, potLeft, rowOf(v), potRight, rowOf(v), GRID);
   }
 
   const { keep, stack } = keepMask(preview, cam, scale);
@@ -287,25 +277,19 @@ export function potView(look, view, { frame = null } = {}) {
   // (as the app's renderer eases its relief off, render/beads.js).
   const layerPx = preview.layerHeightMm * stack * scale * Math.max(Math.abs(cam.up[2]), 0.05);
   const ring = preview.beadWidthMm * scale < 8 || layerPx < 5 ? 4 : 8;
-  const detail = Math.max(0.1, Math.min(1, (layerPx - 1) / 4));
-  const masks = look.marks.masks;
-  const issues = preview.issues;
-  const relief = look.relief?.values ?? null;
+  const detail = clamp((layerPx - 1) / 4, 0.1, 1);
+  const { masks } = look.marks;
+  const { values: relief } = look.relief;
   const reach = reliefReach(look.relief);
   drawBeads(img, depth, preview, {
     cam, scale, ox, oy, light: worldLight(cam), ambient: AMBIENT, diffuse: DIFFUSE, keep, stack, ring, detail,
-    colourOf: (i) => markOf(issues?.[i] ?? 0, masks) ?? CLAY,
-    shadeOf: relief && reach > 0 ? (i) => 1 + RELIEF_SHADE * Math.max(-1, Math.min(1, relief[i] / reach)) : null,
+    colourOf: (i) => markOf(preview.issues[i], masks),
+    shadeOf: reach > 0 ? (i) => 1 + RELIEF_SHADE * clamp(relief[i] / reach, -1, 1) : () => 1,
   });
 
   // The rulers: up the left side and along the bottom.
-  const rulerX = Math.round(potLeft) - 14;
-  if (overhead) {
-    verticalRuler(img, rulerX, ext.minY, ext.maxY, upward, rowOfY);
-  } else {
-    verticalRuler(img, rulerX, 0, heightMm, upward, rowOfZ);
-  }
-  horizontalRuler(img, Math.round(potBottom) + 10, ext.minX, ext.maxX, across, colOfX);
+  ruler(img, true, Math.round(potLeft) - 14, low, high, upward, rowOf);
+  ruler(img, false, Math.round(potBottom) + 10, ext.minX, ext.maxX, across, colOf);
 
   drawText(img, PAD, PAD, spec.title, INK, { scale: TEXT });
   drawText(img, PAD, PAD + LINE_PX, 'Rulers: mm to the outside of the clay', INK, { scale: TEXT });
@@ -323,9 +307,8 @@ export function potView(look, view, { frame = null } = {}) {
  * @returns {Rgb}
  */
 export function wallView(look) {
-  const preview = safePreview(look.preview);
+  const { preview } = look;
   const pos = preview.positions, kinds = preview.kinds;
-  const n = Math.min(kinds.length, Math.floor(pos.length / 3));
   const h = preview.layerHeightMm;
   const heightMm = Math.max(positive(preview.size?.heightMm, 0), h);
   const key = keyLinesOf(look.marks);
@@ -335,7 +318,7 @@ export function wallView(look) {
   const round = PI * Math.max(positive((preview.size?.widthMm + preview.size?.depthMm) / 2, 1), 1);
   const stripH = Math.round(Math.min(VIEW_SIDE - top - BOTTOM, Math.max(200, (stripW * heightMm) / round)));
   const width = VIEW_SIDE, height = top + stripH + BOTTOM;
-  const img = newRgb(width, height, WHITE);
+  const img = newRgb(width, height, 255);
   const sx = LEFT, sy = top + stripH; // the strip's bottom left
   const pxPerMm = stripH / heightMm;
   const rowOf = (z) => sy - z * pxPerMm;
@@ -345,15 +328,10 @@ export function wallView(look) {
     return (turn - Math.floor(turn)) * stripW;
   };
 
-  const relief = look.relief?.values ?? null;
+  const { values: relief } = look.relief;
   const { reach, text: scaleText } = wallScale(look.relief);
-  const tone = (v) => {
-    if (reach === 0) return 160;
-    const t = Math.max(-1, Math.min(1, v / reach));
-    return Math.round(160 + 85 * t);
-  };
-  const masks = look.marks.masks;
-  const issues = preview.issues;
+  const tone = (v) => (reach > 0 ? Math.round(160 + 85 * clamp(v / reach, -1, 1)) : 160);
+  const { masks } = look.marks;
   const bandRows = h * pxPerMm;
   const { keep, stack } = keepMaskAlong(preview, Math.ceil(1 / Math.max(bandRows, 1e-9)), POINT_BUDGET, (i, out) => {
     out[0] = colOf(datan2(pos[3 * i + 1], pos[3 * i]));
@@ -370,10 +348,9 @@ export function wallView(look) {
   const filled = new Int32Array(stripW).fill(sy);
   const reachDown = Math.ceil(band / 2) + 1;
   let lastI = -1, lastCol = 0;
-  const data = img.data;
-  for (let i = 0; i < n; i++) {
-    if (keep && keep[i] === 0) { lastI = -1; continue; }
-    if (keep && keep[i] === 2) continue;
+  for (let i = 0; i < keep.length; i++) {
+    if (keep[i] === 0) lastI = -1;
+    if (keep[i] !== 1) continue;
     const col = colOf(datan2(pos[3 * i + 1], pos[3 * i]));
     if (kinds[i] === KIND.outer && lastI >= 0) {
       let a = lastCol, b = col;
@@ -382,10 +359,12 @@ export function wallView(look) {
       else if (a - b > stripW / 2) b += stripW;
       const za = pos[3 * lastI + 2], zb = pos[3 * i + 2];
       const va = relief ? relief[lastI] : 0, vb = relief ? relief[i] : 0;
-      const mark = markOf(issues?.[i] ?? 0, masks);
+      // A mark lets the in and out show through: a note more, a warning less.
+      const mark = markOf(preview.issues[i], masks);
+      const cover = mark === CLAY ? 0 : mark === MARK.info.colour ? 0.45 : 0.7;
       const first = Math.round(Math.min(a, b)), end = Math.max(first, Math.round(Math.max(a, b)) - 1);
       for (let c = first; c <= end; c++) {
-        const t = b === a ? 1 : Math.max(0, Math.min(1, (c + 0.5 - a) / (b - a)));
+        const t = b === a ? 1 : clamp((c + 0.5 - a) / (b - a), 0, 1);
         const z = za + (zb - za) * t;
         // Each point holds its own in and out up to halfway to the next: in
         // the Pattern's range a point is a cell of the drawing, and reads as one.
@@ -395,20 +374,11 @@ export function wallView(look) {
         let r1 = Math.min(sy, Math.round(rowOf(z - h * stack)));
         if (filled[at] > r1 && filled[at] - r1 <= reachDown) r1 = filled[at];
         if (r0 < filled[at]) filled[at] = r0;
-        const o0 = 3 * (sx + at);
         for (let r = r0; r < r1; r++) {
           // The bottom row of a bead a little darker, so the layers can be counted.
           const v = lines && r === r1 - 1 ? g - 12 : g;
-          const o = o0 + 3 * r * width;
-          if (mark) {
-            // A mark lets the in and out show through: a note more, a warning less.
-            const m = mark === MARK.info.colour ? 0.45 : 0.7;
-            data[o] = Math.round(mark[0] * m + v * (1 - m));
-            data[o + 1] = Math.round(mark[1] * m + v * (1 - m));
-            data[o + 2] = Math.round(mark[2] * m + v * (1 - m));
-          } else {
-            data[o] = data[o + 1] = data[o + 2] = v < 0 ? 0 : v;
-          }
+          const o = 3 * (r * width + sx + at);
+          for (let k = 0; k < 3; k++) img.data[o + k] = Math.round(mark[k] * cover + v * (1 - cover));
         }
       }
     }
@@ -418,15 +388,13 @@ export function wallView(look) {
 
   // The seam: where each layer starts, joined up, dashed black and white so
   // it shows on dark and light alike.
-  const seam = preview.seamLine;
-  if (seam && seam.length >= 6) {
-    for (let k = 3; k + 2 < seam.length; k += 3) {
-      const a = colOf(datan2(seam[k - 2], seam[k - 3])), b = colOf(datan2(seam[k + 1], seam[k]));
-      if (Math.abs(b - a) > stripW / 2) continue;
-      const ra = rowOf(seam[k - 1]), rb = rowOf(seam[k + 2]);
-      line(img, sx + a, ra, sx + b, rb, BLACK, { dash: 4, gap: WHITE });
-      line(img, sx + a + 1, ra, sx + b + 1, rb, BLACK, { dash: 4, gap: WHITE });
-    }
+  const seam = preview.seamLine ?? [];
+  for (let k = 3; k + 2 < seam.length; k += 3) {
+    const a = colOf(datan2(seam[k - 2], seam[k - 3])), b = colOf(datan2(seam[k + 1], seam[k]));
+    if (Math.abs(b - a) > stripW / 2) continue;
+    const ra = rowOf(seam[k - 1]), rb = rowOf(seam[k + 2]);
+    line(img, sx + a, ra, sx + b, rb, BLACK, { dash: 4, gap: WHITE });
+    line(img, sx + a + 1, ra, sx + b + 1, rb, BLACK, { dash: 4, gap: WHITE });
   }
 
   // Frame, rulers and where round the pot each part is.
@@ -434,7 +402,7 @@ export function wallView(look) {
   line(img, sx - 1, sy, sx + stripW, sy, INK);
   line(img, sx - 1, top - 1, sx - 1, sy, INK);
   line(img, sx + stripW, top - 1, sx + stripW, sy, INK);
-  verticalRuler(img, sx - 8, 0, heightMm, rulerSteps(pxPerMm, LABEL_GAP_Y), rowOf);
+  ruler(img, true, sx - 8, 0, heightMm, rulerSteps(pxPerMm, LABEL_GAP_Y), rowOf);
   const places = [['back', 0, 'left'], ['left', 0.25, 'centre'], ['front', 0.5, 'centre'], ['right', 0.75, 'centre'], ['back', 1, 'right']];
   for (const [word, at, align] of places) {
     const x = sx + at * stripW;
@@ -444,18 +412,16 @@ export function wallView(look) {
 
   drawText(img, PAD, PAD, 'The wall rolled out, as seen from outside. Rulers in mm', INK, { scale: TEXT });
   const second = PAD + LINE_PX;
+  // The scale: dark to light along a bar, the plain wall in its middle; a plain wall has its words alone.
+  let x = PAD;
   if (reach > 0) {
-    // The scale: dark to light along a bar, the plain wall in its middle.
-    let x = PAD;
     drawText(img, x, second, 'In', INK, { scale: TEXT });
     x += textWidth('In', TEXT) + 8;
     for (let k = 0; k < SCALE_PX; k++) fillBox(img, x + k, second, 1, 16, gray(tone(reach * ((2 * k) / (SCALE_PX - 1) - 1))));
     line(img, x + SCALE_PX / 2, second - 2, x + SCALE_PX / 2, second + 17, INK);
     x += SCALE_PX + 8;
-    drawText(img, x, second, scaleText, INK, { scale: TEXT });
-  } else {
-    drawText(img, PAD, second, scaleText, INK, { scale: TEXT });
   }
+  drawText(img, x, second, scaleText, INK, { scale: TEXT });
   drawKey(img, PAD + 2 * LINE_PX, key);
   return img;
 }
@@ -504,6 +470,7 @@ function safePreview(p) {
     ...p,
     positions: p?.positions ?? new Float32Array(0),
     kinds: p?.kinds ?? new Uint8Array(0),
+    issues: p?.issues ?? new Uint8Array(0),
     // Without a layer table, every point counts as one layer's.
     layerStarts: p?.layerStarts ?? new Uint32Array([0, p?.kinds?.length ?? 0]),
     beadWidthMm: positive(p?.beadWidthMm, 1),
@@ -513,14 +480,12 @@ function safePreview(p) {
 
 // The light's direction in the pot's own axes.
 function worldLight(cam) {
-  const back = cam.forward.map((v) => -v);
-  return [0, 1, 2].map((a) => LIGHT[0] * cam.right[a] + LIGHT[1] * cam.up[a] + LIGHT[2] * back[a]);
+  return [0, 1, 2].map((a) => LIGHT[0] * cam.right[a] + LIGHT[1] * cam.up[a] - LIGHT[2] * cam.forward[a]);
 }
 
 /**
  * Which points a picture draws (core/shade.js `keep`): 1 drawn, 2 passed over
  * with the bead carried on to the next, 0 passed over with the bead broken.
- * null draws every point.
  */
 function keepMask(preview, cam, scale) {
   const upZ = Math.abs(cam.up[2]);
@@ -554,16 +519,13 @@ export function keepMaskAlong(preview, thin, budget, pixelOf) {
     if (layer[i] > topLayer) topLayer = layer[i];
   }
   const stack = Math.max(1, thin, Math.ceil(walls / budget));
+  const keep = new Uint8Array(n).fill(1);
   // A pot that needs no thinning is drawn whole: every point, exactly.
-  if (stack === 1 && n <= budget) return { keep: null, stack: 1 };
-  const keep = new Uint8Array(n);
-  for (let i = 0; i < n; i++) {
-    // Wall layers kept: every stack-th, counted down from the top, so the rim is one.
-    keep[i] = kinds[i] !== KIND.outer || (topLayer - layer[i]) % stack === 0 ? 1 : 0;
-  }
-  // A kept layer starts where the one below it ended, on the seam.
-  for (let i = n - 2; i >= 0; i--) if (keep[i] === 0 && keep[i + 1] === 1 && kinds[i] === KIND.outer) keep[i] = 3;
-  for (let i = 0; i < n; i++) if (keep[i] === 3) keep[i] = 1;
+  if (stack === 1 && n <= budget) return { keep, stack };
+  // Of the wall every stack-th layer is kept, counted down from the top, so the
+  // rim is one, each with the point it starts from: where the layer below ended.
+  const kept = (i) => kinds[i] !== KIND.outer || (topLayer - layer[i]) % stack === 0;
+  for (let i = 0; i < n; i++) if (!kept(i) && (i + 1 === n || !kept(i + 1))) keep[i] = 0;
   // Along the path: points closer than the step to the last one drawn are
   // passed over, the ends of a bead never; the step grows until the budget holds.
   const at = new Float64Array(2);
@@ -574,7 +536,7 @@ export function keepMaskAlong(preview, thin, budget, pixelOf) {
       if (keep[i] === 0) { lastX = NaN; continue; }
       pixelOf(i, at);
       const end = i + 1 >= n || keep[i + 1] === 0 || !isBead(kinds[i + 1]) || !isBead(kinds[i]);
-      if (!end && lastX === lastX && Math.abs(at[0] - lastX) < step && Math.abs(at[1] - lastY) < step) {
+      if (!end && Math.abs(at[0] - lastX) < step && Math.abs(at[1] - lastY) < step) {
         keep[i] = 2;
         continue;
       }
@@ -597,7 +559,7 @@ export function keepMaskAlong(preview, thin, budget, pixelOf) {
  */
 export function layersOf(layerStarts, n) {
   const layer = new Uint32Array(n);
-  for (let k = 0; k + 1 < layerStarts.length; k++) layer.fill(k, Math.min(layerStarts[k], n), Math.min(layerStarts[k + 1], n));
+  for (let k = 0; k + 1 < layerStarts.length; k++) layer.fill(k, layerStarts[k], layerStarts[k + 1]);
   return layer;
 }
 
@@ -616,25 +578,20 @@ function marksWithin(lo, hi, step) {
   return out;
 }
 
-/** A ruler up the picture at column x, from a to b mm; labels give the distance from 0. */
-function verticalRuler(img, x, a, b, steps, rowOf) {
-  line(img, x, rowOf(a), x, rowOf(b), INK);
+/**
+ * A ruler from a to b mm: `upright` at column `edge` with its marks on the
+ * left, or across at row `edge` with its marks below. placeOf(v) is the row
+ * or the column of v mm; labels give the distance from 0.
+ */
+function ruler(img, upright, edge, a, b, steps, placeOf) {
+  // The pixel `out` from the ruler's line, at place p along it.
+  const at = (p, out) => (upright ? [edge - out, p] : [p, edge + out]);
+  line(img, ...at(placeOf(a), 0), ...at(placeOf(b), 0), INK);
   for (const v of marksWithin(a, b, steps.small)) {
     const labelled = Math.abs(v / steps.label - Math.round(v / steps.label)) < 1e-9;
-    const r = Math.round(rowOf(v));
-    line(img, x - (labelled ? 8 : 4), r, x, r, INK);
-    if (labelled) drawText(img, x - 12, r - 7, mmText(Math.abs(v)), INK, { scale: TEXT, align: 'right' });
-  }
-}
-
-/** A ruler across the picture at row y, from a to b mm; labels give the distance from 0. */
-function horizontalRuler(img, y, a, b, steps, colOf) {
-  line(img, colOf(a), y, colOf(b), y, INK);
-  for (const v of marksWithin(a, b, steps.small)) {
-    const labelled = Math.abs(v / steps.label - Math.round(v / steps.label)) < 1e-9;
-    const c = Math.round(colOf(v));
-    line(img, c, y, c, y + (labelled ? 8 : 4), INK);
-    if (labelled) drawText(img, c, y + 12, mmText(Math.abs(v)), INK, { scale: TEXT, align: 'centre' });
+    const p = Math.round(placeOf(v));
+    line(img, ...at(p, labelled ? 8 : 4), ...at(p, 0), INK);
+    if (labelled) drawText(img, ...at(upright ? p - 7 : p, 12), mmText(Math.abs(v)), INK, { scale: TEXT, align: upright ? 'right' : 'centre' });
   }
 }
 
@@ -650,7 +607,7 @@ function drawKey(img, y, key) {
 /**
  * The wall picture's scale: the relief at which the wall is black or white,
  * and its words, after the bar from In, or alone on a plain wall.
- * @param {{ most: number } | null} relief reliefOf
+ * @param {{ most: number }} relief reliefOf
  * @returns {{ reach: number, text: string }}
  */
 export function wallScale(relief) {
@@ -670,9 +627,8 @@ function mmText(v) {
  * a step up: the steps example's 3.0000019 mm is 3 (W64). Less than half a
  * millimetre is shown as plain.
  */
-function reliefReach(relief) {
-  const most = relief?.most ?? 0;
-  if (!(most >= 0.5)) return 0;
+function reliefReach({ most }) {
+  if (most < 0.5) return 0;
   const m = most - 1e-3;
   return m <= 5 ? Math.ceil(m * 2) / 2 : Math.ceil(m);
 }

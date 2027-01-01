@@ -8,17 +8,12 @@ import { GLYPH_ADVANCE, GLYPH_HEIGHT, GLYPH_WIDTH, glyphOf } from './glyphs.js';
 /** @typedef {readonly [number, number, number]} Colour 0–255 each */
 
 /**
- * @param {number} width @param {number} height @param {Colour} fill
+ * An empty picture, `gray` all over (0 black to 255 white).
+ * @param {number} width @param {number} height @param {number} gray
  * @returns {Rgb}
  */
-export function newRgb(width, height, fill) {
-  const data = new Uint8Array(width * height * 3);
-  for (let i = 0; i < data.length; i += 3) {
-    data[i] = fill[0];
-    data[i + 1] = fill[1];
-    data[i + 2] = fill[2];
-  }
-  return { width, height, channels: 3, data };
+export function newRgb(width, height, gray) {
+  return { width, height, channels: 3, data: new Uint8Array(3 * width * height).fill(gray) };
 }
 
 /** One pixel; outside the picture it is left out. */
