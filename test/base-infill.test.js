@@ -217,6 +217,17 @@ for (const [name, raw, walls = 1] of pathFloors) {
   });
 }
 
+test('a floor with no room for lines at the seam keeps its lap beside the ring', () => {
+  // A strong Morph pulls the wall in at the seam, as far as a second wall two beads in fills the middle there.
+  const raw = structuredClone(presets.find((p) => p.meta.name === 'Bud vase'));
+  raw.form.morph = { ...newMorph('lib:lobes@1', null), strengthMm: 30, repeats: 4, blend: 1 };
+  raw.layers.seam = { ...raw.layers.seam, position: 'fixed', angleDeg: 45 };
+  raw.base = { ...raw.base, layers: BASE_START_LAYERS };
+  raw.finish = { ...raw.finish, walls: 2, wallSpacingMm: 16 };
+  const { tp } = build(raw, 'lines', 2);
+  for (let k = 0; k < BASE_START_LAYERS; k++) assert.ok(infillPoints(tp, k).length > 2, `layer ${k}`);
+});
+
 test('the infills are different paths over the same floor', () => {
   const paths = BASE_PATTERNS.map((pattern) => {
     const { tp } = build(cylinder({ baseLayers: 2 }), pattern);

@@ -292,7 +292,7 @@ function lines(t) {
   const pitch = (hi - lo) / count;
 
   // Where each line crosses the curves, in order along the line: an even
-  // number of places, two at least, as every line runs across the outer curve.
+  // number of places, two at least, unless the lines have no way to run.
   const rows = Array.from({ length: count }, (_, i) => {
     const s = lo + pitch * (i + 0.5);
     const hits = [];
@@ -314,7 +314,10 @@ function lines(t) {
       }
     }
     return hits.sort((p, q) => p.t - q.t);
-  });
+  }).filter((hits) => hits.length);
+  // That is so where a Morph pulls the wall in at the seam as far as the second
+  // wall fills the middle there: the outer curve then starts on the axis.
+  if (!rows.length) return t.uS + 1;
 
   let holeDone = false;
   let cur;
@@ -377,8 +380,7 @@ function lines(t) {
     // The nearest spot of the curve, between its points too: the step up
     // to this layer is then no more than the stagger between the two.
     const [px, py] = t.endXY;
-    let best = null;
-    let bestD = Infinity;
+    let best = { d: Infinity };
     for (let j = 0; j < outer.length; j++) {
       const a = outer[j];
       const b = outer[(j + 1) % outer.length];
@@ -387,7 +389,7 @@ function lines(t) {
       const f = l2 > 0 ? clamp(((px - a[0]) * bx + (py - a[1]) * by) / l2, 0, 1) : 0;
       const [x, y] = between(a, b, f);
       const d = hypot(x - px, y - py);
-      if (d < bestD) { bestD = d; best = { poly: outer, pos: j + f, x, y }; }
+      if (d < best.d) best = { d, poly: outer, pos: j + f, x, y };
     }
     go(best);
   }
