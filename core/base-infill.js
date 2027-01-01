@@ -278,8 +278,10 @@ function lines(t) {
 
   // The sweep starts on the seam's side on even layers and a quarter turn on
   // from it on odd ones: d is the way it advances, e the way the lines run.
-  const l = hypot(...outer[0]) || 1;
-  const [sx, sy] = outer[0].map((v) => v / l);
+  // With the second wall two beads or more inside the first, a Morph can bring
+  // the seam onto the axis: the curve's first point off it then shows the side.
+  const side = outer.find((p) => hypot(...p) > 0) ?? [1, 0];
+  const [sx, sy] = side.map((v) => v / hypot(...side));
   const [dx, dy] = layer % 2 === 0 ? [-sx, -sy] : [sy, -sx];
   const [ex, ey] = [-dy, dx];
   // The curves the lines meet, and how far along the sweep their points lie.
@@ -291,8 +293,8 @@ function lines(t) {
   const count = Math.max(1, Math.ceil((hi - lo) / step - 1e-9)) + ((layer >> 1) % 2);
   const pitch = (hi - lo) / count;
 
-  // Where each line crosses the curves, in order along the line: an even
-  // number of places, two at least, as every line runs across the outer curve.
+  // Where each line crosses the curves, in order along the line: an even number
+  // of places, none when the outer curve has no width across the lines.
   const rows = Array.from({ length: count }, (_, i) => {
     const s = lo + pitch * (i + 0.5);
     const hits = [];
@@ -354,7 +356,7 @@ function lines(t) {
   // From the seam, starting at the end of the first line nearer it.
   straight({ poly: outer, pos: 0, x: outer[0][0], y: outer[0][1] });
   const toSeam = ({ pos }) => Math.min(pos, outer.length - pos);
-  let reverse = toSeam(rows[0].at(-1)) < toSeam(rows[0][0]);
+  let reverse = rows[0].length > 0 && toSeam(rows[0].at(-1)) < toSeam(rows[0][0]);
   for (let i = 0; i < rows.length; i++) {
     if (i !== from) {
       through(rows[i], reverse);

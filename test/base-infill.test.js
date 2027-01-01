@@ -40,8 +40,9 @@ const floors = [
 ];
 
 // The furthest any point of base layer k's floor is from a bead of that
-// layer, in bead widths. Half a bead means the beads just meet.
-function worstGap(design, tp, k) {
+// layer, in bead widths. Half a bead means the beads just meet. The floor is
+// what lies inside the outer wall, or inside the wall of another `kind`.
+function worstGap(design, tp, k, kind = KIND.outer) {
   const w = design.layers.beadWidthMm;
   const first = tp.layerStarts[k];
   const last = tp.layerStarts[k + 1];
@@ -50,7 +51,7 @@ function worstGap(design, tp, k) {
   for (let p = first + 1; p < last; p++) {
     if (tp.kinds[p] !== KIND.none) beads.push([tp.path[3 * p - 3], tp.path[3 * p - 2], tp.path[3 * p], tp.path[3 * p + 1]]);
   }
-  for (let p = first; p < last; p++) if (tp.kinds[p] === KIND.outer) ring.push([tp.path[3 * p], tp.path[3 * p + 1]]);
+  for (let p = first; p < last; p++) if (tp.kinds[p] === kind) ring.push([tp.path[3 * p], tp.path[3 * p + 1]]);
   const inside = (x, y) => {
     let c = false;
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -216,6 +217,34 @@ for (const [name, raw, walls = 1] of pathFloors) {
     }
   });
 }
+
+test('lines cover the floor inside two walls where a Morph brings their start onto the axis', () => {
+  const raw = structuredClone(presets.find((p) => p.meta.name === 'Bud vase'));
+  raw.form.morph = { ...newMorph('lib:lobes@1', null), strengthMm: 30, repeats: 4, blend: 1 };
+  raw.layers.seam = { ...raw.layers.seam, position: 'fixed', angleDeg: 45 };
+  raw.base = { ...raw.base, layers: 4 };
+  raw.finish = { ...raw.finish, wallSpacingMm: 2 * raw.layers.beadWidthMm };
+  const { design, tp } = build(raw, 'lines', 2);
+  for (let k = 0; k < 4; k++) {
+    const gap = worstGap(design, tp, k, KIND.inner);
+    assert.ok(gap < 0.56, `layer ${k}: a spot ${gap.toFixed(2)} bead widths from the nearest bead`);
+    const start = tp.layerStarts[k];
+    const step = k ? Math.hypot(tp.path[3 * start] - tp.path[3 * start - 3], tp.path[3 * start + 1] - tp.path[3 * start - 2]) : 0;
+    assert.ok(step < design.layers.beadWidthMm, `layer ${k}: ${step.toFixed(2)} mm from the end of the layer below`);
+  }
+});
+
+test('a floor with no room for a line inside its second wall prints as a dot on the axis', () => {
+  // The Morph is one thin spike, and the second wall fills the middle everywhere else.
+  const raw = cylinder({ radius: 20 });
+  raw.assets = { 'map:spike': { kind: 'levels', name: 'Spike', rows: [`9${'0'.repeat(23)}`] } };
+  raw.form.morph = { ...newMorph('map:spike', null), softnessMm: 0, strengthMm: 30, blend: 1 };
+  raw.finish.wallSpacingMm = 40;
+  const { design, tp } = build(raw, 'lines', 2);
+  const floor = [0, 1].flatMap((k) => infillPoints(tp, k));
+  assert.ok(floor.length > 0);
+  for (const [x, y] of floor) assert.ok(Math.hypot(x, y) < design.layers.beadWidthMm, `a bead at ${x}, ${y}`);
+});
 
 test('the infills are different paths over the same floor', () => {
   const paths = BASE_PATTERNS.map((pattern) => {
