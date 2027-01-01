@@ -123,7 +123,7 @@ Half a bead width is where two beads just meet. The spots between 0.50 and 0.54 
 - `core/gcode.js`, `core/printer.js`, `ui/print.js`: the base flow.
 - `ui/sections/base.js`: the toggle, and the Base switch (D104); without a base the step shows the switch alone.
 - `ui/dock-tools.js`: `setBase`, which the panel's switch and the phone dock's Base tool (Off / On) both use.
-- `test/base-infill.test.js`: every infill on ten floors (covered, flat, out of the hole, no jump), every pair starting and stopping at the seam, each floor's path (how many beads, how long), odd counts rounded up, the stagger, the 90° turn, the flow. `test/golden/plain-cylinder-lines.gcode`.
+- `test/base-infill.test.js`: every infill on ten floors (covered, flat, out of the hole, no jump), every pair starting and stopping at the seam, each floor's path (how many beads, how long), lines with the seam on the axis, odd counts rounded up, the stagger, the 90° turn, the flow. `test/golden/plain-cylinder-lines.gcode`.
 
 ## Sources
 
