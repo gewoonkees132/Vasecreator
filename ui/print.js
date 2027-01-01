@@ -29,44 +29,43 @@ export const CAD_HINT = 'Toolpath: the whole nozzle path as one continuous line 
 const ICONS = { ok: '✓', warning: '⚠', error: '✕', info: 'ℹ' };
 const SEVERITY_NAMES = { ok: 'OK', warning: 'Warning', error: 'Error', info: 'Note' };
 
-// Every printer field (core/printer.js), with its range from PRINTER_LIMITS.
-const L = PRINTER_LIMITS;
+// Every printer field the panel edits (core/printer.js), a number unless it has a kind.
 const PRINTER_GROUPS = [
   { title: 'Machine', fields: [
-    { label: 'Bed width', unit: 'mm', path: 'machine.bedWidthMm', lim: L.bedWidthMm, decimals: 0 },
-    { label: 'Bed depth', unit: 'mm', path: 'machine.bedDepthMm', lim: L.bedDepthMm, decimals: 0 },
+    { label: 'Bed width', unit: 'mm', path: 'machine.bedWidthMm', decimals: 0 },
+    { label: 'Bed depth', unit: 'mm', path: 'machine.bedDepthMm', decimals: 0 },
     { label: 'Origin', kind: 'segmented', path: 'machine.origin', options: [{ value: 'frontLeft', label: 'Front-left' }, { value: 'centre', label: 'Centre' }] },
-    { label: 'Max height', unit: 'mm', path: 'machine.maxHeightMm', lim: L.maxHeightMm, decimals: 0 },
+    { label: 'Max height', unit: 'mm', path: 'machine.maxHeightMm', decimals: 0 },
     { label: 'Firmware', kind: 'select', path: 'machine.firmware', options: [{ value: 'marlin', label: 'Marlin' }, { value: 'rrf', label: 'RepRapFirmware' }, { value: 'klipper', label: 'Klipper' }] },
   ] },
   { title: 'Extrusion', fields: [
     { label: 'E mode', kind: 'segmented', path: 'extrusion.eMode', options: [{ value: 'relative', label: 'Relative' }, { value: 'absolute', label: 'Absolute' }] },
-    { label: 'Feed diameter', unit: 'mm', path: 'extrusion.feedDiameterMm', lim: L.feedDiameterMm, decimals: 2 },
-    { label: 'Flow (E scale)', unit: '×', path: 'extrusion.eScale', lim: L.eScale, decimals: 2 },
-    { label: 'Base flow', unit: '×', path: 'extrusion.baseFlow', lim: L.baseFlow, decimals: 2, info: 'Extra clay in the base infill, so the floor holds water. 1 = none' },
+    { label: 'Feed diameter', unit: 'mm', path: 'extrusion.feedDiameterMm', decimals: 2 },
+    { label: 'Flow (E scale)', unit: '×', path: 'extrusion.eScale', decimals: 2 },
+    { label: 'Base flow', unit: '×', path: 'extrusion.baseFlow', decimals: 2, info: 'Extra clay in the base infill, so the floor holds water. 1 = none' },
   ] },
   { title: 'Prime and moves', fields: [
-    { label: 'Prime volume', unit: 'mm³', path: 'prime.volumeMm3', lim: L.volumeMm3, decimals: 0 },
-    { label: 'Park X', unit: 'mm', path: 'prime.parkX', lim: L.parkX, decimals: 1 },
-    { label: 'Park Y', unit: 'mm', path: 'prime.parkY', lim: L.parkY, decimals: 1 },
-    { label: 'Park Z', unit: 'mm', path: 'prime.parkZ', lim: L.parkZ, decimals: 1 },
-    { label: 'Lift after prime', unit: 'mm', path: 'prime.liftMm', lim: L.liftMm, decimals: 1 },
-    { label: 'Skirt offset', unit: 'mm', path: 'skirt.offsetMm', lim: L.offsetMm, decimals: 1 },
-    { label: 'Skirt loops', path: 'skirt.loops', lim: L.loops, decimals: 0, info: '0 = no skirt' },
-    { label: 'End lift', unit: 'mm', path: 'end.liftMm', lim: L.endLiftMm, decimals: 1 },
-    { label: 'End wipe', unit: 'mm', path: 'end.wipeMm', lim: L.wipeMm, decimals: 1 },
+    { label: 'Prime volume', unit: 'mm³', path: 'prime.volumeMm3', decimals: 0 },
+    { label: 'Park X', unit: 'mm', path: 'prime.parkX', decimals: 1 },
+    { label: 'Park Y', unit: 'mm', path: 'prime.parkY', decimals: 1 },
+    { label: 'Park Z', unit: 'mm', path: 'prime.parkZ', decimals: 1 },
+    { label: 'Lift after prime', unit: 'mm', path: 'prime.liftMm', decimals: 1 },
+    { label: 'Skirt offset', unit: 'mm', path: 'skirt.offsetMm', decimals: 1 },
+    { label: 'Skirt loops', path: 'skirt.loops', decimals: 0, info: '0 = no skirt' },
+    { label: 'End lift', unit: 'mm', path: 'end.liftMm', decimals: 1 },
+    { label: 'End wipe', unit: 'mm', path: 'end.wipeMm', decimals: 1 },
   ] },
   { title: 'Speeds', fields: [
-    { label: 'Wall', unit: 'mm/s', path: 'speeds.wallMmS', lim: L.speedMmS, decimals: 1 },
-    { label: 'Base', unit: 'mm/s', path: 'speeds.baseMmS', lim: L.speedMmS, decimals: 1 },
-    { label: 'Travel', unit: 'mm/s', path: 'speeds.travelMmS', lim: L.speedMmS, decimals: 1 },
-    { label: 'Z moves', unit: 'mm/s', path: 'speeds.zMmS', lim: L.speedMmS, decimals: 1 },
-    { label: 'Minimum layer time', unit: 's', path: 'speeds.minLayerTimeS', lim: L.minLayerTimeS, decimals: 0 },
-    { label: 'Slowest wall speed', unit: 'mm/s', path: 'speeds.minSpeedMmS', lim: L.speedMmS, decimals: 1 },
+    { label: 'Wall', unit: 'mm/s', path: 'speeds.wallMmS', decimals: 1 },
+    { label: 'Base', unit: 'mm/s', path: 'speeds.baseMmS', decimals: 1 },
+    { label: 'Travel', unit: 'mm/s', path: 'speeds.travelMmS', decimals: 1 },
+    { label: 'Z moves', unit: 'mm/s', path: 'speeds.zMmS', decimals: 1 },
+    { label: 'Minimum layer time', unit: 's', path: 'speeds.minLayerTimeS', decimals: 0 },
+    { label: 'Slowest wall speed', unit: 'mm/s', path: 'speeds.minSpeedMmS', decimals: 1 },
   ] },
   { title: 'Reservoir', fields: [
-    { label: 'Reservoir', unit: 'ml', path: 'reservoirMl', lim: L.reservoirMl, decimals: 0, info: '0 = no refill pauses' },
-    { label: 'Usable share', unit: '×', path: 'usableFraction', lim: L.usableFraction, decimals: 2 },
+    { label: 'Reservoir', unit: 'ml', path: 'reservoirMl', decimals: 0, info: '0 = no refill pauses' },
+    { label: 'Usable share', unit: '×', path: 'usableFraction', decimals: 2 },
   ] },
   { title: 'G-code templates', fields: [
     { label: 'Start', kind: 'text', path: 'templates.start' },
@@ -171,15 +170,14 @@ export function mountPrintPanel(el, ctx) {
         control = make({ label: f.label, options: f.options, value, onChange: (v) => writePrinter(path, v) });
       } else {
         control = numberField({
-          label: f.label, unit: f.unit, min: f.lim.min, max: f.lim.max, step: f.lim.step, decimals: f.decimals, info: f.info,
-          value,
+          label: f.label, unit: f.unit, ...PRINTER_LIMITS[path], decimals: f.decimals, info: f.info, value,
           onCommit: (v) => writePrinter(path, v),
         });
       }
       fieldControls.push({ path, control });
       groupEl.append(control.el);
     }
-    if (groupEl.children.length > 1) editor.append(groupEl);
+    editor.append(groupEl);
   }
   const reset = h('button', { type: 'button', class: 'link-btn', text: 'Reset to defaults' });
   reset.addEventListener('click', () => store.setPrinter(defaultPrinter()));

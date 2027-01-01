@@ -40,8 +40,8 @@ test('every limit the controls read is one the core has', () => {
   for (const file of readdirSync(ui, { recursive: true }).filter((name) => name.endsWith('.js'))) {
     const code = readFileSync(new URL(file, ui), 'utf8');
     for (const [, key] of code.matchAll(/\bLIMITS\.(\w+)/g)) has(LIMITS, key, file);
-    // The print panel's name for PRINTER_LIMITS.
-    if (file === 'print.js') for (const [, key] of code.matchAll(/\bL\.(\w+)/g)) has(PRINTER_LIMITS, key, file);
+    // The print panel's numbers have decimals, and their ranges by their path.
+    if (file === 'print.js') for (const [, path] of code.matchAll(/ path: '([\w.]+)', decimals:/g)) has(PRINTER_LIMITS, path, file);
   }
   for (const axis of Object.keys(SIZE_AXES)) has(LIMITS, axis, 'chips.js');
   assert.ok(read > 50, `only ${read} limits found`);

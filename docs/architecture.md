@@ -181,7 +181,7 @@ Profile `interp` is `'catmullRomCentripetal'` (shown as *Smooth*), `'monotone'` 
 
 ## Printer profile
 
-`core/printer.js` holds one generic gantry profile, stored apart from designs (IndexedDB `settings/printer`, never in history). It exports `defaultPrinter()`, `normalisePrinter(json)` (null gives the default; it fills and clamps; TypeError on a non-profile), `PRINTER_LIMITS` (ranges for the fields the Print step edits), `printerLabel(p)` ("Generic gantry (draft, not tested on a printer)" while `status` is `'draft'`), `PAUSE_COMMANDS`, `E_MODE_COMMANDS` and `DEFAULT_TEMPLATES`.
+`core/printer.js` holds one generic gantry profile, stored apart from designs (IndexedDB `settings/printer`, never in history). It exports `defaultPrinter()`, `normalisePrinter(json)` (null gives the default; it fills and clamps; TypeError on a non-profile), `PRINTER_LIMITS` (every number's range by its path, such as `'machine.bedWidthMm'`), `printerLabel(p)` ("Generic gantry (draft, not tested on a printer)" while `status` is `'draft'`), `PAUSE_COMMANDS` and `E_MODE_COMMANDS`.
 
 ```
 { schema: 'vasecreator/printer', version: 1, id, name, status: 'draft' | 'community' | 'verified',

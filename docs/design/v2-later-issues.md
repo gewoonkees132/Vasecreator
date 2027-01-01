@@ -627,7 +627,7 @@ Print the cylinder and the presets (the golden files; at least the first three) 
 - Named printer profiles (issue 7) and calibrating check thresholds.
 
 ### Where it goes in the code
-- `core/printer.js`: `DEFAULT_TEMPLATES`, default values, and `status`.
+- `core/printer.js`: the default values, the templates among them, and `status`.
 - `core/gcode.js`: `validateTemplates` (the `G28 Z` rule) and `writeGcode`.
 - `test/gcode.test.js` and `test/golden/` for any intended change.
 
