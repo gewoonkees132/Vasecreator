@@ -67,10 +67,11 @@ test('every view is a bounded colour picture, the same bytes every time', () => 
 });
 
 // The size of every picture of three pots and a checksum of its bytes: a bead, a line or a letter drawn elsewhere or in
-// another tone gives another one. The pots: one with a Morph and a Pattern; one that leans past the limit, on a base of
-// lines; and a twisted one of 720,000 points, drawn every few layers, that leans where it is off the printer.
+// another tone gives another one. The pots: one with a Morph and a Pattern; a plain one that leans past the limit, on a
+// base of lines; and a twisted one of 720,000 points with a Morph, drawn every few layers, that leans where it is off
+// the printer.
 test('every picture is drawn as it always was', () => {
-  const leaning = vase({ morph: true });
+  const leaning = vase();
   leaning.form.profile.knots = [{ z: 0, r: 40 }, { z: 60, r: 50 }, { z: 110, r: 95 }, { z: 170, r: 30 }];
   leaning.base = { ...leaning.base, layers: 4, pattern: 'lines' };
   const fine = vase({ morph: true });
@@ -86,7 +87,7 @@ test('every picture is drawn as it always was', () => {
   });
   assert.deepEqual(drawn, [
     [[840, 1000, 369179], [831, 1000, 292393], [999, 1000, 513907], [681, 1000, 667623], [1000, 466, 410670]],
-    [[1000, 874, 178621], [1000, 874, 122666], [966, 1000, 904586], [981, 1000, 335094], [1000, 377, 44765]],
+    [[1000, 909, 637055], [1000, 909, 944681], [967, 1000, 45962], [1000, 987, 215038], [1000, 389, 377173]],
     [[959, 1000, 412821], [959, 1000, 644931], [944, 1000, 69204], [831, 1000, 853885], [1000, 446, 2614]],
   ]);
 });
