@@ -113,6 +113,7 @@ Half a bead width is where two beads just meet. The spots between 0.50 and 0.54 
 - **A view from below** in the preview (issue #4).
 - **The solid without a base.** With no base the STL is a sleeve, open at both ends. `test/cad.test.js` passes, but the file has not been opened in another program (GitHub issues #24 and #27).
 - **Lines on a deeply dented outline** follow the outline round a dent instead of jumping it; this has only been tested on the Drape vase's morph.
+- **Lines where a second wall fills the middle at the seam.** With two walls two beads or more apart and a strong Morph, the floor's curve can start on the axis, and then the lines have no way to run. Such a layer keeps only its lap beside the ring. On 795 such pots about half of it stayed open, against 17 % with the spiral, and no check says so.
 
 ## 9. Where it is in the code
 
@@ -123,7 +124,7 @@ Half a bead width is where two beads just meet. The spots between 0.50 and 0.54 
 - `core/gcode.js`, `core/printer.js`, `ui/print.js`: the base flow.
 - `ui/sections/base.js`: the toggle, and the Base switch (D104); without a base the step shows the switch alone.
 - `ui/dock-tools.js`: `setBase`, which the panel's switch and the phone dock's Base tool (Off / On) both use.
-- `test/base-infill.test.js`: every infill on ten floors (covered, flat, out of the hole, no jump), every pair starting and stopping at the seam, each floor's path (how many beads, how long), odd counts rounded up, the stagger, the 90° turn, the flow. `test/golden/plain-cylinder-lines.gcode`.
+- `test/base-infill.test.js`: every infill on ten floors (covered, flat, out of the hole, no jump), every pair starting and stopping at the seam, each floor's path (how many beads, how long), a seam where the lines have no way to run, odd counts rounded up, the stagger, the 90° turn, the flow. `test/golden/plain-cylinder-lines.gcode`.
 
 ## Sources
 
